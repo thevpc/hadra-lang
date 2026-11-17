@@ -35,3 +35,6 @@
 **/*.iml
 **/*.ipr
 **/*.iws
+
+# Maven build output
+target/
