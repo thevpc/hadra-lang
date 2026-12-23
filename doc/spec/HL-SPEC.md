@@ -1,0 +1,1633 @@
+# HL Language Specification
+
+**Status:** Draft (architecture, kernel, extension model, and requirements)
+**Language name:** HL (Hadra Lang)
+**Document version:** 0.1-draft
+**Normative vocabulary:** The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** are to be interpreted as described in RFC 2119.
+
+> This document specifies *what HL is* and *what must be true of its compiler,
+> runtime, grammar, and extension mechanism*. Example syntax in this draft is
+> illustrative unless marked **Normative syntax**. Open syntactic choices are
+> tracked in §22.
+
+---
+
+## Table of contents
+
+1. Purpose, position, and design DNA
+2. Architectural model
+3. Core concepts and terminology
+4. Compilation model and invariants
+5. Source model and single-file projects
+6. Lexical structure (kernel)
+7. Kernel grammar
+8. Preprocessing layer
+9. Syntax extensions and constructs
+10. Round-trip CST
+11. Binding and intermediate representation
+12. Static and dynamic type system
+13. Open adaptation and conversions
+14. Factories, construction, context, and IoC
+15. Performance and implementation contracts
+16. Java interoperability and target matrix
+17. Standard dialect and standard library
+18. Modularity, dependencies, and versioning
+19. Diagnostics, tooling, and IDE requirements
+20. Conformance and test requirements
+21. Compile-time safety and reproducibility
+22. Open decisions register
+23. Current implementation gaps (informative)
+
+---
+
+## 1. Purpose, position, and design DNA
+
+### 1.1 Position
+
+HL is a **quasi-statically typed, Java-ecosystem-compatible, extensible language
+platform** targeting the JVM. It is not intended to be merely "another fixed
+programming language" with a closed feature list.
+
+HL consists of:
+
+- a **small stable kernel** (lossless syntax, constructs, binding, types,
+  contexts, lowering),
+- a **programmable preprocessing layer** whose control tools load/create syntax
+  extensions and determine the effective target grammar,
+- a **standard dialect + standard library** that works out of the box and is
+  implemented using the same extension mechanisms it exposes,
+- **syntax/construct extension packages** distributed and versioned through
+  Nuts,
+- a **Java backend** producing Java-compatible classes/artifacts.
+
+### 1.2 Design DNA
+
+The following principles are normative for prioritization and conflict
+resolution in design decisions.
+
+- **D1 — DSL first.** Constructing domain-specific languages is a primary use
+  case, not an afterthought.
+- **D2 — Syntax is extensible at compile time.** Syntax extensions are loaded
+  through the preprocessing layer, via Nuts, and may add or alter target-language
+  grammar and constructs.
+- **D3 — Constructs are not keywords.** Forms such as `if`, `while`, `for`,
+  `switch`, and `try` are constructs defined by syntax/prelude extension
+  packages. In the target language they can be overloaded, replaced, or
+  undefined by active extensions. Constructs are **not ordinary function
+  calls**; they have clause structures, scoping, evaluation, and lowering
+  contracts.
+- **D4 — Minimal kernel.** The kernel contains only what is required to
+  bootstrap, round-trip parse, define extensions, bind constructs, type-check,
+  and lower. Modifiers are expressed as annotations or construct metadata.
+- **D5 — Open operators.** Operators are declarations, not a closed set, and
+  may use Unicode/mathematical symbols. Delimiters and lexical boundaries remain
+  closed.
+- **D6 — Openness and adaptation.** Values/types may adapt to other types or
+  capabilities based on declared openness and caller context. Open adaptation is
+  explicit, deterministic, and cost-classified.
+- **D7 — Predictable implementation.** Performance-relevant implementation
+  choices can be declared and enforced/verified by the compiler rather than
+  guessed.
+- **D8 — Java ecosystem compatibility.** Java types, libraries, build tools,
+  reflection, and bytecode interop are first-class.
+- **D9 — Native versioning and dependencies.** Language, project, syntax
+  extension, and library dependencies are versioned and resolved via Nuts.
+- **D10 — Quasi-static typing.** Code is statically typed by default; explicit
+  dynamic/reflective escape hatches are allowed and visible in the type/syntax
+  model.
+- **D11 — Single-file projects.** One source file can declare project identity,
+  dependencies, syntax extensions, models, services, functions, and executable
+  code.
+- **D12 — Lossless round-trip syntax.** Parsing MUST preserve all tokens, roles,
+  delimiters, whitespace, comments, and spans so that concrete syntax can be
+  reproduced exactly and tooling can tolerate syntax it does not understand.
+
+### 1.3 Non-goals
+
+- HL is not required to prescribe one universal semantic model for all DSLs.
+- HL is not a replacement for the JVM or Java SE libraries; stdlib wraps and
+  extends them where useful.
+- HL does not promise wall-clock performance guarantees that the JVM cannot
+  enforce; it guarantees compiler-verifiable/lowering contracts and labels
+  best-effort hints (see §15).
+- HL does not make arbitrary Turing-complete source preprocessing implicit or
+  unrecorded (see §21).
+
+### 1.4 Why HL exists
+
+Existing JVM languages either fix their syntax and control semantics or require
+leaving the host language to build a DSL with separate parsers/tooling. HL
+provides:
+
+> Package-managed syntax and construct extensions + overridable control forms +
+> open type adaptation + contextual construction/IoC + Java interop + explicit
+> dynamic escapes + enforceable performance contracts — in one JVM platform.
+
+---
+
+## 2. Architectural model
+
+### 2.1 Layers
+
+| Layer | Responsibility | Mutable by user extensions? |
+|---|---|---|
+| Kernel / bootstrap | Lossless tokenization, base CST, spans, basic grammar/construct representation | No |
+| Preprocessing language | Fixed control tools (`if`, `while`, loops, calls, imports, etc.) used by preprocessing scripts | No |
+| Preprocessor + extension loader | Resolve Nuts deps, load/create syntax extensions, compute target grammar/construct delta set | Extensions are its input/output |
+| Target grammar/parser | Parse source with kernel grammar + active extension grammars; produce lossless CST | Yes, via active grammar |
+| Binding/transform | Match constructs, perform declaration-site context binding, lower constructs to intermediate AST/IR | Yes, via construct bindings |
+| Resolver/type system | Name resolution, static typing, dynamic boundary, open conversions, factory plans, context requirements | Extension hooks optional and declared |
+| Lowering/backend | Lower to Java source/bytecode, apply implementation contracts | Backend plugins are optional |
+| Runtime | Standard library, context/IoC scopes, dynamic/reflection helpers | Provider/implementation replacement |
+
+### 2.2 Two parsing layers
+
+HL has two logically distinct language layers:
+
+1. **Preprocessor language layer**
+   - A fixed bootstrap dialect with built-in control tools.
+   - Its constructs exist so preprocessing logic can inspect source, resolve
+     dependencies, load/create syntax extensions, and produce the effective
+     grammar configuration.
+   - These control tools are sealed at this layer.
+
+2. **Target language layer**
+   - The language actually parsed after preprocessing selects active extension
+     packs and grammar deltas.
+   - Standard constructs (`if/elseif/else`, `while`, `switch`, etc.) are default
+     prelude definitions here and MAY be redefined/undefined by active
+     extensions.
+   - Parsing, binding, typing, and lowering operate on this layer.
+
+The same spelling (e.g. `if`) in both layers MAY bind differently; they are
+distinct phases.
+
+### 2.3 Jeep / HL separation
+
+**Jeep** is an independent parser/type/evaluation kernel used by HL and other
+projects. HL MUST depend on the latest compatible Jeep version rather than an
+unrelated stale artifact. Jeep conceptually owns:
+
+- token/tokenizer extension APIs,
+- grammar/construct registration,
+- lossless CST and round-trip unparse,
+- spans/trivia,
+- parser diagnostics/recovery.
+
+**HL** owns:
+
+- project/single-file model and Nuts dependency resolution,
+- preprocessing language and extension loading/activation,
+- construct binding into HL intermediate AST,
+- type system, conversions, dynamic boundaries, factory/context model,
+- lowering/implementation contracts and Java backend,
+- standard dialect, prelude, and runtime library,
+- tooling integration.
+
+Requirements on Jeep to fulfill this split are tracked in §10 and §23.
+
+---
+
+## 3. Core concepts and terminology
+
+- **Compilation unit:** one source file plus its preprocessing/extension state.
+- **Kernel:** fixed minimum syntax/semantics required to parse, round-trip,
+  define extensions, bind, type-check, and lower.
+- **Trivia:** whitespace, comments, and other non-semantic source text.
+- **CST (Concrete Syntax Tree):** lossless syntax tree preserving tokens, roles,
+  delimiters, trivia, spans, and opaque/unknown constructs.
+- **Construct:** a syntax form with a name, clause structure (possibly n-ary),
+  precedence/shape, scoping/evaluation contract, and binding/lowering rule.
+  Constructs are not necessarily functions.
+- **Syntax extension pack:** a versioned unit that contributes token patterns,
+  operators, constructs, precedence rules, bindings, and optional semantic hooks.
+- **Prelude / standard dialect:** the default set of target-language constructs,
+  operators, annotations, and core definitions active unless replaced/disabled.
+- **Grammar delta set:** the result of preprocessing: active extensions plus
+  additions, overloads, replacements, and undefinitions of grammar/constructs.
+- **Binding:** the phase that matches CST constructs to definitions, establishes
+  scopes/names, injects declaration-site context, and emits intermediate AST.
+- **Intermediate AST / IR:** semantic, non-lossless representation produced from
+  bound constructs and consumed by resolution/type-checking/lowering.
+- **Declaration-site context:** compile-time metadata supplied by the
+  declaration site (name, enclosing type/module, annotations, span, etc.).
+- **Factory:** the construction recipe/contract defined at a declaration site
+  (product type/domain, explicit arg expressions, declaration-site implicits,
+  static bindings, context requirements, lifecycle/performance class).
+- **Runtime construction context:** the active execution context at factory
+  invocation (request/test/thread-local scope, static bindings, providers,
+  configuration) that determines effective execution.
+- **Contextual parameter:** a constructor/construct parameter declared as
+  supplied by declaration-site or runtime context rather than written at the
+  call site.
+- **Provider:** a typed source of a value/implementation used by contextual
+  resolution (static, scoped, thread-local, dynamic).
+- **Quasi-static typing:** static verification by default with explicit,
+  visible dynamic/reflective boundaries.
+- **Openness:** declared permission for a type/value to participate in
+  conversions/adaptations/overrides.
+- **Implementation contract:** a declared compiler-enforced or best-effort
+  performance/lowering property.
+
+---
+
+## 4. Compilation model and invariants
+
+### 4.1 Pipeline
+
+A conforming compiler performs conceptually these stages:
+
+```text
+source
+  -> [0] Bootstrap/lossless scan (kernel tokens/CST, trivia/spans)
+  -> [1] Preprocessing (fixed control tools; Nuts deps; extension loading/creation;
+         grammar delta set computation)
+  -> [2] Target parse (kernel + active grammar; lossless CST; unknown nodes retained)
+  -> [3] Construct binding (declaration-site context; scopes; lowering to AST/IR)
+  -> [4] Resolution and typing (names, static/dynamic types, conversions,
+         factory/context requirements)
+  -> [5] Implementation-contract verification and lowering
+  -> [6] Java source/bytecode emission and packaging
+```
+
+Implementations MAY combine/fuse stages but MUST preserve observable semantics
+and diagnostics defined here.
+
+### 4.2 Required invariants
+
+- **INV-1 Lossless round-trip:** For any source text `S` parsed by a target
+  grammar `G`, `unparse(parse(G, S)) == S` byte-for-byte, including trivia.
+- **INV-2 Syntax/semantics separation:** The CST MUST NOT require name/type
+  resolution to be constructed; semantic information is attached via separate
+  binding/symbol maps keyed to CST node identity/spans.
+- **INV-3 Determinism:** Given identical source, dependency set/versions,
+  extension packs, and environment inputs, compilation results MUST be
+  deterministic.
+- **INV-4 Unknown preservation:** Constructs not recognized by a given pass MUST
+  be preservable in the CST as opaque/generic nodes; unparse MUST still work.
+  Executable unrecognized constructs MUST fail compilation with a diagnostic
+  unless a binding exists.
+- **INV-5 Source mapping:** All diagnostics, generated-code mappings, and
+  tooling queries MUST be traceable to original source spans.
+- **INV-6 Static-by-default:** Every expression is statically typed unless it is
+  explicitly inside a declared dynamic boundary.
+
+---
+
+## 5. Source model and single-file projects
+
+### 5.1 Files and encoding
+
+- Source files use UTF-8 by default.
+- Conventional source extension: `.hl`.
+- Source may be read from filesystem, memory, URLs, or Nuts resources (as in
+  existing `hadra-build-tool` sources).
+
+### 5.2 Single-file project capability
+
+A single compilation unit MUST be able to contain, in any practical order:
+
+1. package/project/module identity,
+2. dependency declarations (libraries and syntax extensions),
+3. imports/uses,
+4. type/model declarations,
+5. service declarations/providers,
+6. functions and construct/extension declarations,
+7. entry point (`main`) or top-level executable statements.
+
+### 5.3 Bootstrap header
+
+Because syntax extensions may change the rest of the file, a **kernel header
+grammar** MUST be recognized before extensions are loaded. It covers at minimum:
+
+- package/project identity,
+- dependency/extension activation directives,
+- imports/uses needed for preprocessing/extension resolution.
+
+The preprocessor MAY tokenize/preserve the whole source losslessly before
+extensions are active; full target parse occurs after selection of the grammar
+delta set.
+
+### 5.4 Ordering semantics
+
+- Declaration order inside a module is generally not significant for name
+  resolution unless a construct defines initialization ordering.
+- Extension activation/preprocessing has explicit staged ordering (see §8).
+- Top-level executable statements (script mode) and module fields MUST have
+  deterministic initialization semantics. If both an explicit `main` and
+  top-level executable statements are present, the language MUST define whether
+  they are allowed or how they compose (see §22).
+
+### 5.5 Illusrative single-file shape
+
+> Provisional syntax; see open decisions.
+
+```hl
+@package my.org:demo#1.0;
+
+@deps {
+    "net.thevpc.nuts:nuts#1.2.0";
+}
+
+@use syntax "my.org:graph-dsl#0.3";
+
+@model class User(String name, int age);
+
+@service UserService {
+    init(@context UserRepository repo) { ... }
+}
+
+fun void main(String[] args) {
+    println("hello");
+}
+```
+
+### 5.6 Services
+
+"Service" is a first-class construct/annotation category for declaring
+components/providers/interfaces participating in contextual construction (§14)
+and project packaging. The exact syntax and lifecycle semantics are open
+(§22).
+
+---
+
+## 6. Lexical structure (kernel)
+
+### 6.1 Character rules
+
+- Source is a sequence of Unicode code points.
+- Line terminators: LF, CRLF, CR recognized for line counting; preserved in
+  CST trivia.
+- Identifiers use Unicode identifier-start/identifier-part rules with
+  implementation-defined allowance for `_`/`$` if compatible with Java output.
+
+### 6.2 Comments and trivia
+
+- Line comments and block comments supported.
+- Comments and whitespace are trivia: they carry no runtime semantics but MUST
+  be preserved exactly for round-trip.
+- Trivia may be attached to tokens as leading/trailing trivia or held in a
+  side table; the observable round-trip is normative.
+
+### 6.3 Literals (kernel baseline)
+
+- Integer literals: decimal, hexadecimal, binary, underscores, type suffixes.
+- Floating literals: decimal/exponent forms, suffixes.
+- Character literals and string literals with escapes.
+- Boolean and null literals.
+- String interpolation and domain-specific literal prefixes MAY be provided by
+  prelude/extension packs; if kernel includes them, they MUST preserve raw form
+  for round-trip.
+
+### 6.4 Operators and delimiters
+
+- The kernel reserves **delimiters/separators** required for unambiguous base
+  grammar (grouping, blocks, list/array delimiters, statement/declaration
+  separators, annotation marker, import/package syntax, etc.).
+- Operator symbols beyond the kernel baseline are declared by extensions with:
+  - symbol sequence,
+  - token class,
+  - precedence/associativity,
+  - fixity (prefix/infix/postfix/around/mixfix as supported),
+  - lowering/binding.
+- Operator tokenization MUST be deterministic (longest-match within active
+  declared operator set, with documented escaping/quoting for ambiguous
+  symbols).
+- Operators MAY use Unicode symbols; conflicts with closed delimiters are
+  diagnosed.
+- Open decisions: exact reserved delimiter set, operator maximum length,
+  whether whitespace sensitivity is allowed in DSL packs (§22).
+
+### 6.5 Grammar extensibility contract
+
+- Jeep MUST support dynamic registration of token patterns/token types,
+  operators, and construct grammar rules per active grammar set.
+- Changes to tokenization require target re-tokenization of preserved source;
+  original byte spans/trivia MUST remain mappable.
+
+---
+
+## 7. Kernel grammar
+
+> The exact EBNF is provisional. The kernel MUST be expressible in a small
+> grammar and MUST be lossless when parsed.
+
+### 7.1 Kernel constructs
+
+At minimum the kernel represents/generically parses:
+
+1. compilation-unit header directives (package/project/deps/use/import),
+2. annotations/decorators (`@name` with optional arguments),
+3. declarations: named declarations with type/name/parameters/body/initializer,
+4. constructor-call declarations (`Type name(args)` — e.g. `param p();`),
+5. blocks and grouping,
+6. generic construct/application forms when extension grammar is active,
+7. identifier/name slots with syntactic role (declaration-name vs reference),
+8. literals and qualified names.
+
+### 7.2 Generic declaration form
+
+A declaration site MUST preserve roles such as:
+
+```text
+Declaration
+  annotations
+  type-or-construct-token
+  declaration-name: Identifier
+  parameters/initializer/body
+```
+
+Example:
+
+```hl
+param p();
+```
+
+MUST preserve:
+
+- `param` as type/construct token,
+- `p` in declaration-name role,
+- `()` as explicit constructor argument list,
+- exact source text for unparse.
+
+### 7.3 Constructs as grammar forms
+
+Extensions register grammar/binding definitions for constructs. Construct syntax
+generally consists of:
+
+```text
+construct-name / head token
+clauses: sequence of (clause-keyword? delimiters? sub-expressions/blocks?)
+precedence/shape/associativity metadata
+```
+
+N-ary examples (provisional syntax):
+
+```hl
+if cond { ... } elseif cond2 { ... } else { ... }
+switch x { case 1, 2 -> ...; case is String s -> ...; default -> ... }
+try { ... } catch (IOException e) { ... } finally { ... }
+```
+
+Construct clauses are not positional function arguments; each clause has a role
+and scoping/evaluation contract.
+
+### 7.4 Semicolons / separators
+
+Semicolon optionality is a target-grammar design choice. The kernel/round-trip
+layer MUST retain separators when present and MUST not lose statement boundaries
+that affect semantics. The standard dialect SHOULD allow optional statement
+terminators only where the grammar is unambiguous (see §22).
+
+---
+
+## 8. Preprocessing layer
+
+### 8.1 Bootstrap control tools
+
+The preprocessor executes in a fixed bootstrap language/environment whose
+control tools include enough to express preprocessing logic, e.g.:
+
+- conditionals,
+- loops,
+- bindings/assignments,
+- function/method calls and declarations,
+- collection/string/IO helpers,
+- access to Nuts dependency resolution,
+- access to parser/CST/grammar extension APIs.
+
+These control tools are **sealed**: preprocessing code cannot redefine them.
+They are distinct from target-language constructs.
+
+### 8.2 Responsibilities
+
+Preprocessing MUST be able to:
+
+1. inspect source header/directives and lossless token/CST structure,
+2. resolve dependencies and syntax-extension packages via Nuts,
+3. load prebuilt extension definitions and/or create/generate extension
+   definitions programmatically,
+4. compute active extension set and grammar delta set for the target parse,
+5. perform deterministic syntax/rewrite transformations if permitted,
+6. produce provenance/reproducibility metadata for generated/selected
+   extensions.
+
+### 8.3 Grammar delta algebra
+
+Preprocessing outputs a target grammar configuration supporting at least:
+
+- **Add:** introduce new tokens/operators/constructs/annotations.
+- **Overload/extend:** add construct alternatives/domains keyed by syntax
+  pattern or static type patterns.
+- **Replace/override:** bind an existing construct name/identity to a new
+  definition under specified scope/precedence.
+- **Undefine/disable:** remove a prelude/extension construct for the affected
+  scope (e.g. choosing a dialect without standard `while`).
+- **Scoped activation:** file, module, project, or block/context scope where
+  supported.
+
+Conflict resolution MUST be deterministic. Ambiguous or contradictory deltas
+MUST produce diagnostics before/without silently picking an arbitrary result.
+
+### 8.4 Extension loading order
+
+- Extension dependencies form a DAG; loading follows dependency topological
+  order.
+- An extension that uses syntax defined by another extension declares that
+  dependency/order.
+- Standard prelude is the default baseline delta unless disabled/replaced.
+- Preprocessor-produced extensions MUST record generator inputs/provenance for
+  caching/reproducibility.
+
+### 8.5 Trust and side effects
+
+Preprocessing may execute code and fetch dependencies. The compiler MUST:
+
+- report/record network/dependency resolutions,
+- support offline/cached/reproducible modes,
+- avoid allowing preprocessing to alter sealed bootstrap control tools,
+- provide deterministic failure behavior.
+
+---
+
+## 9. Syntax extensions and constructs
+
+### 9.1 Extension pack contents
+
+A syntax extension pack SHOULD/MUST declare:
+
+1. **Identity/version:** Nuts artifact coordinates and version.
+2. **Compatibility:** required HL language/kernel version range, Jeep grammar API
+   version range, and dependencies on other extensions.
+3. **Tokenizer additions:** literal patterns, keywords/contextual words, operator
+   tokens/symbol sets.
+4. **Operators:** precedence, associativity, fixity, binding.
+5. **Construct definitions:**
+   - identity/name (qualified; not merely display token),
+   - clause grammar/shape (arity, repetition, optional clauses, delimiters),
+   - precedence/context restrictions,
+   - scoping rules (which identifiers/symbols are introduced where),
+   - evaluation contract (lazy/eager/once, short-circuit, branch behavior),
+   - binding/lowering function(s) to intermediate AST/IR,
+   - optional semantic/typing hooks (type constraints, inference rules),
+   - optional performance/implementation contract,
+   - diagnostics metadata.
+6. **Annotations/modifiers:** definitions usable on declarations/constructs.
+7. **Tooling metadata:** completion/formatting/highlighting hints (optional;
+   CST/grammar should suffice for baseline).
+8. **Versioned CST/extension node schema** if extension-specific payload is
+   stored.
+
+### 9.2 Construct definition requirements
+
+- Constructs MUST have stable identity independent of display spelling so
+  replacement/overload/diagnostics can distinguish them.
+- Clause structure MUST support n-ary clauses/repetition (e.g. `elseif*`,
+  `case+`, `catch*`, `finally?`).
+- A construct's binding MUST specify how it lowers to intermediate AST/IR.
+- If a construct depends on static types for overload selection, it MUST declare
+  whether selection occurs at syntax-binding time or during typed resolution.
+- Patterns for construct overload MUST be deterministic and report ambiguity.
+- Constructs may be macro-like/desugaring forms; their expansion MUST preserve
+  origin spans for diagnostics and source mapping.
+
+### 9.3 Standard prelude constructs
+
+- Default target grammar includes standard definitions for common control
+  constructs and operators shipped by stdlib/prelude.
+- Active extensions MAY overload, replace, or undefine them according to §8.3–
+  §9.2.
+- The preprocessor's own control tools remain sealed regardless (§8.1).
+
+### 9.4 Declaration-name and site context in constructs
+
+Constructs/constructors MAY declare contextual/implicit parameters receiving
+declaration-site context (e.g. declaration name, owner, annotations, spans,
+caller info). Requirements:
+
+- Declaration-site context values MUST be typed (not arbitrary untyped strings)
+  where static safety is claimed.
+- Implicit injection MUST be declared in the construct/constructor contract and
+  use deterministic ordering/resolution.
+- Unprovided required context MUST be a diagnostic.
+- The CST MUST retain original declaration-name tokens; injection appears only
+  in bound AST/IR.
+
+### 9.5 Example: `param p();`
+
+Given a type/construct `param` whose constructor declares an implicit
+declaration-name parameter:
+
+```hl
+param p();
+```
+
+- parses losslessly as declaration of name `p` with constructor call to `param`
+  with empty explicit args,
+- binds `param` to its definition,
+- supplies declaration-site context `p` to the constructor's implicit
+  parameter (injected in IR),
+- lowers to a factory/construction plan invoking the effective constructor.
+
+Unparse of the untouched CST yields exactly `param p();`.
+
+---
+
+## 10. Round-trip CST
+
+### 10.1 Normative guarantees
+
+- **CST-1:** `unparse(parse(G, S)) == S` for every valid input `S` under grammar
+  `G`, including whitespace/comments and malformed/unknown regions tolerated
+  for tooling.
+- **CST-2:** Every token/node has source span (start/end offsets, line/column),
+  and node identity usable by semantic maps.
+- **CST-3:** Trivia is retained (attached or side-tabled) and restored exactly.
+- **CST-4:** Opaque/unknown syntax can be wrapped as generic/opaque nodes without
+  loss for unparse.
+- **CST-5:** Tree edits/unparse support format-preserving structural edits
+  without requiring reprinting unchanged subtrees.
+- **CST-6:** Unparse after grammar changes for opaque unknown regions still
+  preserves original bytes.
+
+### 10.2 Node roles
+
+The CST/parser MUST distinguish at least syntactic roles relevant to binding:
+
+- declaration name,
+- type name,
+- reference identifier,
+- construct/clause keyword or operator token,
+- delimiters/separators,
+- literals,
+- opaque/unknown tokens.
+
+Role annotations may be provided by grammar productions/construct schemas.
+
+### 10.3 Forward compatibility
+
+- Newer syntax constructs unknown to an older tool/pass MUST remain
+  representable as opaque/generic nodes for parse/unparse/editing.
+- Compilation semantics for executable unknown constructs MUST fail unless a
+  binding exists; "ignore" means preserve structurally, not silently discard
+  behavior.
+- Extension node payloads MUST carry schema/versioning or fallback to opaque
+  token ranges.
+
+---
+
+## 11. Binding and intermediate representation
+
+### 11.1 Binding responsibilities
+
+Binding MUST:
+
+1. match target CST constructs/declarations to active definitions,
+2. resolve syntax-level names/scopes required for construct binding,
+3. inject declaration-site context into construct bindings,
+4. lower constructs to intermediate AST/IR with origin spans,
+5. produce symbol tables keyed to CST node identities/spans,
+6. diagnose unresolved/ambiguous constructs and malformed clauses.
+
+### 11.2 Hygiene and generated nodes
+
+- Nodes generated by construct expansion MUST carry origin/expansion metadata
+  distinct from source nodes.
+- Symbol introduction/capture rules MUST be deterministic; generated names
+  cannot accidentally capture user source names (hygiene contract).
+- Diagnostics MUST be able to point to original source constructs and, where
+  useful, expansion sites.
+
+### 11.3 Intermediate AST/IR
+
+The intermediate representation MUST be:
+
+- semantic/typed enough for resolution,
+- independent of surface syntax spelling,
+- capable of representing:
+  - declarations and symbols,
+  - expressions/calls/operators,
+  - constructs lowered to kernel forms,
+  - factory/construction plans and contextual requirements,
+  - dynamic boundary operations,
+  - conversions/adaptations with cost classes,
+  - implementation contracts/annotations,
+  - source origin metadata.
+
+### 11.4 Kernel semantic primitives
+
+Even when surface `if`/`while`/`switch` are extension-defined, the IR/kernel
+MUST provide a small fixed set of semantic primitives to which constructs lower
+(e.g. calls, branches/blocks, recursion/loops, bindings, exceptions/non-local
+exits, object/method access). The exact primitive set is open (§22).
+
+---
+
+## 12. Static and dynamic type system
+
+### 12.1 Quasi-static rule
+
+- Every expression MUST have a statically known type or an explicitly declared
+  dynamic type.
+- Static code MUST be type-checked statically.
+- Entering a dynamic/reflective boundary MUST be explicit in syntax/type/API.
+- Dynamic values MUST NOT silently erase static typing of surrounding code;
+  converting dynamic results to static types is explicit (checked cast/try-cast
+  or equivalent).
+
+### 12.2 Type categories
+
+- Primitive/value types aligned with Java/JVM capabilities.
+- Reference/class/interface types.
+- Arrays and generic/parameterized types.
+- Type variables/generic constraints (Java-compatible subset and extension
+  rules to be specified).
+- Annotations/decorators as metadata/construct inputs.
+- Nullability model is open (§22); regardless, null safety operators and
+  nullable reference semantics must be specified.
+
+### 12.3 Dynamic boundary
+
+- Syntax/API (e.g. unchecked member/method access, reflection handles,
+  dynamic type) MUST be available to perform Python-like introspection and
+  dynamic calls without prior static verification.
+- Dynamic operations MUST have documented runtime semantics/failure modes and
+  cost class (reflection/dynamic dispatch/allocation).
+- Dynamic calls are allowed inside otherwise static code via explicit syntax;
+  results re-enter static typing only via explicit conversion or dynamic type.
+
+### 12.4 Inference
+
+- Local type inference (`var`/`val` etc.) MUST be deterministic and not cross
+  unsafe dynamic boundaries silently.
+- Inference rules for constructs/operators/factories MUST be declared by their
+  extension/hooks; ambiguity MUST diagnose.
+
+### 12.5 Exceptions
+
+- Checked/unchecked Java exception compatibility must be defined for HL
+  functions/constructs, expression forms (e.g. try expressions), and generated
+  Java.
+- Effect/exception inference for extension constructs must be declarable.
+
+---
+
+## 13. Open adaptation and conversions
+
+### 13.1 Capabilities to distinguish
+
+HL separates:
+
+1. **Extension members/views:** add methods/behavior to existing types.
+2. **Coercions/conversions:** turn/represent one value/type as another.
+3. **Structural adaptation/protocol satisfaction:** treat an object as satisfying
+   another interface/shape/capability.
+4. **Dynamic/reflective adaptation:** runtime lookup/dispatch explicitly
+   requested at a dynamic boundary.
+
+### 13.2 Openness declarations
+
+- Types/packs MUST declare openness for participating in adaptations
+  (e.g. open class/interface/conversion declarations, structural capability
+  declarations).
+- Conversions/adapters MUST be declared entities with identity, source/target
+  types, context/scope, and cost class.
+
+### 13.3 Resolution tiers
+
+A conforming resolver MUST define deterministic precedence, at least:
+
+1. exact type,
+2. subtype/inheritance/implements,
+3. local/lexically visible declared conversion/view,
+4. imported/contextual extension conversion/provider,
+5. explicit dynamic adaptation (only when declared/requested).
+
+Ambiguity MUST be an error unless the caller explicitly disambiguates.
+
+### 13.4 Cost classification
+
+Each adaptation MUST carry/lower to a declared cost/representation class, e.g.:
+
+- zero-cost view/erasure,
+- wrapper/allocation,
+- computed conversion with declared complexity/effects,
+- dynamic/reflective resolution.
+
+The compiler/lowering report SHOULD expose selected conversions and costs.
+
+### 13.5 "Who calls" semantics
+
+Caller context influences adaptation through:
+
+- expected/static target type,
+- imported/active extension scope,
+- contextual providers/static runtime scope,
+- explicit disambiguation/cast syntax.
+
+Arbitrary undocumented runtime magic is forbidden.
+
+---
+
+## 14. Factories, construction, context, and IoC
+
+### 14.1 Fundamental separation
+
+- **Declaration site** defines the **factory**: product type/domain, explicit
+  argument expressions, declaration-site implicit parameters, static bindings,
+  contextual requirements, lifecycle/performance metadata.
+- **Runtime construction** executes the factory in the **effective context**:
+  evaluates explicit args, resolves contextual params/providers among declared
+  possibilities, selects effective constructor/provider/implementation, and
+  produces the object.
+
+### 14.2 Declaration-site context
+
+Includes (declared subset per construct/constructor):
+
+- declaration name (e.g. `"p"` for `param p();`),
+- enclosing type/module/package,
+- annotations/modifiers/construct metadata,
+- source span/tokens/trivia (syntax extensions only),
+- caller info (type/method/location) where declared,
+- expected target type where applicable.
+
+### 14.3 Contextual parameters
+
+Constructors/constructs MAY declare contextual/implicit parameters sourced from:
+
+- declaration-site context,
+- static/application context bindings,
+- thread-local/scoped runtime context,
+- explicit local scope overrides.
+
+Rules:
+
+- Context parameter declarations MUST be visible in constructor/construct
+  signatures/contracts.
+- Context values are typed keys (`Clock`, `RequestId`, `DeclarationName`, etc.)
+  optionally with qualifiers.
+- Binding resolution MUST be deterministic and diagnose ambiguity/missing
+  requirements.
+- Implicit context injection lowers into AST/IR; original source remains
+  unchanged.
+
+### 14.4 Static vs runtime context layers
+
+A layered context model MUST define at least:
+
+1. explicit call arguments (never overridden by context),
+2. lexical/local explicit context scope (e.g. scoped block/with-context),
+3. thread-local/dynamic scope frame (request/transaction/test),
+4. static/module/application bindings,
+5. declared defaults/optional providers.
+
+- Static bindings SHOULD be resolved at compile/link time where possible, with
+  deterministic direct lowering.
+- Thread-local bindings are runtime values with structured save/restore scope
+  semantics.
+- Scope nesting/override precedence and cleanup on exceptions/normal exit MUST
+  be specified.
+- Thread propagation policy (per-thread by default; explicit capture for async/
+  executors) MUST be specified and deterministic.
+- Java 8+ target baseline requires thread-local-capable implementation; newer
+  targets MAY optimize with newer primitives while preserving semantics.
+
+### 14.5 Provider/implementation selection
+
+- A factory's product may be a concrete class or a declared abstract/interface/
+  provider key.
+- Static type/contract bounds which concrete constructors/implementations may
+  be selected.
+- Runtime context may select the effective implementation/provider/factory
+  within the declared domain and supply context values/instances.
+- Selection rules (static vs runtime, overload/provider resolution, ambiguity,
+  missing provider) MUST be deterministic and diagnosable.
+- Reflection/dynamic provider resolution is a separately declared dynamic cost
+  class.
+
+### 14.6 Lifecycle and timing
+
+- Construction execution timing for locals, fields, globals, services, and
+  lazily/deferred factories MUST be defined.
+- A factory invoked later uses context active at invocation unless capture
+  semantics are declared.
+- Lifecycle/scope (per-construction, per-instance, per-request/thread,
+  singleton, disposal) MUST be declarable/metadata-defined.
+- Constructing objects requiring thread-local context during static
+  initialization must be forbidden or diagnosed.
+
+### 14.7 Evaluation contract for `param p();`
+
+- `param` type/construct + explicit args `()` + declaration name `p` define a
+  factory at declaration site.
+- At runtime, factory executes under current context, resolves declared
+  contextual parameters/providers, invokes effective constructor, and introduces
+  symbol `p` for the created value.
+- `param p();` syntax round-trips unchanged; implicit context appears only in
+  binding/IR/codegen.
+
+---
+
+## 15. Performance and implementation contracts
+
+### 15.1 Contract categories
+
+Declarations/constructs/annotations MUST distinguish:
+
+1. **Guaranteed/verified contracts:** compiler-enforced/checked properties
+   (e.g. no reflection, no allocation in path, direct/static construction,
+   unboxed/value representation, declared exception behavior, context resolution
+   tier).
+2. **Lowering directives:** request a specific lowering/provider/backend (e.g.
+   Java method, native, intrinsic, inlining/specialization where backend
+   supports).
+3. **Best-effort hints:** optimization hints not semantically guaranteed.
+
+### 15.2 Requirements
+
+- A verified contract MUST be validated during lowering/verification and fail
+  compilation if violated.
+- Cost classes from adaptation/context/dynamic boundaries MUST be inspectable
+  via compiler reports/metadata.
+- HL MUST NOT claim JVM wall-clock guarantees where only structural/bytecode
+  properties can be guaranteed.
+- Backend selection/lowering MUST be traceable to source origins and contracts.
+- Constructs that generate loops/allocations/reflection must declare relevant
+  contract metadata.
+
+---
+
+## 16. Java interoperability and target matrix
+
+### 16.1 Bidirectional interop
+
+- HL MUST call Java classes/methods/constructors/fields/generics/varargs/
+  annotations/arrays/checked exceptions/reflection.
+- HL classes/interfaces/annotations/methods/constructors/factories MUST be
+  consumable from Java as normal JVM artifacts.
+- HL generated artifacts MUST include metadata (classes/jars/descriptors) and
+  source mapping/navigation information via Nuts/JVM tooling conventions.
+- Java callers of HL types must be able to provide contextual arguments
+  explicitly or use generated factory APIs; Java cannot rely on implicit HL
+  call syntax.
+
+### 16.2 Compiler/runtime target matrix
+
+Target policy is open (§22), with constraints:
+
+- Compiled artifacts should target a configurable Java bytecode release
+  (candidate range: 8 through 25).
+- Compiler runtime baseline may be a modern JDK while emitting older targets;
+  if targeting older bytecode, HL features must be lowered in HL/IR rather than
+  relying on newer javac source constructs.
+- Conformance tests MUST cover each supported target release and Java interop
+  direction.
+- Java 25 SDK/indexing issues (e.g. legacy `rt.jar` assumptions) MUST be fixed
+  using supported JDK module/jrt APIs.
+
+### 16.3 Backend
+
+- Primary backend: Java-compatible bytecode/classes, potentially via generated
+  Java source + javac and/or ASM/IR lowering.
+- Backend MUST preserve diagnostics/source mapping and implementation contracts.
+
+---
+
+## 17. Standard dialect and standard library
+
+### 17.1 Separation
+
+- **Standard dialect/prelude pack:** target-language constructs/operators/
+  annotations/core definitions active by default; replaceable/overloadable/
+  undefinable by active extensions via preprocessing grammar deltas.
+- **Runtime/API library (stdlib):** Java-backed core helpers and extension
+  layers (IO, collections, strings, math, dates, concurrency, context/IoC,
+  services, testing helpers, etc.) usable from the standard dialect and raw
+  Java interop.
+
+### 17.2 Out-of-the-box requirement
+
+A plain HL file MUST work immediately without manually writing/importing the
+standard control constructs: conditionals, loops, switch/case, try/catch,
+functions/classes, standard operators, annotations/modifiers, core types.
+
+### 17.3 Default prelude contents (provisional)
+
+- control constructs: `if/elseif/else`, `while`, `for` (C-style and iterable),
+  `switch` statement/expression, `try/catch/finally`, `return`/`break`/
+  `continue`, `throw`.
+- declarations: classes/primary constructors/constructors/methods/fields/var/
+  val/functions, interfaces, annotations/modifier definitions.
+- operators and standard annotation-based modifiers.
+- core contextual/factory/IoC declarations and context runtime scopes.
+
+### 17.4 Java parity baseline
+
+The standard dialect + stdlib MUST make HL usable at least as well as Java for
+ordinary Java-style development:
+
+- express all Java language capabilities used in typical code or directly
+  interoperate with them,
+- access arbitrary Java libraries without loss of type/performance/exception
+  fidelity,
+- produce Java-consumable classes and reflective metadata,
+- diagnostics/build/run/debug story adequate for normal projects.
+
+### 17.5 Selected "nice tricks" (to finalize)
+
+Candidates for standard dialect/stdlib convenience:
+
+- `var`/`val` inference, expression-bodied functions, constructor-call
+  declarations and primary constructors,
+- null-safe access/coalescing,
+- string interpolation,
+- integer ranges, slices, iterable `for`,
+- extension methods/views,
+- type-pattern `is` and switch expressions,
+- `try` expressions/fallback,
+- collection/string/IO ergonomics over Java,
+- tuples/result/optional as stdlib types rather than kernel magic.
+
+Each MUST be defined either in the standard prelude/extensions or stdlib with
+conformance tests; none should require kernel special cases unless D4 requires
+it (§22).
+
+### 17.6 Seed from existing runtime
+
+Existing `lib/hadra-lang` classes/extensions (`HDefaults`, string/list/map/array/
+range/tuple helpers, etc.) are an informative seed, but MUST be curated/
+restructured against this spec (kernel runtime vs stdlib vs optional packs) and
+kept compatible with the latest language/Jeep versions.
+
+---
+
+## 18. Modularity, dependencies, and versioning
+
+- Nuts is the dependency/artifact resolution mechanism.
+- A single file may declare project/module identity and dependencies; multi-file
+  projects/modules are supported as collections of compilation units.
+- Dependency kinds at least: runtime/library dependencies and syntax/extension
+  packs (and plugins that contribute providers/config).
+- Versioning MUST define compatibility for:
+  - HL language/kernel version,
+  - extension/grammar API version (Jeep),
+  - syntax extension pack versions and dependencies,
+  - stdlib/prelude versions,
+  - generated/compiled metadata/descriptors.
+- Resolved extension/grammar sets MUST be recorded in compile metadata/cache keys
+  for reproducibility and incremental builds.
+- Locking/offline/cached resolution behavior MUST be available.
+- Preprocessor-generated/created extensions MUST record provenance/schema
+  versions.
+
+---
+
+## 19. Diagnostics, tooling, and IDE requirements
+
+- Diagnostics MUST include: severity, stable code/ID, message, source file/span
+  (line/column), and related origins (expansion/config/dependency) where
+  applicable.
+- Parser MUST support error recovery while preserving round-trip for untouched
+  regions.
+- IDE/tooling MUST be able to:
+  - load the same prelude/extension/grammar set as compilation,
+  - parse/format/edit losslessly,
+  - resolve symbols/types using the semantic maps,
+  - inquire about construct lowering/origin/expansions and context/factory
+    requirements/costs,
+  - cache grammar/extension resolution deterministically.
+- Unknown future constructs MUST remain editable/format-preserved by older tools.
+- Tooling should expose extension activation/dependency provenance and
+  resolution conflicts.
+
+---
+
+## 20. Conformance and test requirements
+
+Conformance suites MUST cover at least:
+
+1. **Kernel/CST:** tokenization, roles, spans, round-trip byte equality,
+   comments/trivia, opaque unknown constructs, incremental edits.
+2. **Preprocessing:** sealed bootstrap control tools, dependency resolution,
+   extension loading/creation, grammar delta add/overload/replace/undefine,
+   conflict diagnostics, deterministic output/caching.
+3. **Constructs:** n-ary clauses, clause scoping/evaluation, overload/replacement
+   of prelude constructs, lowering to IR, origin mapping, hygiene.
+4. **Types/dynamic:** static verification, explicit dynamic operations, checked/
+   unchecked casts/calls, inference determinism, diagnostics.
+5. **Conversions/openness:** precedence tiers, ambiguity errors, cost classes,
+   openness restrictions.
+6. **Factories/context:** declaration-site implicits (`param p();`), static/
+   thread-local context precedence, provider/implementation selection, scoping/
+   cleanup, timing/lifecycle, missing/ambiguous diagnostics.
+7. **Performance contracts:** verified vs directive vs hint behavior, lowering
+   reports, violation diagnostics.
+8. **Java interop/targets:** Java→HL and HL→Java calls/generics/varargs/
+   annotations/reflection/exceptions; each supported bytecode target.
+9. **Standard dialect/stdlib:** out-of-the-box constructs and Java parity
+   matrix.
+10. **Single-file projects/deps/versioning:** project declarations, syntax
+    extension activation/version constraints, reproducibility/lock/cache.
+11. **Fuzz/property tests:** random source/trivia round-trip identity; parser
+    termination/no infinite loops on malformed inputs; grammar conflict
+    resolution.
+
+---
+
+## 21. Compile-time safety and reproducibility
+
+- Preprocessing code can load packages and generate/select syntax extensions;
+  this is powerful compile-time execution.
+- Compiler MUST provide:
+  - deterministic resolution/caching keyed by source + dependencies +
+    extension versions + environment,
+  - provenance/record of generated/loaded extensions and their schemas,
+  - offline/lockable modes,
+  - failure diagnostics for conflicting/malicious/huge extensions,
+  - isolation/sealing of bootstrap control tools from extension redefinition.
+- Extensions cannot redefine sealed preprocessing control tools; target grammar
+  changes are explicit grammar deltas.
+
+---
+
+## 22. Open decisions register
+
+Status values: **Open**, **Proposed**, **Tentative**.
+
+| ID | Topic | Status | Notes |
+|---|---|---|---|
+| OD-01 | Exact kernel keyword/delimiter/operator set | Open | Includes whether `class`/`fun`/`var`/`val` are kernel or prelude constructs |
+| OD-02 | Kernel IR semantic primitives | Open | Minimal branch/loop/recursion/lambda/binding/exception primitives |
+| OD-03 | Preprocessor language concrete syntax/API | Open | Is it a sealed HL bootstrap subset, Java API, or both? |
+| OD-04 | Extension definition language | Open | Declarative grammar schema vs Java/Jeep SPI vs HL-authored definitions; bootstrapping/order |
+| OD-05 | Grammar delta conflict/scoping rules | Open | Need exact precedence and diagnostics for add/overload/replace/undefine and per-file/block scopes |
+| OD-06 | CST node/payload versioning | Open | Extension-specific payload schema and opaque fallback |
+| OD-07 | Single-file project/dependency/services syntax | Open | Project preamble grammar, service declaration semantics |
+| OD-08 | Main vs top-level script semantics | Open | Allowed together? Initialization ordering |
+| OD-09 | Optional semicolon/grammar unambiguity | Open | Standard dialect policy |
+| OD-10 | Nullability model (`T?`/flow/annotations) | Open | Relationship to null-safe operators and Java interop |
+| OD-11 | Dynamic syntax/type API | Open | Exact syntax for unchecked access/calls/casts and dynamic type |
+| OD-12 | Open conversion declaration/resolution details | Open | Structural vs nominal, qualifiers, coherence, extension scope |
+| OD-13 | Contextual parameter syntax/declaration | Open | Annotation vs keyword vs type/construct parameter kind |
+| OD-14 | Static binding declaration mechanism | Open | Annotations/module blocks/services/config files |
+| OD-15 | Runtime context scope syntax | Open | `with`/scope blocks, provider registration, thread propagation API |
+| OD-16 | Lifecycle/disposal model | Open | Singleton/request/thread/instance semantics |
+| OD-17 | Performance contract syntax/semantics | Open | Which guarantees are compiler-enforced, IR representation |
+| OD-18 | Java compiler runtime baseline and target range | Open | Candidate JDK runtime 17/21/25; bytecode targets 8..25 |
+| OD-19 | Stdlib/prelude packaging/versioning | Open | Standard packs vs runtime library boundaries |
+| OD-20 | Selected nice-tricks mandatory in v1 | Open | To be settled with stdlib scope |
+| OD-21 | Jeep API changes required | Open | Lossless CST, grammar/construct registry, round-trip edits, spans/trivia, error recovery |
+| OD-22 | Error/diagnostic code taxonomy | Open | Stable codes/messages/extensions |
+
+---
+
+## 23. Current implementation gaps (informative)
+
+Observed against existing repositories (not part of the normative spec, but
+relevant for migration planning):
+
+- `hadra-build-tool` depends on stale `hadra-lang:0.1.1` and `jeep:1.2.9`
+  versions; HL must depend on latest compatible versions.
+- `HParser.parseMapObject` can loop forever on malformed input
+  (`while (hasNextEntry)` lacks progress/exit for unexpected tokens); parser
+  termination is a hard requirement (§20).
+- Existing HL tests/features are a mix of implemented, commented-out, and
+  outdated syntax; they must be replaced/curated by conformance suites tied to
+  this spec.
+- Prefix/target Java 25 indexing fails on legacy `rt.jar` assumptions; needs
+  modern JDK module/jrt support.
+- Existing Jeep tokenizer/parser is dynamic/extensible but lacks the full
+  lossless CST/round-trip and construct-definition registry required here.
+- Existing `HParser`/stages are monolithic and mix syntax, binding, typing, and
+  codegen; the spec's kernel/preprocessor/target/IR boundaries should guide
+  refactoring rather than creating parallel compilers.
+- Existing runtime `lib/hadra-lang` has useful helper/extension seeds but must
+  be reorganized into kernel runtime, stdlib, and optional packs.
+
+---
+
+## Appendix A — Illustrative examples (provisional)
+
+### A.1 Declaration-site implicit/factory
+
+```hl
+class param {
+    init(DeclarationName name, @context Clock clock) {
+        ...
+    }
+}
+
+param p();
+```
+
+- Declaration site defines factory: type `param`, name `"p"`, requires `Clock`.
+- Runtime construction under static/test/thread-local context resolves effective
+  `Clock` and constructs the object.
+- CST round-trips `param p();` exactly.
+
+### A.2 N-ary construct
+
+```hl
+if cond1 {
+    ...
+} elseif cond2 {
+    ...
+} else {
+    ...
+}
+```
+
+Construct definition declares two `elseif` clauses (repeatable), lazy branch
+evaluation, scoping, and lowering to kernel branch/block IR.
+
+### A.3 Standard prelude override/undefine
+
+Preprocessing declares grammar delta that replaces/undefines standard `while`
+for a file/dialect and provides a GPU/vector `while` construct. Preprocessor's
+own sealed `while` remains available for preprocessing logic.
+
+### A.4 Dynamic boundary
+
+```hl
+var obj = getSomething();          // static type
+var result = obj.?someMethod(1);   // explicit unchecked/dynamic call
+String s = (String) result;        // explicit return to static type
+```
+
+(Exact syntax to be settled in OD-11.)
+
+### A.5 Round-trip/unknown
+
+An older formatter/parser parses and unparses a file containing a newer
+construct without understanding its binding; original bytes are preserved.
+Compiling that construct without its extension produces a diagnostic rather
+than silently dropping it.
+
+---
+
+## Appendix B — Inventory of syntax observed in existing docs, examples, and tests
+
+This appendix is **informative** and exists so the specification does not lose
+syntax that has appeared in the README, `doc/v1.0.0/Features.md`, `.hl` tests,
+IDE examples, and the example project. The forms are grouped by topic. Each
+entry carries an observed status and a **proposed disposition**:
+
+- **Core candidate** — likely belongs in the kernel or standard dialect.
+- **Standard/prelude candidate** — likely a default target construct/operator.
+- **Stdlib/extension candidate** — likely stdlib or optional extension pack.
+- **Experimental/TODO** — appeared in docs/tests but requires design/spec.
+- **Conflict/OD** — syntax variants conflict or need an explicit decision.
+- **Legacy** — observed implementation syntax unlikely to remain normative.
+
+> Normative status: none of these examples is normative until the relevant open
+> decision is resolved. They are inputs to the spec, not silently approved
+> syntax.
+
+### B.1 Packages, modules, projects, dependencies, imports
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `package aa.bb:cc#1.0;` | tuple tests, README | **Conflict/OD** — module coordinates in package declaration vs conventional Java `package a.b;` |
+| `package net.thevpc.hadralang.test:test09#1215 { ... }` | nulls/arrays/switch/editor examples | **Conflict/OD** — block-scoped package/module carrying vars/imports |
+| `package aa.bb:cc;` | tuple tests | Standard/prelude candidate |
+| `package net.thevpc.hlexamples;` | example `Main.hl`, tests | Core candidate |
+| `import net.thevpc.hadralang.test.pck.*;` | success tests | Core candidate |
+| `import java.util.concurrent.atomic.*;` | lambda test | Core candidate |
+| `import java.lang.Math.**;` | lambda test | **Conflict/OD** — recursive/static wildcard `**`? |
+| `import Complex.*;` | complex test | Stdlib/extension candidate (type import) |
+| `import package $"commons-lang:commons-lang#${commonVersion}";` | nulls/array tests | **Experimental/TODO** — dependency import with interpolation |
+| `import package "net.thevpc:jeep#1.2.7" for compile;` | IDE example | **Experimental/TODO** — scoped dependency kind |
+| `import package ... for test; for compile; for optional build` | IDE example | **Experimental/TODO** — dependency scope syntax (`for optional build`, `break ...`?) |
+| `break "toto:titi#2", ...;` inside package | IDE example | **Experimental/TODO** — unclear dependency/facet syntax |
+| Package-level variables/imports/blocks inside `package ... { }` | nulls/array/switch tests | **Experimental/TODO** — module body model |
+| Top-level `{}` blocks in a module | array-len and module-block tests | **Experimental/TODO** — script/module block semantics |
+| Single-file dependencies via `import package ...` / project block | README, tests | Core design requirement (§5), exact syntax OD-07 |
+
+### B.2 Declarations, functions, modifiers, annotations
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `fun int m(int x) -> x + 1;` | README, tests | Core/standard candidate |
+| `fun m(int x) -> x + 1;` (omitted return type) | success tests 0006–0008, 0005 comment | **Conflict/OD** — return-type inference |
+| `fun int n(int) -> value + 1;` (unnamed parameter, implicit `value`) | success 0005 | **Experimental/TODO** — implicit parameter/value |
+| `fun void main(String[] args) { ... }` | README, tests | Core candidate |
+| `fun main(String[] args) { ... }` (implicit void) | tests | **Conflict/OD** — omitted `void` |
+| `fun void sum(int[] arr2, int from, int to, AtomicInteger ai2) { ... }` | lambda test | Core candidate |
+| `fun <T> N copy(T o, NameOrEntry... elements) -> ...;` | advanced 0049 | **Experimental/TODO** — generic methods, type params |
+| `fun void String.isBlank() { ... }` | extension method test 0046 | Stdlib/extension candidate |
+| `static boolean string|null.isBlank() -> true;` | fail 0042 | **Experimental/TODO** — type-union/extension declaration |
+| `boolean stringisBlank() -> true;` | fail 0042 | Legacy/experimental |
+| `@private fun void main(...)` | for-loop test | Core/prelude candidate (annotations as modifiers) |
+| `@private class A { ... }` | const/arrays test 0042 | Core/prelude candidate |
+| `@(private static final const) int[] x = ...;` | 0042 | **Experimental/TODO** — grouped annotation modifier |
+| `@const int[][] a`, `@nonnull String` | 0042, 0049 | Stdlib/extension candidate (annotation types) |
+| `public static final class a.b.c.Toto(int x=5) { ... }` | 0050 | **Experimental/TODO** — qualified class name + primary defaults |
+| `public fun int f(int x) -> if (...) 1 else (...)` | 0050 | Standard candidate |
+| `class const DefaultComplex(...) : Complex { ... }` | 0048 | **Experimental/TODO** — alternate class syntax/colon inheritance |
+| `const class Complex { ... }` | 0048 | **Experimental/TODO** — `const` class modifier |
+| `class NameOrEntry is String|Map.Entry<String,Object>;` | 0049 | **Experimental/TODO** — type alias/union `is` |
+| `abstract fun double real;` | 0048 | Standard/prelude candidate (abstract methods) |
+| `static -> println("Matrix initialized");` | 0048 | **Experimental/TODO** — static initializer arrow form |
+| `fun Complex operator double+this -> ...;` | 0048, README | **Experimental/TODO** — operator overload declarations |
+| `fun Complex operator this+Complex -> ...;` `this*double`, `double*this`, `-this` | 0048, README | **Experimental/TODO** |
+| `fun double this! -> sqrt(...);` | 0048 | **Experimental/TODO** — postfix operator overload `!` |
+| `fun double operator /Complex { ... }` | 0048 | **Experimental/TODO** |
+| `private init (...)`, `init(...) -> this(...);`, `constructor(...)` | 0028, 0048, IDE example | **Conflict/OD** — `init` vs `constructor` vs `this` |
+| `static fun Identity(int size) -> this(...);` | 0048 | **Experimental/TODO** |
+| `public static init (double real,double imag) { ... }` | 0048 | **Experimental/TODO** |
+| `implicit static init(double real) -> this(real,0);` | 0048 | **Experimental/TODO** — implicit conversion constructor |
+| `init(int cols,int rows) -> this(Complex[rows][cols](Complex.ZERO));` | 0048 | Experimental/TODO |
+| `set cols { ... }`, `set rows { ... }` | 0048 | **Experimental/TODO** — property setter syntax |
+| `class DontCreateMe private init ();` | todo features | **Experimental/TODO** — private/no-construct form |
+| `val jack = ...`, `val olderJack = ...` | todo features | Standard candidate |
+| `var h(3);`, `val h(3)=5;` | fail 0002/0005 | **Experimental/TODO** — constructor-call declaration for var/val |
+| `var h;` / `var h=...` | fail tests | Core candidate |
+| `var (f,g)=n();` / `var (v1,(v2,v3))=p();` | tuple tests | Experimental/stdlb candidate |
+| `static var (sf,sg)=n();` | tuple tests | Experimental |
+| `(d,e)=m();` tuple destructuring assignment | tuple tests | Experimental/stdlib candidate |
+| `(Complex c1,Complex c2)=c.divrem(3);` | 0048 | Experimental |
+| `int a, b=4; int d,e;` | tuple tests | Standard candidate |
+| `int[10] arr((i)->2*i);` | array selector tests | **Experimental/TODO** — array dimension/fill declaration |
+| `int[10] arr1(2);` | tuple tests | Experimental/TODO |
+| `int[m(3)] h(3);` | README, test 0010 | **Experimental/TODO** — dimension expression |
+| `int[] arr1=3..9;` | array selector test | Standard/extension candidate |
+| `int[30000](i->i)` | lambda test | Experimental |
+| `string[] nullArray; string[][] nullArray2 = [[[]],[["12","abc"]]];` | 0050 | **Experimental/TODO** — `string` alias + nested array literals |
+
+### B.3 Class/type/inheritance/constructor-call syntax
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `class Complex(double real,double imag) { ... }` | README, tests | Standard candidate (primary constructor fields) |
+| `class Clock(int hours,int minutes) { ... }` | 0028 | Standard candidate |
+| `class RoundClock(int[] hours,int minutes) extends Clock() { ... }` | 0028 | Standard candidate (`extends`, optional `()`) |
+| `class MyClass(int a) : Object() { ... }` | IDE example | **Conflict/OD** — colon inheritance vs `extends` |
+| `class DefaultComplex(...) : Complex { ... }` | 0048 | Conflict/OD |
+| `class SpecialItem(const int x,int y,private int z=f(12+x)) extends Item(a,b) { ... }` | 0050 | **Experimental/TODO** — parameter modifiers, default exprs, `extends` args |
+| `class Toto(private long a=3) extends Titi(a) { ... }` | fail 0042 comment | Experimental/TODO |
+| `class Person(String firstName, String lastName, ...)` | 0049 | Standard candidate |
+| `class test.ClassExample { ... }` / `class pck.A { ... }` | tuple/nulls tests | **Conflict/OD** — qualified type declaration names |
+| `class A { int x; B b; }` | README/tests | Core candidate |
+| `constructor(int a){ super(); }` | IDE example | Conflict/OD with `init` |
+| `Object()`, `A a();`, `StringBuilder s('hello');`, `ArrayList();`, `HashMap();` | many tests/README | Standard candidate (constructor call shorthand) |
+| `Person hammadi(...);` / `Person alia = copyOf(...)` | 0049 | Standard/experimental |
+| `A a1=(1,(2,3));` tuple-to-class conversion | 0032 | Experimental/TODO |
+| `Item i2=Item2(i);` structural cast/check | 0050 | Experimental/TODO |
+| `Item a=SpecialItem(12,16);` | 0050 | Experimental/TODO |
+| `Class x=ArrayList.class;` / `String.class` | switch tests | Standard candidate (class literal) |
+| `Optional<String>`, `String?`, `String!` | todo features | **Conflict/OD** — nullability/optional types |
+| `Map<int,string>`, `List<Map<String,Object>>`, `Tuple<int,Tuple<int,int>>`, `Map<(double,double),Complex>` | tests | Standard candidate generics + tuple type syntax |
+| `fun Tuple<int,int> m() -> (1,2);` | tuple tests | Experimental/stdlib tuple literals/types |
+| `var u=(1,2.0); u._1, u._2` | tuple tests | Experimental/stdlib |
+| `int[10]` / `int[10][10]` / `Complex[rows][cols](...)` | tests/0048 | Experimental/TODO array allocation/type forms |
+| `StringBuilder s=StringBuilder("");` | fail 0042 | Standard candidate shorthand |
+| `Point p(3,4)` / `param p();` | constructor shorthand concept | Core candidate per discussion |
+
+### B.4 Expressions, operators, literals
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `+ - * / %`, `++ --`, `+= -= *= /= %=`, `== != < <= > >=`, `&& || ! ~ & | ^` | throughout | Core candidates |
+| `===`, `!==`, `<>` equality aliases | if test 0023 | **Conflict/OD** — strict/alias semantics |
+| Chained comparisons `1<b<3>2`, `2<=x<4>1`, `0.2<x<0.3` | 0023, 0033, 0027 | **Experimental/TODO** — chained relational semantics |
+| `|` and `,` as switch alternatives `case 2|3+1..6|10:` | 0026 | Standard/extension candidate (clause separator vs bitwise op ambiguity) |
+| `..`, `..<`, `<..`, `<..<` ranges | 0020, 0027, 0034, 0048 | Standard/extension candidate (syntax needed) |
+| Descending ranges `3..1`, `s[4..1]` | 0034, array selectors | Standard/extension candidate |
+| Range with `$` bounds `s1[0..<$]`, `s[0..($−1)]` | 0022, 0034, 0049 | Experimental/extension |
+| Range with `?` bounds `m[0..?]` | 0048 | **Experimental/TODO** |
+| `$` special value in index/slice `s1[($/2+1)..$]` | 0022 | **Experimental/TODO** (current length/index placeholder) |
+| `?` placeholder `m[?]`, `for(i=0;i<m[?].length;i++)` | 0048 | Experimental/TODO |
+| Slice `arr[0..3]`, `arr2[3..5]=arr[1..5]`, `sb[0..4]=sb[8..13]` | array/string tests | Experimental/stdlb candidate |
+| Predicate selector `arr2[(i)->i%2==0]=arr[1..4]` | array selector test | Experimental/TODO |
+| `s[2..3]="hello"` / `s(2..3)="hello"` | fail 0042 | Experimental/TODO |
+| `<=>` swap operator `m[0..?][1]<=>m[0..?][2]` | 0048 | Experimental/TODO |
+| `?=` / `::=` / `=+` / `::` list/map operators (comments) | 0023 | Experimental/commented |
+| Map `map += {15:"fifteen", 1:"one"};` | 0045 | Stdlib/extension candidate |
+| Map literal `{15:"fifteen",1:"one"}`, `{x:1,{y:2,z:3}}` | 0045, todo features | Stdlib/extension candidate (object/map literal ambiguity) |
+| List/object literals `[1,2,3]`, `[[1,2,3],...]`, `["name":"alia",...]`, `{name:"alia",...}` | 0042, 0049 | Experimental/TODO |
+| Multi-dim array literal `[1,2,3,4 ; 1,2,3,4]` | 0048 | Experimental/TODO |
+| Tuple literal `(1,2)`, `(1,(2,3))`, `(a*2,arr1[0..3],b*2)` | tuple tests/README | Experimental/stdlib |
+| Named args `User(name = "Jack", age = 1)`, `jack.copy(age = 2)` | todo features | Stdlib/extension or standard candidate |
+| Default parameters `fun copy(name: String = this.name, ...)` | todo features | Stdlib/extension candidate |
+| Colon-typed parameters `name: String` | todo features | **Conflict/OD** with `Type name` |
+| `values[0].length or 0` fallback operator `or` | 0048 | Experimental/TODO |
+| `else` fallback in indexing `cached[(real,imag)] else if ...` | 0048 | Experimental/TODO |
+| `with` update expression `hammadi with [name="alia",lastName,-age,-...]` | 0049 | Experimental/TODO |
+| String multiplication `"*" * 3`, `"/\\" * 30` | 0022, 0030 | Stdlib/extension candidate |
+| `func`/operator suffix literal `12.0î+3` / `Complex î` | 0028, README | **Experimental/TODO** — numeric/ imaginary suffix |
+| `x²`, `real²+imag²`, superscripts, math unicode `√`, `∛`, `⁴`, `B₂` | README, 0048 | Experimental/math extension candidate |
+| `sqrt`, `cos`, `sin` imported math functions | 0048, README | Stdlib/interop |
+| `max(...)`, `.sum()`, `.length`, `.matches(...)` | tests/0048/0028 | Stdlib extension/interop |
+| `static.varName`, `static.lineNumber`, `static.class`, `static.filePath`, `static.method`, `static.methodName`, `this:className` | todo features | **Experimental/TODO** — preprocessor/compiler context expressions |
+| `this:log(...)`, `this:log.warn(...)`, implicit logger | todo features | Experimental/stdlb candidate (context/IoC helper) |
+| `$compiler.caller.requireSamePackage();` | 0050 | Experimental/TODO — compiler context API |
+| `this.println(...)` / `this(...)` / `super(...)` | IDE/test files | Core candidate (`this`/`super` calls) |
+| `this==null | isEmpty()` nullable extension method body | 0046 | Experimental/TODO |
+| `"yes am blank"!`, `println("yes am blank"!)` | 0046, tokenizer test 05 | **Experimental/TODO** — postfix `!` semantics |
+| `null`, `true`, `false`, int/double/char/string literals | throughout | Core candidates |
+| Single-quoted strings `'Hello'`, `'hello'`, `'ok'`, `'s'`, `'\0'` | tests 0003/0012/0022/0028/0038 | **Conflict/OD** — single quotes as string vs char |
+| `$"values are x=$x, x+1=${x+1}"` string interpolation | 0029, tokenizer tests | Standard/extension candidate |
+| `$"HH$WW.AA"` simple interpolation | tokenizer interpolation1 | Standard/extension candidate |
+| `$"a${if{b\}}c.d"` nested/escaped interpolation | tokenizer interpolation2 | Experimental/TODO |
+| `t"12:00"` temporal literal | 0028 | Stdlib/extension candidate |
+| `p"[0-9]+"` regex literal, `.matches`, `~` match | 0028/0026/tests | Stdlib/extension candidate |
+| `d"2012-12-10"` date literal | 0049 | Stdlib/extension candidate |
+| `String s = (try? getCurrentUser())?.name ?? "Guest";` | todo features | **Experimental/TODO** |
+| `Optional<String> n=try? foo();` / `String? n=try? foo();` | todo features | Experimental/TODO |
+| `String! n="non null string"; n=nonnull s; int n=0; n=nonnull s; n=try s;` | todo features | Experimental/TODO nullability operators |
+| `a?.b?.c?.five`, `a?.b?.c?.s ?? "Hello"` | README, nulls test | Standard/extension candidate (null-safe + coalesce) |
+| `a?b?c?five`, `a?b?c?s??"Hello"` (no-dot variant) | IDE example | **Conflict/OD** |
+| `li?[0] is String s` | if test 0023 | **Experimental/TODO** — null-safe index |
+| `a.?charAt(5)`, `o.?real`, `o.?("imag")`, `o.?("/"(c2))` | todo/0048 | Dynamic/reflective boundary candidate (§12.3) |
+| `try int("one")`, `try int(str) catch 0`, `try int("one") catch 1` | try test 0038 | Standard/extension candidate (try expression) |
+| `try(c=connexion) int("one") catch (IOException\|IllegalArgumentException x) 2 catch(RuntimeException) 3` | 0038, fail 0043 | Experimental/TODO — try-with-resource decl + multi-catch |
+| `try (1) catch(Exception){}` / `try (1) catch(Exception)1;` / `try 1 catch 1;` | 0038 | Experimental/TODO |
+| `int y=0; try { y="one"; } catch(Exception e){...} finally {...}` | 0038 | Core/standard candidate (try statement) |
+| `int x=try(c=connexion) ... catch ...` assignment as declaration initializer | 0038 | Experimental/TODO |
+| `cached[...] else` / `value or default` | 0048 | Experimental/TODO |
+| Comparison `is`/`!is` with binding `a is String s`, `a !is String`, `is null`, `li[0] is Map<String,Object> m` | 0023/0026 | Standard/extension candidate |
+| `in`/`!in` range/pattern tests `x in 0.1..<0.2`, `x !in 0.5<..<0.6`, `e0 !in ['+','-']` | 0027/0049 | Stdlib/extension candidate |
+| `x as SomeType`, `x is Type` patterns | Features/README | Standard/extension candidate |
+| Casts `(double[][])[...]`, `double[][] ([...])` | 0048 | Standard/extension candidate |
+| `static` methods/fields access `Math.random`, `Executors.newFixedThreadPool`, `Arrays`, etc. | tests | Core Java interop |
+| `Math.random` vs `Math.random()` | 0027 | Conflict/OD (field/method/property syntax) |
+| `arr.length`, `list.size()`, `list.get(0)`, `map["Hello"]` | tests | Core Java interop |
+| `a[0] = 1` array/collection index assignment | tests | Standard candidate |
+| `iarray1[1..3]=iarray2[3..5]` array slice assignment | 0028 | Experimental/TODO |
+| `c += 3*î`, `Complex c(3); c=8+3;` implicit conversion/operators | 0048 | Experimental/TODO |
+| `int(str)` conversion syntax | 0038 | Experimental/stdlb candidate |
+| `bool`/`string`/`object` lowercase aliases, `decimal`, `bigint`, etc. | README/HadraLanguage keywords | Stdlib/extension candidate |
+
+### B.5 Statements and control constructs
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `if (cond) stmt else stmt` / `else if` | throughout | Standard/prelude candidate |
+| `if (cond) expr else expr` expression form | 0028, README, tests | Standard/prelude candidate |
+| `if cond ...` no parens (commented/exec examples) | README/exec comment | **Conflict/OD** — parenthesized vs unparenthesized |
+| `while (cond) stmt` | 0024, tests | Standard/prelude candidate |
+| `for (i=3; i<3; i++) { ... }` | 0025 | Standard/prelude candidate |
+| `for (init; cond; update)` with multiple vars/updates `for(i=0,j=0;...)` | 0025 | Standard/prelude candidate |
+| `for (i : 1..3) stmt` / `for (j:1..3)` | 0025, 0045 | Standard/prelude candidate (colon iteration) |
+| `for (e : map) stmt` | 0045 | Standard/prelude candidate |
+| `for (e in elements)` / `for (x in list)` | 0049, todo features | **Conflict/OD** — `:` vs `in` iteration |
+| `for (i:1..2, j:4..3; i<j)` multiple range iterators/condition | 0025 | Experimental/TODO |
+| `for ((i,j):(1..2,4..3))` tuple iteration | 0025 | Experimental/TODO |
+| `for ((i,j)=(0,0); i<3; i++)` | commented 0025 | Experimental/TODO |
+| `for (; ; ) { break; }` | 0025 | Standard candidate |
+| `for (elem in elements)` + arrow lambda body `for(...){...}` | 0049 | Experimental |
+| `for (e <- names) yield e.capitalize` | commented 0025 | **Experimental/TODO** — comprehension/arrow syntax |
+| list comprehension `[x*2 | x <- [1..10], x*2 >= 12]` | fail 0042 comment/README | Experimental/TODO |
+| `switch (expr) { case ...: ... default: ... }` | 0026 | Standard/prelude candidate |
+| switch without parens `switch x { ... }` | 0027, 0049 | Standard/prelude candidate |
+| `switch (y = x * 2) { ... }` assignment selector | 0026 | Standard/extension candidate |
+| `switch` selector binding `switch(elem y)`, `switch(x)`? | 0049 | Experimental/TODO |
+| `case value:` / `case A|B:` / `case range` | 0026 | Standard/extension candidate |
+| `case p"regex"`, `case Type:` class/type switch | 0026 | Experimental/stdlib candidate |
+| `type body` switch case `case Integer: 1;` in expression | 0027 | Experimental (`case Type:` without `is`) |
+| `is Type var:` / `is Type var -> ...` switch clauses | 0027/0049 | Experimental/standard candidate |
+| Guarded switch clauses `if x < 0.1 : 1;`, `if x in ...`, `if x !in ...`, `if 0.2<x<0.3 : 4` | 0027 | **Experimental/TODO** |
+| `switch` expression `int r = switch x { ... };` | 0027 | Standard/extension candidate |
+| Arrow switch cases `is String a -> { ... }`, `=>` alternatives, `else :` / `else die` | 0049 | Experimental/TODO |
+| Switch fallthrough/break semantics; blocks after `case` | 0026/0027 | Need normative semantics (no fallthrough? block? OD) |
+| `try { ... } catch (...) { ... } finally { ... }` | 0038 | Standard/prelude candidate |
+| `try (decl) expr catch ...` / `try (decl) { ... }` resource form | 0038 | Experimental/TODO |
+| Multi-catch `catch(IOException\|IllegalArgumentException x)` | 0038 | Standard/stdlib candidate |
+| Catch shorthand `catch(Exception)1;` / `catch 1;` | 0038 | Experimental/TODO |
+| `throw`, `return`, `break`, `continue` | tests/todo/README | Standard/prelude candidates |
+| `return this;`, `return (this/value,this%value)` | tests | Standard/tuple candidate |
+| `yield x+2;` | commented 0025 | Experimental/TODO |
+| `break "toto:titi#2"` | IDE example | Experimental/TODO |
+| `yield`/`return` inside lambdas/blocks | tests | Experimental/TODO |
+
+### B.6 Collections, tuples, arrays, ranges, maps
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `int a; double b; (a,b)=u;` tuple destructuring assignment | 0021 | Experimental/stdlib |
+| `var (f,g)=n(); var (v1,(v2,v3))=p();` nested tuple destructuring | 0013 | Experimental/stdlib |
+| `(a,arr2[2..5],b)=x;` tuple with slice assign | 0021 | Experimental/TODO |
+| `int[10] arr((i)->2*i);` array fill constructor | 0020 | Experimental/TODO |
+| `int[10] arr1(2);` array fill constant | 0021 | Experimental/TODO |
+| `int[10] arr1(2); int[] arr2 = ...` mixed array type syntax | tests | Conflict/OD |
+| `int[]` / `int[][]` / `char[]` / `string[x[0]][2]` | tests | **Conflict/OD** — Java array syntax vs `int[10]` |
+| `arr[0..3]` / `arr[3..9]` slicing | tests | Stdlib/extension candidate |
+| `$` and `?` index placeholders | 0022/0048 | Experimental/TODO |
+| `list.add(...)`, `map["key"]`, `sets`, `List<Runnable> tasks();` | 0039 | Standard/Java interop |
+| `Map<int,string> map; map={15:"fifteen",1:"one"}; map+={...};` | 0045 | Experimental/stdlb candidate |
+| `List<Map<String,Object>> list=ArrayList();` | 0023 | Standard/Java interop |
+| `var x = (a*2, arr1[0..3], b*2);` | 0021 | Experimental |
+| `Complex z=12.0î+3;` | 0028 | Experimental/TODO |
+| `int[] arr1=3..9;` range assignment to array | 0020 | Stdlib/extension candidate |
+| `t"..."`, `p"..."`, `d"..."`, `$"..."` literals | tests | Stdlib/extension candidates |
+
+### B.7 Functions/closures/lambdas/interop
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `(i) -> 2*i`, `i -> i+1`, `t -> t*2` expression lambdas | tests/README | Standard/prelude candidate |
+| `() -> sum(arr, ...)` block/statement lambdas | 0039 | Standard/prelude candidate |
+| `(x) -> switch(x) ...` lambda with construct body | 0049 | Experimental/TODO |
+| `(i,j)->if(i==j) 1 else 0` lambda returning if expression | 0048 | Standard candidate |
+| `((i)->i%2==0)` predicate lambda | 0020 | Standard candidate |
+| `list.forEach(v -> println(...))` | tests? | Standard/Java interop |
+| Method references? `names.map(e::capitalize)` | commented 0025 | Experimental/TODO |
+| `a::b` / `::` operator (comments) | 0025, 0045? | Experimental/TODO |
+| `exec("fun int fact...");` | testGenerateJava comment | Experimental/TODO (compile/run code string) |
+| `println`, `print`, `printf`, `readln`, `readInt`, etc. | HDefaults/runtime | Standard/stdlib candidates |
+| `String`, `ArrayList`, `HashMap`, `Executors`, `AtomicInteger`, `FileInputStream`, `URL`, `Path`, `Pattern`, `Math`, `Scanner`, etc. | tests/README | Java interop |
+| `new`? | mostly absent | **Conflict/OD** — constructor shorthand vs explicit `new` |
+
+### B.8 Special/experimental DSL/parser constructs
+
+| Observed syntax | Where observed | Proposed disposition |
+|---|---|---|
+| `class Complex(double real,double imag)` with `contructor` typo in README | README | Typo/legacy — ignore typo, keep concept |
+| `Complex î=Complex(0,1);` global special field | README | Experimental |
+| `uplet` terminology | doc Features | Legacy naming; now tuple |
+| `Tuple<...>` fields `_1`, `_2` | README/tests | Experimental/stdlib |
+| `JSON`/`TSON` matrix manipulation features | Features.md | Stdlib/optional extension |
+| `switch` regex patterns `p"..."`, `~` match operator | tests | Stdlib/extension candidate |
+| `Class x=String.class; switch(x){ case Integer: ... }` | 0027/0026 | Experimental/TODO |
+| `static` compiler context (`static.*`, `this:className`, `$compiler.*`) | todo/0050 | Experimental/TODO |
+| `this:log`, implicit logger | todo features | Experimental/stdlib/IoC candidate |
+| `implicit` constructor/staticmethod | 0048 | Experimental/TODO |
+| `package` interpolation `$"commons-lang:commons-lang#${commonVersion}"` | tests | Experimental/TODO |
+| `import ... for test/compile/optional build` | IDE example | Experimental/TODO |
+| `nonnull`, `try?`, `?`, `!` nullable modifiers | todo features | Experimental/TODO |
+| `operator` overloads / math Unicode / superscript powers | README/0048 | Stdlib/extension/math pack candidate |
+| `set`/`get` properties | 0048/Features | Experimental/stdlb candidate |
+| `with` updates / object patch syntax | 0049 | Experimental/TODO |
+| Reflection unchecked `o.?...` | todo/0048 | Dynamic boundary candidate (§12.3) |
+| `$compiler.caller.requireSamePackage()` | 0050 | Experimental/security/contracts |
+| `break` inside package dependency block | IDE example | Experimental/TODO |
+| `from haskel :: ...` / raw non-HL text in fail tests | fail 0042/cool_features | Not syntax; malformed/DSL examples |
+| `float x=3;` shadowing in nested block (fail) | fail 0040 | Semantics test — scoping rules |
+| `Object hello=null; int i=hello;` implicit narrowing (fail) | fail 0011 | Semantics test — no implicit Object→int |
+| duplicate vars/params/public conflicts | fail 0016–0018 | Semantics tests |
+| infinite recursive inference `var h=m(); fun m()->h;` | fail 0009 | Semantics diagnostic requirement |
+| duplicate catch ordering `IOException|RuntimeException` then `IllegalArgumentException` | fail 0043 | Semantics diagnostic requirement |
+| `static final class`, `static ->`, `const` etc. | tests | Conflict/OD modifier/annotation model |
+| `class ... is Type|Type` alias | 0049 | Experimental/TODO |
+| `1î+2` / imaginary suffix `î` | README | Experimental/math extension |
+| `A⁴`, `B₂`, `√`, `∛` unicode operators/superscripts/subscripts | README/Features | Standard operator extension candidate (D5) |
+| `[1,2,3 ; 4,5,6]` matrix literal with `;` row separators | 0048/README | Experimental/TSON extension |
+| `x²` superscript exponent translation | README/0048 | Experimental/math extension |
+| `print("The %(foo)s ..." % {...})`| Features.md | Stdlib extension/TODO |
+| `new Employee {Name="John"}`-style object initializer | Features.md | Stdlib/extension/TODO |
+| `??=`, `a,b,*rest = range(10)`, `as SomeType` | Features.md | Stdlib/syntax extension candidates/TODO |
+| `constraints`, `struct`, `record`, `native`, `synchronized`, `volatile`, `transient`, `strictfp` keywords | HadraLanguage keyword list | **Conflict/OD** — reserved vs extension-defined |
+| `def` synonym for `fun` (comment) | test 0005 comment | Legacy/experimental |
+
+### B.9 Syntax conflicts and open questions surfaced by the inventory
+
+In addition to §22, the inventory exposes these concrete conflicts that MUST be
+resolved explicitly in the spec:
+
+1. **Inheritance:** `extends Base()` vs `: Base()` vs `class A is B`.
+2. **Constructor keyword:** `init` vs `constructor` vs primary parameter list.
+3. **Function body arrow:** `->` vs `=`; omitted return type; implicit `void`.
+4. **Function/construct modifiers:** keyword modifiers vs annotations vs `@(...)`.
+5. **Quotes:** single-quoted strings vs chars (`'hello'` vs `'\n'`).
+6. **Iteration:** `for (x : iterable)` vs `for (x in iterable)` vs C-style.
+7. **Iteration destructuring:** `for ((i,j):(...))` and multiple range iterators.
+8. **Array syntax:** Java `int[]` vs dimension-in-type `int[10]`; array literals
+   `[]`, `[[...]]`, `{...}`, `;` matrix rows.
+9. **Switch:** `case` vs `is` clauses; colon vs arrow; block vs expression;
+   `case Type:` vs `case is Type var:`; guards `if ...`; alternatives `|`/`,`;
+   fallthrough/break semantics.
+10. **Nullability/dynamic variants:** `?.` vs `?` chains; `?[`; `??`; `try?`;
+    `String?`, `String!`, `nonnull`; `.?` unchecked calls vs nullable access.
+11. **Package/module syntax:** Java-like package vs `group:artifact#version`
+    vs block bodies vs dependency imports with `for scope`.
+12. **Tuple/object/collection literals:** `(a,b)`, `{k:v}`, `{x:1,{y:2}}`,
+    `[a,b]`, named args, `with` updates, `Item i2=Item2(i)`.
+13. **Operators:** `or`/`else` fallback operators, `<=>` swap, chained
+    comparisons, `%` string formatting, `!` postfix, `|` alternative separator
+    vs bitwise operator, `**` import wildcard vs power operator.
+14. **Parser literals:** `p"..."` regex, `t"..."` temporal, `d"..."` date,
+    `$"..."` interpolation, `î` suffix, unicode superscripts.
+15. **Preprocessor/caller context:** `static.*`, `this:className`, `$compiler.*`,
+    `this:log`.
+16. **Property syntax:** `set name { ... }`, `get`, methods without parentheses,
+    `.length` vs `.length()`.
+
+Each resolved form should be classified as **kernel**, **standard prelude**,
+**stdlib**, or **optional syntax extension**, with conformance tests.
+
+### B.10 Additional documented forms from README and Features.md
+
+These appeared in the top-level README or `doc/v1.0.0/Features.md` and are
+recorded separately for completeness:
+
+- **One-file project example:** `package my-appcom.com.mycompany:my-app#1.0 { import package junit:junit#5.0 for test; }` — package/module scope with dependency import.
+- **Imaginary arithmetic:** `var a=1î+2; var b=1î+2; println(a+b);` — imaginary numeric suffix/operator.
+- **Tuple swap:** `(a,b)=(b,a);`
+- **Generator expression:** `String[] t=(for i:[1..10] String(i*2));`
+- **Try conversion:** `int x=try int(t[0]);`
+- **Complex example:** `Complex î=Complex(0,1);` and `class Complex(double real,double imag){ contructor(double)->this(value,0); fun abs -> sqrt(real²+imag²); ... }` (README contains the `contructor` typo; normalize to constructor/init and return-type-inference/`value` questions).
+- **Expression-bodied function without explicit return type:** `fun abs -> ...` and `fun m(int x) -> x+1`.
+- **Class/type extension semantics mentioned in Features.md:** enums, `extends`, `implements?`, `properties/getters/setters`, object initialization `new Employee {Name="John Smith", StartDate=DateTime.Now()}`, `as SomeType`, `??=`, tuple/rest destructuring `a, b, *rest = range(10)`, string formatting `print("The %(foo)s is %(bar)i." % {"foo": "answer", "bar": 42})`, arbitrary-size integers, and `for/while yield` (marked WONT DO in Features.md).
+- **Reference-style operations mentioned in Features.md:** `a[0..2]=s[3..1]` reversed slice assignment, `StringBuilder s('hello');`, `s[0..2]=s[3..1];` and `(a,b)=(b,a);`.
+- **Reserved/future words from the tokenizer/compiler:** `struct`, `const`, `is`, `super`, `this`, `constructor`, `operator`, `record`, `instanceof`, `native`, `synchronized`, `yield`, `_`, `it`, `fun`, `implicit`, `def`, `bool`, `decimal`, `bigint`, `bigdecimal`, `string`, `object`, `date`, `time`, `datetime`, `int8`, `int16`, `int32`, `int64`, `int128`, `uint8`, `uint16`, `uint32`, `uint64`, `uint128`, `uint`, `ulong`, `ref`, `ptr`, `unsafe`, `init`. This list must be reconciled with D3/D4 (minimal kernel, constructs/annotations defined by extensions) rather than assumed to be permanent kernel keywords.

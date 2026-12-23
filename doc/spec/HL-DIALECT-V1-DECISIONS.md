@@ -1,0 +1,532 @@
+# HL Standard Dialect v1 — surface-syntax decisions
+
+**Status:** Proposal, resolves the conflicts listed in `HL-SPEC.md` Appendix B.9.
+**Rule used throughout:** minimize keywords (D4), reuse one symbol per *role family*, and keep
+Java parity (§17.4) unless a parity form collides with a DSL-friendly form. Every collision is
+recorded below with the winner. Entries marked **[DECIDED]** come from the maintainer;
+entries marked **[PROPOSED]** are my suggestion and need a yes/no.
+
+---
+
+## 1. Decisions
+
+| # | Topic | Decision | Status |
+|---|---|---|---|
+| 1 | Inheritance | `class A(int x) : Base(x), Iface1, Iface2` — `:` replaces `extends`/`implements`/`is`. Elements written with `( … )` are the superclass call; a bare name is resolved **by type at binding time** (class ⇒ superclass with its no-arg constructor, interface ⇒ interface). Generic bounds also use `:` — `<T : Comparable<T>>`, several bounds with `&`: `<T : A & B>`. `is` stays only as the type-test operator; the alias form `class X is A|B` is removed (see §4.4). | DECIDED (bounds, resolution rule PROPOSED) |
+| 2 | Iteration | `for (x : xs)`. `in` survives only as the membership operator (`x in 1..5`, `x !in set`), never as a loop keyword. Destructuring: `for ((i,j) : pairs)`. | DECIDED |
+| 3 | Arrays | `int[10] x;` declares **and allocates**; `int[] x(1,2,3);` declares and initializes with elements; `int[10] x(0)` fills; `int[10] x((i)->2*i)` generates. Rule: **dimension present ⇒ the one argument is a fill value or generator; dimension absent ⇒ arguments are the elements.** A dimension is legal only on a variable/field declarator (it desugars to `int[] x = new int[10]`); in parameters, returns, generic arguments and casts it is an error. Java's `int x[]` form is not supported. | DECIDED (rule PROPOSED, see §4.2) |
+| 4 | Null safety | `a?.b`, `a?[i]`, `a ?? d` (no dot-less `a?b?c`). Ternary `c ? a : b` stays. Lexer rule: `?.` is one token **unless** followed by a digit (`c ?.5 : 1`). | DECIDED (lexer rule PROPOSED) |
+| 5 | Switch alternatives | `case 2, 3+1..6, 10:` — comma separates alternatives; `..` binds tighter than `,`; `\|` stays bitwise OR. Alternatives that bind variables are only legal when every alternative binds the same names with the same types (Java rule). | DECIDED (binding rule PROPOSED) |
+| 6 | Chained comparisons | Allowed: `a < b <= c`, `1 < b < 3`, mixed directions too. `a < b < c` ≡ `a < b && b < c` with `b` evaluated once. Disambiguation against generics is in §3.2. | DECIDED (you were right, see §3.2) |
+| 7 | Declaration vs call | `Type name(args);` / `Type name(args) = …` is a variable declaration with constructor-call initializer; `fun … name(params) {…}` / `-> expr` is a function; `name(args)` alone is a call. Details in §3.1. | DECIDED |
+| 8 | Function bodies | `->` introduces an expression body, `{ }` a block body; `=` is never a body marker. Return type may be omitted only with an expression body (inferred; recursive inference is an error). A block body with no return type means `void`. | PROPOSED |
+| 9 | Modifiers | Annotations are the one mechanism (`@private`, `@static`, `@(private static final)`). The Java spellings `public/private/protected/static/final/abstract/synchronized/volatile/transient/native` are prelude aliases of the same annotations, so both forms mean the same thing. | PROPOSED |
+| 10 | Quotes | `"…"` string, `'c'` char, exactly as Java. `'hello'` as a string is **not** supported (README/test examples must be updated). | PROPOSED (parity wins) |
+| 11 | Package/project | `package a.b;` is a Java package, nothing else. Coordinates and dependencies live in directives (`@project g:a#1.0`, `@deps {…}`, `@use syntax …`). `package g:a#v { … }` is retired. | PROPOSED |
+| 12 | Imports | `import a.b.*;`, `import a.b.Math.*;` (members when the qualifier resolves to a class, no `static` keyword needed). `**` is **not** a wildcard, so it is free as the power operator. | PROPOSED |
+| 13 | Literals | tuple `(a,b)`, list `[a,b]`, map `[k:v, k2:v2]` (empty `[:]`), matrix `[1,2 ; 3,4]`. Maps do **not** use `{ }`, so a `{` in expression position is never ambiguous with a block. Prefixed literals (`p"…"`, `t"…"`, `d"…"`, `$"…"`) and numeric suffixes (`î`) are one mechanism: an extension registers a prefix/suffix; a prefix is an identifier **immediately** adjacent to the quote. | PROPOSED |
+| 14 | Fallback operators | `or` / `else`-as-operator are dropped in favour of `??`. `<=>` (swap) and `%` formatting are stdlib operators declared through the open-operator mechanism (D5), not kernel. | PROPOSED |
+| 15 | Methods/properties | `x.length` is a field access only where Java has a field (arrays); `Math.random` without parentheses is not a call. Property syntax (`get`/`set`) is a stdlib extension. | PROPOSED |
+| 16 | Compiler context | `static.*`, `this:className`, `$compiler.*` are replaced by the typed declaration-site context of §14 (`DeclarationName`, `Caller`, …). No ad-hoc pseudo-namespaces. | PROPOSED |
+
+---
+
+## 2. Role map of `:` (so one symbol stays readable)
+
+`:` now carries five roles. They never share a syntactic position, which is what keeps this
+safe, but tooling and docs must name them:
+
+| Position | Meaning |
+|---|---|
+| after a class header `class A : …` / after type parameter `<T : …>` | inheritance / bound |
+| inside `for ( … : … )` | iteration |
+| after `case …` / `default` | switch label |
+| `c ? a : b` | ternary |
+| inside `[k : v]` | map entry |
+
+Not used: type annotations (`name: String` is rejected, parameters stay `Type name`), labels
+(use `label@` or keep Java's `label:` only before `for/while/do` — **open**).
+
+---
+
+## 3. Disambiguation rules
+
+### 3.1 Declaration versus call
+
+Decision is made **after the closing parenthesis**, with a pair `Type name` as the trigger:
+
+1. At statement or member start, if the tokens are `QualifiedType [<…>] [ [] … ] Identifier (`
+   then it is a declaration, never a call. (`p()` has one identifier, so it is a call.)
+2. After the balanced `( … )`:
+   - `;`, `,`, `=` → variable with constructor-call initializer: `param p();`, `StringBuilder s('hi');`.
+   - `{` or `->` → function **only if** it carries `fun` (see below), otherwise error.
+3. **`fun` stays mandatory for functions.** Without it, `int f(int x);` in an interface
+   cannot be told from `int size(5);` as a variable. (If you later want `fun` optional, the
+   tie-breaker must be parameter shape — `(int x)` is a parameter list because `int x` is not an
+   expression — and abstract/interface members need a `;`-terminated rule. I recommend keeping `fun`.)
+4. **Reserved for later:** `Type name(args) { … }` is *not* given a meaning now; it is the natural
+   spelling of an object initializer / anonymous subclass (`Employee e(…) { Name = "J" }`, from
+   Features.md), and spending it on functions would block that.
+
+### 3.2 Chained comparison versus generics
+
+You are right that an expression like `1 < b < 3 > 2` is not a declaration. The only places where
+`a < b > c` can be misread as a generic type are:
+
+- **statement/member start:** `x < y > z;` — a declaration of `z : x<y>`. A bare comparison is not
+  a valid statement, so the parser tries a declaration first and falls back; no ambiguity.
+- **call or constructor shorthand in an expression:** `f(a < b, c > (d))` and `A<B>(x)`.
+  Use the C# rule: after parsing `Ident<…>` speculatively, treat it as generic arguments only if
+  the next token is one of `( ) ] } : ; , . ?` or an identifier at declaration position.
+  `a < b > (c)` is therefore a generic call, and users write `(a < b) > (c)` if they mean the
+  comparison — a rare case.
+- **casts:** `(a < b > c)` is only a cast/declaration when followed by an expression start.
+
+So: manageable with a stated lookahead rule, not a collision. Add the rule to the grammar chapter
+and fuzz-test it.
+
+### 3.3 Arrays
+
+- `int[10][20] m;` allocates 10×20; `int[10][] m;` allocates the outer dimension only (jagged).
+- `Complex[rows][cols](Complex.ZERO)` fills all cells.
+- Indexing `x[10]` versus a declarator `int[10] x`: distinguished by the trailing identifier; same
+  trick as 3.1.
+
+---
+
+## 4. Contradictions and risks found while checking your decisions
+
+### 4.1 Wildcard generics need a new spelling (consequence of `:`)
+
+Java's `List<? extends Number>` / `List<? super Number>` cannot keep `extends`/`super` as
+keywords once inheritance uses `:`. **Decision (proposed, accepted for v1 pending confirmation):**
+
+| Meaning | HL spelling | Java alias (same meaning) |
+|---|---|---|
+| upper bound | `List<? : Number>` | `List<? extends Number>` |
+| lower bound | `List<Number : ?>` | `List<? super Number>` |
+| unbounded | `List<?>` | `List<?>` |
+
+- `:` keeps its "is a subtype of" meaning (`class A : B`, `<T : Bound>`): `? : Number` is "some
+  subtype of Number", `Number : ?` is "Number is a subtype of some type".
+- `extends`/`super` are recognised **only inside type arguments**, as aliases, for Java parity and
+  ported code; a formatter may normalise them to the symbol form. They are not keywords elsewhere.
+- Type-argument position has no other use of `:`, so there is no ambiguity. The lexer must not
+  define a `?:` token (no Elvis operator); `?` and `:` stay separate tokens.
+
+### 4.2 Array fill versus elements (`int[10] x(2)` vs `int[] x(2)`)
+
+Under your rule these mean different things: the first is ten 2s, the second a one-element array.
+The dimension-present/absent rule in §1 makes it deterministic, and it is how the README already
+behaves, but it is a readability trap. Mitigation: a lint warning for `T[] x(single)` and a hard
+error when a dimension and more than one argument are given. Also note `Object[] x(lambda)`:
+with no dimension the lambda is an element, not a generator — correct but surprising.
+
+### 4.3 Dynamic call `.?` looks like `?.`
+
+`a.?foo()` (dynamic, §12.3) and `a?.foo()` (null-safe) differ by two swapped characters and have
+opposite risk profiles. Recommend renaming the dynamic form (candidates: `a.@foo()`, `a!!foo()`,
+`a~.foo()`). Cheap to change now, expensive after code exists.
+
+### 4.4 The type-alias/union feature lost its spelling
+
+`class NameOrEntry is String|Map.Entry<String,Object>;` used `is`. With `is` reserved for the
+type test, aliases need another form. Candidate: `type NameOrEntry = String | Map.Entry<…>;`
+(adds one construct, but through the prelude, not the kernel). **Needs your decision**, or defer
+unions entirely.
+
+### 4.5 `:` for superclass versus interface lists
+
+Resolved by type at binding time (§1.1). Consequence: the *parser* cannot know which parent is the
+superclass, so the CST must keep the list flat. Good for round-trip (INV-1); costs nothing else.
+
+### 4.6 Switch forms
+
+Java has two: `case x:` (fall-through) and `case x ->` (no fall-through). Proposal: keep both with
+**Java semantics each**, so parity is free; pattern clauses `case is String s [if cond]:`/`->`.
+README-style guard-only clauses (`if x < 0.1 : 1;`) become a separate **subject-less `switch`**
+(`switch { if x < 0.1 : 1; … }`) — also resolves the missing-subject case. **Open.**
+
+---
+
+## 5. Java parity matrix (starting point)
+
+Legend: **F** full support · **P** partial (what is missing is stated) · **R** supported with a
+different, DSL-friendly spelling (interop is full) · **X** not planned (reason). Everything here is
+**proposed** and should become a conformance test per row (§20.8–9). I derived the rows from JLS
+chapter order; please correct any wrong status.
+
+| Java feature | Status | Note |
+|---|---|---|
+| Classes, interfaces, abstract classes | F | `:` replaces `extends/implements` (R for syntax) |
+| Enums (with bodies/fields) | F | Features.md lists as planned |
+| Records | R | primary constructor `class P(int x, int y)` covers it; `record` word stays reserved |
+| Sealed types (`sealed`/`permits`) | P | `@sealed` + permits list; exhaustive switch over sealed — later |
+| Annotations (declare and use) | F | `@interface` declaration spelling open |
+| Generics, bounds, wildcards | P | see §4.1 for the wildcard spelling |
+| Varargs `T...` | F | `...` token vs range `..`: longest-match lexing |
+| Primitive types / boxing | F | |
+| Arrays (`int[]`, multi-dim, `.length`) | R | `int[10] x` form; `int x[]` not supported (X) |
+| Inner / nested / local / anonymous classes | F | anonymous-class spelling pending, see §3.1.4 |
+| Static / instance initializer blocks | R | `static -> …` / `static { }` (OD) |
+| Constructors, `this(...)`, `super(...)` | R | primary constructor + `init(...)`; `constructor` word rejected |
+| `new` operator | R | constructor shorthand `Foo(args)`; `new Foo(args)` accepted as alias for parity and decompiled code |
+| `instanceof` with patterns | R | `a is String s` |
+| Casts | F | `(T) x` plus `x as T` |
+| Ternary `?:` | F | |
+| `switch` statement / expression / patterns | P | §4.6 |
+| `for`, enhanced `for`, `while`, `do-while` | F | enhanced `for` spelled `for (x : xs)` — same as Java |
+| `break` / `continue` / labels | P | labels spelling open (§2) |
+| `try/catch/finally`, multi-catch | F | |
+| try-with-resources | F | `try (r = open()) { … }` |
+| `throw`, checked exceptions | F | checked-exception inference for constructs: OD (§12.5) |
+| `assert` | P | via prelude construct |
+| `synchronized` blocks/methods | P | prelude construct + modifier alias |
+| `volatile`, `transient`, `native`, `strictfp` | F | modifier aliases |
+| Lambdas, method references `::` | F | |
+| Functional interfaces / default & static interface methods | F | |
+| `var` (local inference) | F | |
+| Text blocks `"""` | F | |
+| Switch-on-strings/enums | F | |
+| Operator overloading | — | **not Java**; HL addition (D5) |
+| Bitwise/shift ops (`>>>`) | F | `\|` stays bitwise OR (§1.5) |
+| Static imports | R | `import a.Math.*;` (§1.12) |
+| Modules (`module-info`) | X | Nuts coordinates replace it; interop with JPMS jars stays full |
+| Interop: call any Java, be called from Java | F | §16 |
+
+---
+
+## 6. Next steps I suggest, in order
+
+1. Resolve §4.1, §4.3, §4.4, §4.6 (four short decisions).
+2. Fold §1–§3 into `HL-SPEC.md` as a normative "Standard dialect v1" chapter; shrink Appendix B
+   to a historical inventory pointing here.
+3. Turn each row of §1 and §5 into a conformance test (positive and negative) and delete the
+   outdated `.hl` tests that contradict them.
+4. Update README examples to the decided syntax (`'hello'`, `a?b?c?five`, `extends`, `contructor`).
+5. Only then start the kernel decisions (OD-02 IR primitives, OD-01, OD-04).
+
+---
+
+## 7. Round-2 decisions (resolving the grammar's open items)
+
+| # | Topic | Decision |
+|---|---|---|
+| 7.1 | Contextual words | `in`, `is`, `as`, `step`, `count` are operator words (operators only in infix position); `type` is a construct head; `var` is a keyword only before a name or tuple target; `val` does not exist. |
+| 7.2 | Immutability | Annotations, not keywords: `@final` (alias `@val`), `@readonly`, `@const` (deep, checked), `@immutable` on types. `@const var x = 3;`. Array immutability is static-only (the JVM cannot enforce it). |
+| 7.3 | Type alias / union | `type Name = A \| B;` via the `type` construct head. Open semantic question: alias is transparent (same type). A union type erases to the common supertype; members of the union are accessible only if common. |
+| 7.4 | `T?`, `T!`, `x!` | The syntax was never the issue: the issue is the **default** for unannotated types. Proposal: HL-declared types are non-null, `T?` nullable; Java types are platform types (unknown, usable as either with no marker, so calling Java never needs `?`); `?.` is allowed everywhere and only warns on provably non-null; postfix `x!` asserts non-null. Noise control: strictness is a per-file/module pragma (`off` = Java behaviour, `T?` accepted and ignored; `warn`; `on`), with scripts and ported Java defaulting to `off`/`warn`; `var` infers `T?`; flow typing narrows after null tests, so `?` lives mainly in signatures and fields. Naming-convention alternative (lowercase = non-null) was considered and rejected: lowercase Java classes, caseless scripts, invisible one-letter semantics, and Java's own `T!`/`T?` direction. **DECIDED**, including the directive `@nullsafety off|warn|on;` (default `warn`). **No primitives in the language:** `Int`, `Long`, `Short`, `Byte`, `Float`, `Double`, `Char`, `Bool` are ordinary value types (`Integer`, `Character`, `Boolean` are accepted aliases of the same types). `Int?` is nullable, `Int!` explicit non-null, plain `Int` is non-null in HL code under `warn`/`on` and unknown under `off` or for Java declarations. The backend lowers `Int!` to JVM `int` where possible and `Int?` to `Integer`; generics box invisibly; overloads differing only by nullability or generic arguments are allowed and given distinct JVM names (§7.16). Java's `int`, `long`, `double`, `boolean`, `char`… are accepted as legacy spellings of `Int!`, `Long!`, `Double!`, `Bool!`, `Char!` (proposed, for parity). The earlier lowercase non-null aliases (`string`, `object`, …) are dropped. |
+| 7.5 | Range step / count | `1..9 step 2`, `1..9 count 3` (soft operator words). Bare `:2` is rejected (ternary and `case` collisions). `:/3` was unambiguous lexically but asymmetric with `:2`. |
+| 7.6 | Placeholders | `$` = length inside `[ ]`; open ranges `a[2..]`, `a[..5]`; no `?` placeholder. |
+| 7.7 | Conditions | Parentheses optional when the body is a block (`if x < 3 { … }`). Statement bodies keep the parenthesised form. No trailing lambda inside an unparenthesised condition. Grammar §5.5. |
+| 7.8 | Trailing lambda | `f(a) { x -> … }` / `f(a) { … }` with implicit `it`; receiver lambdas `T.() -> R` for DSL builders. |
+| 7.9 | Qualified names, initializers | `class a.b.C` (package-qualified; nested if `a.b` is a local type). `static { }` and `{ }` initializer blocks; `static ->` dropped; bare statements in class bodies are errors. `init(...)` is the constructor. |
+| 7.10 | Operator precedence | Fixed per operator spelling via **precedence groups** (user-definable, relative to existing groups). Never by operand type (parse must not depend on typing); types choose overloads and conversions. Use distinct symbols for distinct semantics (`*` vs `.*`). |
+| 7.11 | Interpolation | `$ident`, `${ expr }` with a lexer mode stack, `\$` escape, no format spec in v1. |
+| 7.12 | Labels and identity | Labels allowed on any statement (Java parity). **DECIDED:** `==` is `Object.equals` (null-safe, i.e. `Objects.equals(a, b)`; numeric comparison for primitives), `===`/`!==` are the strict forms, defined **uniformly for every type** (no primitive/reference split, to prepare for value objects): `a === b` holds iff `a` and `b` have exactly the same type and are *substitutable*. For an identity object that means the same reference; for a primitive or a value class it means the same state, compared field by field (floating-point fields bitwise, so `NaN === NaN` is true and `0.0 === -0.0` is false). Different types never compare: `1 === 1L` is a compile error, and `Object === String` is allowed only because the static types are related and is false unless the dynamic types match. This is the same rule Java's Valhalla gives `==` on value objects, so the later switch to real value classes changes nothing for `===` users. `<>` dropped. Deliberate parity break: Java `==` on references is identity; a Java-to-HL port must change it to `===` where identity was meant. |
+| 7.13 | Dynamic call | `a.#foo(1)`, `a.#("name")(args)`; the result type is `dynamic`; a value of declared type `dynamic` is unchecked on `.` with no extra spelling. `.?` is retired (too close to `?.`). |
+| 7.14 | Initializer blocks | `Employee e("x") { name = "John"; }` = construct, then run the block with the object as receiver. `new T(args) { members }` stays the Java anonymous class. |
+| 7.15 | Value classes | **DECIDED:** `@value class …` (annotation, not keyword). Implies `@immutable`, no identity: `===` is field-wise, `==` defaults to generated field-wise `equals`. `synchronized`, `wait`/`notify`, `System.identityHashCode` and weak/soft references are compile errors on value types (`HL-E-NO-IDENTITY`). Primitives are the built-in value types; no primitive/reference distinction in the language, boxing is visible only at Java interop. Until the JVM has value classes the backend emits a final class with generated members. Grammar §3. |
+| 7.16 | JVM overload mangling | **DECIDED:** overload resolution is compile-time on the full HL signature (nullability, generic arguments). Only members whose erased JVM descriptors clash are renamed: within a clash group the member with the most default nullability (`T` before `T!` before `T?`) keeps the plain name, the others become `name$hl$<8-hex hash of the canonical HL signature>`, so names never depend on declaration order. Ties mangle all members and warn; `@JavaName("…")` overrides. Each mangled method carries `@HlSignature("foo(String?)")` (run-time visible) plus the generic `Signature` attribute, which HL compilers read for separate compilation. Overrides reuse the same mangled name; widened parameter nullability gets a bridge method. Constructors cannot be renamed: a clash adds a synthetic trailing marker parameter (`$HlNull`, caller passes `null`). `a.#foo(x)` resolves a clash group by runtime arguments or fails naming the candidates. `$hl$` is reserved in user names. `Int?` and `Int!` normally do not clash (`Integer` vs `int`), but Valhalla will change descriptors, which is why mangled names derive from the HL signature. |
+
+---
+
+## 8. Two parameterization mechanisms: generics and templates (proposal)
+
+HL has **generics** (erased, one class, Java-compatible) and **templates** (a structure that is
+instantiated, generating specialised code per distinct argument tuple, C++-style). They coexist;
+neither replaces the other.
+
+| | Generics | Templates |
+|---|---|---|
+| Declared as | `class Box<T>` | `@template class Vec<T, Int N>` |
+| Parameters | types (bounds with `:`) | types **and compile-time values** (`Int N`), defaults allowed |
+| Code | one class, erased, Java sees `Box` | one class **per instantiation**, no erasure, no boxing |
+| Checked | once, at the definition | at the definition against declared constraints, **and** again per instantiation |
+| Specialisation | none | full and partial: `@specialize class Vec<Bool, Int N>` |
+| Compile-time `if` | no | yes (`\if`, proposed spelling) |
+| Java sees | the normal class | only exported instances (below) |
+
+The call site is identical (`Box<String>`, `Vec<Int, 3>`); the declaration decides.
+
+### 8.1 Rules
+
+1. **Instantiation is by canonical arguments.** `Vec<Int!, 3>` and `Vec<Int, 3>` are distinct
+   when the nullability differs; type aliases are resolved first. Each distinct tuple generates one
+   class, named `Vec$tpl$<hash>` where the hash covers the template, the argument tuple, the
+   template's own version and the compiler version (INV-3). The readable `Vec<Int!,3>` is stored in
+   `@HlSignature`, so tools and stack traces show it through the source map.
+2. **Arguments must be concrete.** A template cannot be instantiated with a type variable of an
+   enclosing *generic* (`class Box<T> { Vec<T,3> v; }` is `HL-E-TPL-NOT-CONCRETE`), because the
+   generic is erased and the type is not known. Remedies: make the enclosing declaration a
+   template too (templates compose upward), or instantiate with a concrete type.
+3. **Value parameters** are compile-time constants: literals, `@const` values, or a parenthesised
+   constant expression (`Vec<Int, (N+1)>`). Inside a template `T[N]` is a legal declarator
+   dimension, so fixed-size arrays are expressed in the type.
+4. **No boxing, no erasure.** `Vec<Int!, 3>` stores `int` fields/arrays and is a verified
+   zero-cost contract (`@noBoxing`, SPEC §15). This is the main reason templates exist next to
+   generics.
+5. **Constraints.** A parameter may carry a nominal bound (`<T : Number>`) and a structural
+   requirement. Structural requirements are a named `@concept` listing members and operators
+   (`@concept Addable<T> { fun T +(T) }`); an unsatisfied requirement is reported **at the
+   instantiation site** with "required from" lines, never as an error deep in the expanded body.
+   A body is also re-checked after expansion, but errors there carry the expansion trace
+   (SPEC §11.2, INV-5).
+6. **Two-phase binding** (as C++): names that do not depend on a parameter are bound at the
+   definition; dependent names are bound at instantiation. Hygiene (SPEC §11.2) holds: expansion
+   cannot capture the user's names.
+7. **Specialisation** selects the most specialised matching declaration; two equally specific
+   candidates are an error. A specialisation may have a different member set.
+8. **Overloads and mangling.** Template function instances are static methods of a synthetic
+   holder; the instance arguments are part of the canonical signature that §7.16 hashes, so
+   mangling and templates use the same machinery.
+9. **Distribution.** A library template ships its definition (a versioned, serialized form of the
+   CST/IR) in the jar under `META-INF/hl/templates/`, like a C++ header; instances are created in
+   the consuming compilation unit. Identical instance names across jars carry identical bytes
+   (same hash inputs), so duplicate classes on a class path are harmless; a different compiler
+   version produces a different name, never a silent mismatch.
+10. **Java interop.** Java sees an instance only through an explicit export:
+    `@export type Vec3i = Vec<Int!, 3>;` generates `Vec3i` with a stable Java name. Unexported
+    instances have hashed names and are internal.
+11. **Limits (SPEC §21).** Per-template instance count, instantiation depth and expansion size
+    are bounded by compiler settings with deterministic diagnostics.
+12. **Generics inside templates and the reverse** both work: `Vec<List<String>, 3>` is legal
+    (the argument is a concrete erased type); a generic class may hold a *concrete* template
+    instance as a field.
+
+### 8.2 Grammar impact
+
+`TypeParam` accepts a value parameter (`Type Identifier [= ConstExpr]`) and `TypeArg` accepts a
+`ConstArg` (a literal or a parenthesised expression, which avoids the `<` / `>` ambiguity of
+`Vec<Int, N+1>`). Whether the declaration is a template is carried by the `@template`
+annotation, not the grammar.
+
+### 8.3 Scope of v1, and the layer above it
+
+v1 templates are: type and value parameters, defaults, constraints, specialisation, a compile-time
+`if`, exported instances. The thing you called "more abstract than generics, defines the structure
+and generates the appropriate code" can go further than type substitution: *generating members
+from a description* (fields from a schema, accessors, visitors) needs compile-time reflection and
+hygienic code quotation. I would not put that inside templates. It belongs to the extension
+layer (SPEC §9, D3: constructs that bind and lower to IR), where it is already planned, and
+templates would be one of its building blocks. **Decided:** name generation ships with v1 (§8.5);
+full reflection-driven member generation follows in the same compile-time language (§8.5.5).
+
+### 8.4 Open
+
+1. `@template` as an annotation versus a dedicated declaration head.
+2. Spelling of the compile-time conditional (`\if` proposed).
+3. Concept syntax and whether bounds and concepts merge.
+4. Whether `fun` templates may be implicitly instantiated from argument types (deduction), as C++.
+
+### 8.5 Templated names (decided in principle)
+
+A template may build identifiers from its parameters, so one definition yields API-visible names:
+
+```hl
+@template class Service<T> {
+    fun T create\{T}(T t) { … }        // Service<User>  has  createUser(User)
+    fun List<T> find\{T}s() { … }       //                     findUsers()
+}
+class \{T}Repo { … }                    // class name built from T
+```
+
+1. **Splice token.** `\{ ConstExpr }` is a lexical splice. An identifier containing at least one
+   splice (`create\{T}`, `\{T}Repo`, `get\{n}By\{m}`) is a *templated identifier*: its fragments
+   and splices are adjacent with no trivia. `\` is not otherwise a token outside strings, so this
+   cannot clash with identifiers, `$` (an identifier character) or `${ }` interpolation. In the CST
+   the splice keeps its own role, so a file round-trips (INV-1) and a tool without the template
+   still unparses it (INV-4).
+2. **What a splice yields.** A type parameter splices as its **simple name without type
+   arguments** (`User`); `\{T.mangled}` gives a flattened form for arguments (`List_String`);
+   a string constant splices as is; an integer value parameter splices in decimal. Name functions
+   are pure compile-time library calls: `\{lower(T)}`, `\{capitalize(s)}`, `\{T.fullName}`. The
+   result must be a valid identifier, else `HL-E-TPL-BAD-NAME`.
+3. **Where.** Any name position: declaration names (classes, functions, fields, parameters,
+   enum constants) and references inside the template, so the template can call what it
+   generates (`create\{T}(x)`). Never inside keywords, operators or literals.
+4. **Names are intentionally not hygienic.** A generated name is a public API: user code calls
+   `service.createUser(u)`. What is hygienic is the *rest* of the body (SPEC §11.2). Two
+   instantiations of the same declaration that produce the same name in one scope are
+   `HL-E-TPL-NAME-CLASH`; a generated name colliding with a hand-written member is an error, not
+   an overload. Mangling (§7.16) applies after splicing.
+5. **Repetition and reflection (the same compile-time language).** To generate several members
+   from a list, a template takes a **parameter pack** and a compile-time loop:
+
+   ```hl
+   @template class Service<T...> {
+       \for (U : T) { fun U create\{U}(U u) { … } }     // createUser, createOrder
+   }
+   @template class Bean<T> {
+       \for (f : T.fields) { fun f.type get\{capitalize(f.name)}() -> this.\{f.name}; }
+   }
+   ```
+
+   `T.fields`, `T.methods`, `T.annotations` are compile-time views of the *type model*, read only,
+   deterministic, in declaration order. The evaluator (`ConstExpr`) is a **sealed subset of HL**:
+   pure, no I/O, no reflection into the running program, bounded steps (SPEC §21), so a template
+   cannot read the file system or change the grammar. It runs in the binding phase on typed
+   information; the preprocessing layer (SPEC §8) still runs earlier and is the only place that can
+   change syntax.
+6. **Tooling.** The IDE must expand a template to resolve `service.createUser`; completion shows
+   the instantiated names. Because the CST is lexical this does not weaken round-trip, but name
+   resolution through a templated member requires the instance (an expansion is a compile-time
+   artifact cached by the §8.1 key).
+7. **Java.** Generated members are ordinary methods with their spliced names, so an exported
+   instance (§8.1.10) shows `createUser(User)` to Java.
+
+On your `Service[T] { create\{T}(T t) }`: I used `<…>` for template arguments, not `[…]`, because
+`Foo[3] x` is already an array declarator (§3.4) and `a[i]` an index; `Vec[Int, 3] v;` would be
+ambiguous with them. If you want template instantiation to look different from generics, a
+dedicated marker is possible (for example `Vec#<Int, 3>`) — **open**.
+
+### 8.6 Open (additions)
+
+5. Spelling of the splice (`\{ }` proposed, from your example) and of `\for` / `\if`.
+6. Parameter-pack syntax (`T...`) and pack expansion in argument lists.
+7. The exact sealed subset and library of the compile-time evaluator (`ConstExpr`).
+8. Whether template instantiation gets a call-site marker (`Vec#<Int,3>`).
+
+### 8.7 Mixed parameters: erased and static in one declaration (proposal)
+
+Replaces the all-or-nothing reading of §8 (one `@template` for the whole declaration).
+
+1. Every type parameter is **erased** (generic) or **static** (template). Value parameters
+   (`Int N`) are always static. `@template` on a declaration is shorthand for "every type
+   parameter static".
+2. **Marking** a static type parameter: `class Vec<T, \G>` or `class Vec<T, @static G>` — **DECIDED**, two
+   spellings of the same thing (§8.8: `\` is the compile-time sigil and pairs with the splice
+   `\{G}`). The grammar allows annotations and a `\` on a `TypeParam`. A value parameter needs no marker
+   because it can only be static (a constant has no erased form; run-time values are
+   constructor parameters): `class Vec<T, Int N>` has `T` erased and `N` static. `@static` on a
+   value parameter (`@static Int N`) is accepted and means the same; no lint, and the formatter
+   leaves it as written.
+3. **The call site never changes**: `Vec<String, Int!>`. The declaration decides, so no
+   call-site marker is added (answers the earlier open question).
+4. **Instantiation key = the static arguments only** (plus template and compiler versions). The
+   generated class `Vec$tpl$<hash>` is still generic in its erased parameters, so
+   `Vec<String, Int!>` and `Vec<Order, Int!>` share one class; Java sees an ordinary generic
+   `Signature`.
+5. **Concreteness (§8.1.2) applies to static parameters only.** An erased argument may be a type
+   variable of an enclosing generic: `class Box<T> { Vec<T, Int!> v; }` is legal when `Vec`'s
+   static parameter is the second one.
+6. **Name splices (§8.5) use static parameters only**; splicing an erased parameter is
+   `HL-E-TPL-ERASED-NAME`. `Service<\T> { fun create\{T}(T t) … }`.
+7. **Specialisation** selects on static parameters; erased ones are never part of a pattern.
+8. **Mangling (§7.16)**: erased parameters follow normal erasure, static ones are part of the
+   canonical signature that is hashed.
+9. **Zero-boxing contract (§8.1.4)** holds for the static parameters. `Vec<T, \G>` with `G = Int!`
+   is unboxed in `G`-typed fields while `T`-typed fields remain references.
+
+### 8.8 The `\` compile-time sigil, and plurals
+
+**`\` family (proposed spellings, idea decided):**
+
+| Use | Spelling |
+|---|---|
+| static type parameter | `<T, \G>` (alias `@static G`) |
+| name splice | `create\{G}`, `\{G}Repo` |
+| compile-time conditional | `\if (cond) { … } else { … }` |
+| compile-time loop | `\for (U : T) { … }`, also in a class body to generate members |
+
+`\` is not otherwise a token outside strings, so the family cannot clash with identifiers, `$`
+or `${ }`. `@static` stays only as the Java modifier alias and the long form of `\G`.
+
+**Plurals and other name functions** (§8.9 supersedes the resolution order below with lexicons). Names such as `findUsers` come from compile-time functions
+in the sealed evaluator (§8.5.5): `find\{plural(U)}`; `\{@plural U}` is possible sugar for the call.
+`plural(x)` resolves in this order, first match wins:
+
+1. an explicit `@plural("People")` annotation on the type (`@plural("People") class Person`);
+2. a template argument override: a value parameter with a default,
+   `Service<\U, String Us = plural(U)>`, so the caller may write `Service<Person, "People">`;
+3. the rule table for the current locale, with an irregular-word dictionary; English by default,
+   `@locale("fr")` at file level selects another table;
+4. otherwise append `s`.
+
+No rule engine is correct for English, French or Arabic (broken plurals), which is why an
+explicit override exists at levels 1 and 2. The rule tables are part of the standard library
+version and therefore of the instantiation key (INV-3). Companion functions: `singular`, `camel`,
+`snake`, `capitalize`, `lower`, `upper`.
+
+**Open:** whether `\{@plural U}` sugar is wanted besides the call form; locale table format.
+
+### 8.9 Lexicons: dictionaries for generated names (proposal)
+
+Plural forms and similar name transformations are **data**, held in named dictionaries
+(*lexicons*) that the template author ships and that later code may extend.
+
+```hl
+@lexicon plural = ["Person": "People", "Datum": "Data"];     // define (the stdlib ships one)
+@lexicon plural += ["Child": "Children"];                     // extend later, at use time
+@lexicon Verbs  = ["Order": "Place"];                         // a template author's own lexicon
+```
+
+`plural(U)`, `singular(U)` and `Verbs[U]` look words up in the lexicon of that name. Keys are a
+type (`Person`) or a plain word (`"datum"`).
+
+1. **Append-only (decided).** An entry, once defined by any source — the type's own
+   `@plural("People")`, a lexicon of the stdlib, a library, a module or the application — is
+   final; code already depends on it. `+=` may only add keys that no visible source defines yet.
+   Re-adding a key with the **same** value is a no-op; a different value is `HL-E-LEX-DUP`. There
+   are no override layers, so layer order does not matter. Lookup order is: the type's annotation
+   or a lexicon entry (unique by construction), then the locale rule table, then plain `+s`.
+   A template argument override (`Service<Person, "People">`) is not a lexicon edit; it makes a
+   distinct instance (item 3).
+2. **A word resolved by fallback counts as defined.** When a compiled artifact resolved a key
+   through the rule table or `+s`, that lookup and result are recorded in its metadata. A later
+   `+=` for that key would rename already generated members, so it is `HL-E-LEX-CONFLICT`
+   naming that artifact. Authors add entries **before** first use, and a library ships entries
+   for its own types. All `@lexicon` declarations of a compilation are collected before any
+   template expands, so declaration order inside a module never changes the result.
+3. **Instance identity** hashes the *resolved names* (§8.1.1), not the dictionary: applications
+   with different lexicons that produce identical names share instances.
+4. **Evaluation.** `@lexicon` is an ordinary top-level declaration in the sealed compile-time
+   language, not a bootstrap directive; it needs no knowledge while parsing. Entry values must be
+   valid identifier fragments (`HL-E-TPL-BAD-NAME` otherwise).
+5. **Determinism (INV-3).** Lexicon contents consulted are part of the build record; stdlib
+   lexicon and rule-table versions are part of the compile key.
+
+**Decided against:** replacing or shadowing an entry (it would split the identity of
+`Service<Person>`). **Open:** lexicon file format for large dictionaries (a resource file merged
+with `+=`).
+
+
+---
+
+## 9. Open registries: the append-only principle (proposal)
+
+**Principle.** A *registry* that other code compiles against may **grow** but never changes what
+it already says. Anything the compiler derived from it is recorded in the artifact as
+*consumed*, and a later compilation may add only what does not contradict a consumed fact
+(`HL-E-OPEN-CONFLICT`, naming the artifact that fixed the fact). Instances today: lexicons (§8.9,
+duplicates are `HL-E-LEX-DUP`) and open enums (below). Consequences recorded, not yet specified:
+a template specialisation added after an instantiation it would change is rejected, and open
+type conversions (SPEC §13) follow the same coherence rule.
+
+### 9.1 Open enums
+
+```hl
+@open enum Color { RED, GREEN }                  // in module core
+enum Color += { TEAL, ORANGE }                   // in module extras: adds constants, nothing else
+```
+
+1. **Append-only.** Existing constants cannot be removed, renamed or redefined; a name defined
+   twice is `HL-E-ENUM-DUP`. An extension uses the enum's own constructor and may give a constant
+   a body. It cannot add fields, methods or an `implements` list (that would change the type).
+2. **Visibility.** A constant exists for code only if the extending module is in its dependency
+   graph; `Color.TEAL` needs that module.
+3. **No ordinals.** The order depends on the module graph, so `ordinal()` on an open enum is a
+   compile error; compare and persist by name. `Color.find(name)` returns `Color?`.
+4. **`switch` is never exhaustive** over an open enum: `default`/`else` is required.
+5. **Compile-time iteration** (`\for (c : Color.constants)`) consumes the set as seen; an addition
+   in any later-compiled module is `HL-E-OPEN-CONFLICT`, as for a lexicon fallback.
+6. **Runtime.** `values()` lists the constants registered by the started modules, in module
+   dependency order and then declaration order; registration happens when the module starts.
+7. **JVM lowering.** An open enum cannot be a `java.lang.Enum` (the JVM forbids extending one), so
+   it compiles to an ordinary class implementing the marker `hl.OpenEnum`, with static constants and
+   a registry. `EnumSet`, `EnumMap` and Java enum `switch` do not apply; `hl.OpenEnumSet` and
+   `hl.OpenEnumMap` are provided. A closed `enum` stays a real `java.lang.Enum`.
+
+**Open:** the `+=` spelling for the extension (consistent with `@lexicon +=`); whether an open
+enum may be extended by a module *not* in the owner's dependency direction (proposed: yes, that is
+the point, provided the extension module depends on the owner).
