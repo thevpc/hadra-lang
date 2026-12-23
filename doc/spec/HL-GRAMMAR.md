@@ -139,6 +139,7 @@ Directive   ::= '@project' Coordinate ';'
               | '@deps' '{' { Coordinate [ForScope] ';' } '}'
               | '@use' 'syntax' Coordinate ';'
               | '@dialect' ( 'prelude' | 'none' | Coordinate ) ';'
+              | '@locale' '(' StringLit ')' ';'                 (* BCP 47 tag; selects the rule table for plural/singular, DECISIONS §8.8 *)
               | '@nullsafety' ( 'off' | 'warn' | 'on' ) ';'     (* default: warn; file scope, or module scope in a project directive *)
 Coordinate  ::= StringLit            (* "group:artifact#version" — string, so it is never parsed as syntax *)
 ForScope    ::= 'for' Identifier { Identifier }        (* compile | test | optional ... [open] *)
@@ -173,8 +174,10 @@ Annotation  ::= '@' QualifiedName [ '(' [ AnnArg // ',' ] ')' ]
 AnnArg      ::= [ Identifier '=' ] Expr
 Modifier    ::= (* prelude aliases of annotations *)
                 'public' | 'private' | 'protected' | 'static' | 'final' | 'abstract'
-              | 'synchronized' | 'volatile' | 'transient' | 'native' | 'const' | 'implicit'
+              | 'synchronized' | 'volatile' | 'transient' | 'native' | 'const' | 'implicit' | 'override'
 ```
+
+`override` (alias `@override`; Java's `@Override` is accepted as the same annotation) is optional and, when present, makes it an error if nothing is overridden (`HL-E-NOT-OVERRIDE`).
 
 `Modifier` words may appear wherever an `Annotation` may, in any order, and have the same meaning
 as `@word`.
@@ -270,7 +273,7 @@ OperatorPattern ::= (* e.g.  this '+' Type | Type '*' this | '-' this | this '!'
 ### 3.3 Variables
 
 ```
-VarDecl     ::= { Modifier } ( 'var' | Type ) Declarator // ',' ';'
+VarDecl     ::= { Modifier } ( 'var' | Type ) Declarator // ',' ( ';' | ⟨ omitted when the last declarator's initializer ends in a Block ⟩ )
 Declarator  ::= DeclName [ ArrayDims ] [ VarInit ]
               | TupleDeclarator
 DeclName    ::= Identifier
@@ -535,7 +538,8 @@ differently per type domain, declare different symbols (`*` matrix product, `.*`
 
 ```
 Pattern     ::= TypePattern | ValuePattern | TuplePattern | RangePattern | RegexPattern | 'null' | '_'
-TypePattern ::= Type [ Identifier ]                        (* String s *)
+TypePattern ::= 'is' Type [ Identifier ]                    (* case is String s ->  — the `is` makes it syntactic, no name resolution needed *)
+              ⟨ a pattern without `is` is a value pattern (constant, enum constant, literal, range); `case Customer c ->` (Java style) is rejected with the hint "write `case is Customer c`" ⟩
 ValuePattern::= Literal | QualifiedName                    (* constant or enum constant *)
 TuplePattern::= '(' Pattern // ',' ')'
 RangePattern::= Range

@@ -1,0 +1,243 @@
+// ShopKit — a single-file HL project written in the Standard Dialect v1 as currently
+// decided. It is a design probe, not tested code: no compiler exists for this syntax yet.
+// Tags: [D7.4] = HL-DIALECT-V1-DECISIONS.md section, [G6.5] = HL-GRAMMAR.md section.
+// Everything this file needed that the spec does not yet define is listed in NOTES.md.
+
+@project "org.example:shopkit#1.0";                      // [G2.1] coordinates are a string, never syntax
+@deps {
+    "net.thevpc.nuts:nuts#1.2.0";
+    "org.junit.jupiter:junit-jupiter#5.10.2" for test;
+}
+@nullsafety on;                                          // [D7.4] HL types are non-null unless T?
+@locale("en");                                           // [D8.8] picks the plural rule table
+
+package org.example.shopkit;
+
+import java.util.*;
+import java.time.LocalDate;
+
+@const var VAT = 19;                                     // [D7.2] immutability is an annotation, there is no 'val'
+
+// ---------------------------------------------------------------------------------------------
+// 1. Value classes, operator overloading, extension functions
+// ---------------------------------------------------------------------------------------------
+
+@value class Money(Long cents, String currency) {        // [D7.15] no identity: === compares fields
+    fun Money operator this + Money {                    // [G3.2] unnamed operand is the implicit 'value'
+        require(currency == value.currency, "currency mismatch");
+        return Money(cents + value.cents, currency);
+    }
+    fun Money operator this - Money {
+        require(currency == value.currency, "currency mismatch");
+        return Money(cents - value.cents, currency);
+    }
+    fun Money operator this * Int -> Money(cents * value, currency);
+    fun Money operator Int * this -> this * value;
+    fun Money operator this / Int -> Money(cents / value, currency);
+
+    @override fun String toString() -> $"${cents / 100}.${pad2(cents % 100)} $currency";
+}
+
+fun String pad2(Long n) -> n < 10 ? $"0$n" : $"$n";
+fun Money eur(Long cents) -> Money(cents, "EUR");
+fun String String.capitalized() -> length() == 0 ? this : substring(0, 1).toUpperCase() + substring(1);
+
+// ---------------------------------------------------------------------------------------------
+// 2. An open enum: other modules may add constants, nobody may change these  [D9.1]
+// ---------------------------------------------------------------------------------------------
+
+@open enum OrderStatus(String label) {
+    DRAFT("Draft"), CONFIRMED("Confirmed"), SHIPPED("Shipped"), CANCELLED("Cancelled");
+
+    fun Set<OrderStatus> next() -> switch this {
+        case DRAFT -> Set.of(CONFIRMED, CANCELLED);
+        case CONFIRMED -> Set.of(SHIPPED, CANCELLED);
+        default -> Set.of();                             // mandatory: an open enum is never exhaustive
+    };
+}
+// In another artifact (module shopkit-sla), compiled later:
+//     enum OrderStatus += { ON_HOLD("On hold") }
+
+// ---------------------------------------------------------------------------------------------
+// 3. Classes: ':' inheritance, interfaces, primary constructors, nullability, defaults
+// ---------------------------------------------------------------------------------------------
+
+interface Priced { fun Money price(); }
+
+abstract class Entity(@final String id) {               // a modifier on a primary parameter makes it a field
+    @override fun String toString() -> $"${this.getClass().getSimpleName()}#$id";
+}
+
+class Person(String id, @final String name) : Entity(id);
+class Customer(String id, @final String name, public String? email = null) : Entity(id);
+
+class Product(String id, @final String name, @final Money unit, public Int stock = 0)
+        : Entity(id), Priced {                           // superclass called, interface resolved by type
+    @override fun Money price() -> unit;
+    fun Bool inStock(Int qty = 1) -> stock >= qty;
+}
+
+@value class OrderLine(String productId, Int qty, Money unit) {
+    fun Money total() -> unit * qty;
+}
+
+class Order(String id, @final Customer customer) : Entity(id) {
+    @private List<OrderLine> lines = ArrayList();        // constructor shorthand, no 'new'
+    public OrderStatus status = OrderStatus.DRAFT;
+    public LocalDate placedOn = d"2026-12-23";           // [G1.3] prefixed literal, registered by an extension
+
+    fun void add(Product p, Int qty = 1) {
+        if status !== OrderStatus.DRAFT {                // [G5.5] unparenthesised condition, block body
+            throw IllegalStateException($"order $id is ${status.label}");
+        }
+        if !p.inStock(qty) {
+            throw IllegalStateException($"only ${p.stock} of ${p.name} left");
+        }
+        lines.add(OrderLine(p.id, qty, p.price()));
+        p.stock -= qty;
+    }
+
+    fun Money total() -> lines.stream().map(OrderLine::total).reduce(eur(0), (a, b) -> a + b);
+
+    fun Money discounted() {
+        var (tier, rate) = switch total().cents / 100 {  // tuple result, destructured
+            case 0..<100 -> ("none", 0);
+            case 100..<1000 -> ("silver", 5);
+            default -> ("gold", 10);
+        };
+        if 0 < rate <= 10 {                              // chained comparison
+            println($"tier $tier, $rate% off");
+        }
+        return total() - total() * rate / 100;
+    }
+
+    fun String describe() ->
+        $"${this.toString()} for ${customer.name}: ${total()} (${customer.email?.toLowerCase() ?? "no email"})";
+}
+
+// ---------------------------------------------------------------------------------------------
+// 4. Templates: generated names, a per-parameter erased/static split, lexicons  [D8]
+// ---------------------------------------------------------------------------------------------
+
+@template class Repo<\E : Entity, String Es = plural(E)> {   // E static; Es a value parameter, default from the lexicon
+    @private Map<String, E> byId = HashMap();
+
+    fun void save\{E}(E e) { byId[e.id] = e; }                // saveCustomer, saveProduct, ...
+    fun E? find\{E}(String id) -> byId[id];
+    fun List<E> findAll\{Es}() -> ArrayList(byId.values());   // findAllCustomers, findAllPeople
+    fun Int count\{Es}() -> byId.size();
+
+    \for (f : E.fields) {                                     // compile-time loop over the type model
+        \if (f.type.base.name == "String") {                  // only String fields get a finder
+            fun List<E> findBy\{f.name.capitalized()}(String v)
+                -> byId.values().filter(e -> e.\{f.name} == v);
+        }
+    }
+}
+
+@lexicon plural += ["Person": "People"];                      // append-only; the same pair again would be a no-op
+
+@export type CustomerRepo = Repo<Customer>;                   // stable Java name for the instance
+@export type ProductRepo  = Repo<Product>;
+@export type PersonRepo   = Repo<Person>;
+
+@template class Window<T, Int N> {                            // all-static: T unboxed, N a constant
+    @private T[N] buf;                                        // a dimension is legal on a declarator
+    @private Int pos = 0;
+    fun void push(T v) { buf[pos % N] = v; pos++; }
+    fun T[] snapshot() -> buf[0..<Math.min(pos, N)];          // slice
+}
+
+class Cache<K, V, Int Size>(@private Map<K, V> map = LinkedHashMap()) {   // K, V erased; Size static
+    fun V? get(K k) -> map[k];
+    fun void put(K k, V v) {
+        if map.size() >= Size { map.remove(map.keySet().iterator().next()); }
+        map[k] = v;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 5. A small DSL: receiver lambdas and trailing blocks
+// ---------------------------------------------------------------------------------------------
+
+class ReportBuilder(@final String title) {
+    @private List<String> rows = ArrayList();
+    fun void row(String label, Money amount) { rows.add($"  $label: $amount"); }
+    fun void section(String name, ReportBuilder.() -> void body) { rows.add(name + ":"); this.body(); }
+    fun String build() -> $"== $title ==\n" + rows.join("\n");
+}
+
+fun String report(String title, ReportBuilder.() -> void body) {
+    var b = ReportBuilder(title);
+    b.body();
+    return b.build();
+}
+
+// ---------------------------------------------------------------------------------------------
+// 6. Dynamic calls, try expressions, arrays, ranges, slices
+// ---------------------------------------------------------------------------------------------
+
+fun Object? readProperty(Object o, String prop) -> o.#("get" + prop.capitalized())();   // [D7.13] explicit dynamic call
+
+fun Int parseQty(String s) -> try Integer.parseInt(s) catch (NumberFormatException e) 1;
+
+fun Long[] quarters(Long[] monthly) {
+    Long[4] q(0);                                         // allocate and fill
+    for (i : 0..<12) { q[i / 3] += monthly[i]; }
+    for (i : 0..<12 step 3) {                             // soft operator word 'step'
+        println($"quarter from month ${i + 1}: ${monthly[i..i + 2].sum()}, last month ${monthly[$ - 1]}");
+    }
+    return q;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 7. Program
+// ---------------------------------------------------------------------------------------------
+
+fun void main(String[] args) {
+    var customers = CustomerRepo();
+    var products = ProductRepo();
+    var people = PersonRepo();
+
+    Customer ana("c1", "Ana", "ANA@Example.com");         // 'Type name(args);' is a variable with constructor call
+    Product laptop("p1", "Laptop", eur(89900), 5);
+    Product mouse("p2", "Mouse", eur(1990), 20);
+    customers.saveCustomer(ana);
+    products.saveProduct(laptop);
+    products.saveProduct(mouse);
+    people.savePerson(Person("u1", "Sami"));
+    println(people.findAllPeople());
+    println(customers.findByName("Ana"));
+
+    Order o1("o-1", ana) {                                // initializer block: runs with the new order as receiver
+        add(laptop, 2);
+        add(mouse, parseQty(args.length > 0 ? args[0] : "3"));
+    }
+    println(o1.describe());
+
+    println(report("Q1 summary") {
+        section("Orders") {
+            row("total", o1.total());
+            row("after discount", o1.discounted());
+        }
+    });
+
+    o1.status = OrderStatus.CONFIRMED;
+    for s : o1.status.next() { println($"can go to ${s.label}"); }
+
+    Cache<String, Money, 128> priceCache();
+    priceCache.put(laptop.id, laptop.price());
+    println(priceCache.get("p1") ?? eur(0));
+
+    Window<Long, 5> recent();
+    for c : [100L, 250L, 40L, 900L, 15L, 700L] { recent.push(c); }
+    println(recent.snapshot().sum());
+
+    Long[12] monthly((i) -> (i + 1) * 100L);              // generator form
+    println(quarters(monthly));
+
+    Object x = ana;
+    println(x === ana);                                   // true: same identity object
+    println(eur(5) === eur(5));                           // true: value class, same fields
+    println(readProperty(ana, "name"));                   // dynamic: resolved at run time
+}

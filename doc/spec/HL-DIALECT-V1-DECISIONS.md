@@ -530,3 +530,14 @@ enum Color += { TEAL, ORANGE }                   // in module extras: adds const
 **Open:** the `+=` spelling for the extension (consistent with `@lexicon +=`); whether an open
 enum may be extended by a module *not* in the owner's dependency direction (proposed: yes, that is
 the point, provided the extension module depends on the owner).
+
+---
+
+## 10. Quick fixes from the ShopKit example (decided)
+
+| # | Fix |
+|---|---|
+| 10.1 | `@locale("tag");` is a file/module directive (grammar §2.1). |
+| 10.2 | Type patterns are spelled `case is Type [name]` everywhere (switch and destructuring); a bare name is a value pattern. Java-style `case Type name` is rejected with a hint. Reason: it keeps the CST independent of name resolution (INV-2): `case Customer c` and `case DRAFT` look alike otherwise. |
+| 10.3 | A declaration whose last initializer ends in a block (`Order o("x") { … }`) needs no `;`; a `;` is still accepted. |
+| 10.4 | `override` is a prelude modifier alias (`@override`); Java's `@Override` is the same annotation. Optional; if present and nothing is overridden, `HL-E-NOT-OVERRIDE`. |
