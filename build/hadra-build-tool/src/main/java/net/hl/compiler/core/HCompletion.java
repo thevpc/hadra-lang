@@ -79,7 +79,6 @@ public class HCompletion implements JCompletion {
             debug((HNode) compilationUnit.getAst());
             HProject program = new HProject(projectContext.languageContext().newContext(), projectContext.indexer());
             JLocationContext searchResult = searchNode(program.newCompilerContext(compilationUnit), caretOffset, completeLevel, completionProposals);
-            System.out.println(searchResult);
         } catch (Exception ex) {
             LOG.log(Level.SEVERE, "Unexpected Error", ex);
         }
@@ -468,7 +467,6 @@ public class HCompletion implements JCompletion {
                                 }
                             }
                         }
-                        System.out.println(left);
                     }
                 }
                 break;
@@ -584,7 +582,6 @@ public class HCompletion implements JCompletion {
                 throw new JShouldNeverHappenException();
             }
         }
-        System.err.println("Not yet supported " + node.getClass().getSimpleName());
         return new JLocationContext(
                 compilerContext.getPath(),
                 null, compilerContext.getNode().getPosition(caretOffset), null
@@ -593,7 +590,6 @@ public class HCompletion implements JCompletion {
 
     private void completeStatement(int caretOffset, int completeLevel, Predicate<String> prefix, JCompilerContext compilerContext, ProposalsList completionProposals) {
         if (completionProposals != null) {
-            System.err.println("completeStatement");
 
             completeBlocVarsAndMethods(caretOffset, completeLevel, prefix, compilerContext.getNode(), compilerContext, completionProposals);
             completeTypes(caretOffset, completeLevel, prefix, compilerContext, completionProposals);
@@ -659,7 +655,6 @@ public class HCompletion implements JCompletion {
 
     private void completeExpr(int caretOffset, int completeLevel, Predicate<String> prefix, JCompilerContext compilerContext, ProposalsList completionProposals) {
         if (completionProposals != null) {
-            System.err.println("completeExpr");
             for (String kw : new String[]{"null", "true", "false"}) {
                 if (prefix.test(kw)) {
                     completionProposals.add(HCompletionProposals.proposeKeyword(caretOffset, kw));
@@ -671,7 +666,6 @@ public class HCompletion implements JCompletion {
 
     private void completeBlocVarsAndMethods(int caretOffset, int completeLevel, Predicate<String> prefix, JNode n, JCompilerContext compilerContext, ProposalsList completionProposals) {
         if (completionProposals != null) {
-            System.err.println("completeBlocVarsAndMethods");
             JNode n0 = n;
             boolean _breakOrContinue = false;
             boolean _return = false;
@@ -764,7 +758,6 @@ public class HCompletion implements JCompletion {
     }
 
     private void completeTypes(int offset, int completeLevel, Predicate<String> prefix, JCompilerContext compilerContext, ProposalsList completionProposals) {
-        System.err.println("completeTypes");
         if (completionProposals == null) {
             return;
         }

@@ -13,6 +13,8 @@ import net.hl.ide.hl4nb.editor.lexer.HLnbLanguageHierarchy;
 import net.hl.ide.hl4nb.editor.parser.HLnbParser;
 import net.hl.ide.hl4nb.editor.semantic.HLnbCodeCompletionHandler;
 import net.hl.ide.hl4nb.editor.semantic.HLnbSemanticAnalyzer;
+import net.hl.ide.hl4nb.editor.semantic.HLnbStructureScanner;
+import org.netbeans.modules.csl.api.StructureScanner;
 import org.netbeans.api.java.classpath.ClassPath;
 import org.netbeans.api.lexer.Language;
 import org.netbeans.modules.csl.api.CodeCompletionHandler;
@@ -40,9 +42,9 @@ import org.openide.filesystems.MIMEResolver;
 )
 @PathRecognizerRegistration(
         mimeTypes = "text/x-hl",
-        sourcePathIds = ClassPath.SOURCE,
-        libraryPathIds = ClassPath.BOOT,
-        binaryLibraryPathIds = {}
+        sourcePathIds = {ClassPath.SOURCE},
+        libraryPathIds = {ClassPath.BOOT, ClassPath.COMPILE},
+        binaryLibraryPathIds = {ClassPath.COMPILE}
 )
 //@ActionReferences({
 //    @ActionReference(id = @ActionID(category = "System", id = "org.openide.actions.OpenAction"), path = "Loaders/text/x-hl/Actions", position = 100),
@@ -92,17 +94,19 @@ public class HLnbLanguageConfig extends DefaultLanguageConfig {
     }
 
     @Override
-    public String getLineCommentPrefix() {
-        return "//"; // NOI18N
-    }
-
-     @Override
     public Set<String> getSourcePathIds() {
         return Collections.singleton(ClassPath.SOURCE);
     }
-     @Override
+
+    @Override
     public Set<String> getLibraryPathIds() {
-        return java.util.Collections.singleton(ClassPath.BOOT);
+        return java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(
+                java.util.Arrays.asList(ClassPath.BOOT, ClassPath.COMPILE)));
+    }
+
+    @Override
+    public Set<String> getBinaryLibraryPathIds() {
+        return Collections.singleton(ClassPath.COMPILE);
     }
 
     @Override
@@ -116,7 +120,12 @@ public class HLnbLanguageConfig extends DefaultLanguageConfig {
     }
 
     @Override
-    public CommentHandler getCommentHandler() {
-        return super.getCommentHandler();
+    public StructureScanner getStructureScanner() {
+        return new HLnbStructureScanner();
+    }
+
+    @Override
+    public String getLineCommentPrefix() {
+        return "//"; // NOI18N
     }
 }

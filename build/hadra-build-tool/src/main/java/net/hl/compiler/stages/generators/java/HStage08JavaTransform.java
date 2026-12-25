@@ -262,6 +262,8 @@ public class HStage08JavaTransform extends AbstractHStage {
             return HJavaGenUtils.not(HJavaGenUtils.callStatic(compilerContext.types().forName(Objects.class.getName()).getDeclaredMethod(
                     "deepEquals(java.lang.Object,java.lang.Object)"
             ), compilerContext.types().forName(Objects.class.getName()), args));
+        } else if (invokable instanceof PrimitiveCompoundAssignInvokable) {
+            return HJavaGenUtils.binop(((PrimitiveCompoundAssignInvokable) invokable).getOp(), args);
         } else if (invokable instanceof PrimitiveCompareInvokable) {
             return HJavaGenUtils.binop(((PrimitiveCompareInvokable) invokable).getOp(), args);
         } else if (invokable instanceof CompareToGreaterEqualsThanInvokable) {
@@ -450,6 +452,9 @@ public class HStage08JavaTransform extends AbstractHStage {
             }
             case H_RETURN: {
                 return onReturn((HNReturn) node, compilerContext);
+            }
+            case H_THROW: {
+                return copy0(node);
             }
             case H_DOT_CLASS: {
                 return onDotClass((HNDotClass) node, compilerContext);
@@ -765,8 +770,8 @@ public class HStage08JavaTransform extends AbstractHStage {
                 HNode left = (HNode) copyFactory.copy(hs0.getIdentifierToken());
                 HNode right = hs0.getInitValue() == null ? null : (HNode) copyFactory.copy(hs0.getInitValue());
                 _fillBlockAssign(left, right,
-                        newBlock0, dissociateBlock, isAssignRequireTempVar(left, right), true, false,
-                        copyAnns(statement, true, false, compilerContext), new String[0],
+                        newBlock0, dissociateBlock, isAssignRequireTempVar(left, right), true, hs0.isStatic(),
+                        copyAnns(statement, true, hs0.isStatic(), compilerContext), new String[0],
                         compilerContext);
                 break;
             }
@@ -1757,6 +1762,11 @@ public class HStage08JavaTransform extends AbstractHStage {
 
             hass.setElement(new HNElementAssign(identifierType));
             block.add(hass);
+        } else if (left instanceof HNBracketsPostfix || left instanceof HNOpDot) {
+            // an array element or a field of another object: a plain Java assignment, the same as for an identifier
+            HNAssign hass = new HNAssign(left, HTokenUtils.createToken("="), right, null, null);
+            hass.setElement(new HNElementAssign(left.getElement().getType()));
+            block.add(hass);
         } else if (left instanceof HNDeclareTokenIdentifier) {
             if (dissociatedBlock != null) {
                 HNDeclareTokenIdentifier leftId = (HNDeclareTokenIdentifier) left;
@@ -1785,6 +1795,8 @@ public class HStage08JavaTransform extends AbstractHStage {
             } else {
                 HNDeclareTokenIdentifier leftId = (HNDeclareTokenIdentifier) left;
                 JType identifierType = leftId.getIdentifierType();
+                // the declaration's own annotations (@static, @private, ...) become Java modifiers, as they do for
+                // the dissociated form above; without this a plain field `static int K=5` came out as `int K=5`
                 HNDeclareIdentifier nhs1 = new HNDeclareIdentifier(
                         (HNDeclareTokenIdentifier) left,
                         right,
@@ -1793,10 +1805,11 @@ public class HStage08JavaTransform extends AbstractHStage {
                         null, null
                 );
                 if (isField) {
-                    nhs1.setAnnotations(HSharedUtils.publifyModifiers(nhs1.getAnnotations()));
-                }
-                if (isStatic) {
-                    nhs1.setAnnotations(HSharedUtils.statifyModifiers(nhs1.getAnnotations()));
+                    // (not for a local variable: Java has no `public int z` inside a method)
+                    nhs1 = (HNDeclareIdentifier) prepareJavaModifiers(nhs1, declAnnotations).addModifierKeys(modifiers);
+                    if (isStatic && !nhs1.getModifierKeys().contains("static")) {
+                        nhs1.addModifierKeys("static");
+                    }
                 }
                 block.add(nhs1);
             }

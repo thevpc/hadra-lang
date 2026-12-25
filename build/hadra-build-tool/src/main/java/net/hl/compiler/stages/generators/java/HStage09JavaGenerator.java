@@ -157,13 +157,49 @@ public class HStage09JavaGenerator extends AbstractHStage {
     public StringPrec nodeToStatementString(HNode node, HGenCompilationUnitContext cuctx, JNodePath path) {
         StringPrec s0 = nodeToString(node, cuctx, path);
         String s = s0.str;
-        if (s.endsWith("}") || s.endsWith(";")) {
+        // a statement ending with a brace is a block form (if, while, ...), except an assignment, whose
+        // right side can itself end with one: `a = new int[]{1,2}`
+        if ((s.endsWith("}") && node.id() != HNNodeId.H_ASSIGN) || s.endsWith(";")) {
             return s0;
         }
         return new StringPrec(s + ";");
     }
 
     public StringPrec nodeToString(HNode node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        StringPrec s = nodeToString0(node, cuctx, path);
+        if (node != null && node.getElement() != null && node.getElement().getConvertInvokable() != null) {
+            return applyImplicitConversion(node.getElement().getConvertInvokable(), s, cuctx, path);
+        }
+        return s;
+    }
+
+    /**
+     * The resolver records the conversion an assignment needs (a boxed array literal to a primitive
+     * array, ...) on the right-hand node; without applying it here the Java would assign the
+     * unconverted value, which javac may accept or reject depending on the types.
+     */
+    private StringPrec applyImplicitConversion(JInvokable conv, StringPrec value, HGenCompilationUnitContext cuctx, JNodePath path) {
+        if (conv instanceof JInvokableFromConverter) {
+            try {
+                return Convert_ToString(((JInvokableFromConverter) conv).getConverter(), value, cuctx, path);
+            } catch (IllegalArgumentException unsupported) {
+                return value;
+            }
+        }
+        if (conv instanceof JMethodInvocationFunction) {
+            conv = ((JMethodInvocationFunction) conv).getMethod();
+        }
+        if (conv instanceof JMethod && ((JMethod) conv).isStatic()) {
+            JMethod m = (JMethod) conv;
+            return new StringPrec(cuctx.nameWithImports(m.getDeclaringType()) + "." + m.getName() + "(" + value + ")");
+        }
+        if (conv instanceof JConstructor) {
+            return new StringPrec("new " + cuctx.nameWithImports(((JConstructor) conv).getDeclaringType()) + "(" + value + ")");
+        }
+        return value;
+    }
+
+    private StringPrec nodeToString0(HNode node, HGenCompilationUnitContext cuctx, JNodePath path) {
         if (node == null) {
             return new StringPrec("null");
         }
@@ -226,6 +262,8 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 return onPars((HNPars) node, cuctx, path);
             case H_BRACKETS_POSTFIX:
                 return onBracketsPostfix((HNBracketsPostfix) node, cuctx, path);
+            case H_BRACKETS:
+                return onBrackets((HNBrackets) node, cuctx, path);
 //            case "HNField":
 //                return JNodeHField_ToString((HNField) node, cuctx, path);
 //            case "JNodeRaw":
@@ -276,6 +314,12 @@ public class HStage09JavaGenerator extends AbstractHStage {
         StringBuilder sb = new StringBuilder();
         sb.append("new ");
         sb.append(nodeToString(node.getBase(), cuctx, path));
+        if (node.getBase() instanceof HNTypeToken) {
+            JType created = ((HNTypeToken) node.getBase()).getTypeVal();
+            if (created != null && !created.isParametrizedType() && !created.isArray() && created.getTypeParameters().length > 0) {
+                sb.append("<>");
+            }
+        }
         sb.append("(");
         HNode[] arguments = node.getArgs();
         for (int i = 0; i < arguments.length; i++) {
@@ -397,7 +441,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
         }
         if (node.getElseNode() != null) {
             sb.append("\n").append(indent(
-                    "default: " + nodeToString(node.getElseNode(), cuctx, path)
+                    "default: " + nodeToStatementString(node.getElseNode(), cuctx, path)
             ));
         }
         sb.append("\n}");
@@ -695,7 +739,38 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new StringPrec(sb.toString());
     }
 
+    /** `if` used as a value (return, assignment, argument, operand): a Java conditional expression */
+    private StringPrec ifAsExpression(HNIf node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        StringBuilder sb = new StringBuilder("(");
+        int n = node.getBranches().size();
+        for (int i = 0; i < n; i++) {
+            sb.append(nodeToString(node.getBranches().get(i).getWhenNode(), cuctx, path.append(node)));
+            sb.append(" ? ");
+            sb.append(nodeToString(node.getBranches().get(i).getDoNode(), cuctx, path.append(node)));
+            sb.append(" : ");
+        }
+        sb.append(nodeToString(node.getElseNode(), cuctx, path.append(node)));
+        return new StringPrec(sb.append(")").toString());
+    }
+
+    private static boolean isValueIf(HNIf node) {
+        if (node.getElseNode() == null || node.getElseNode() instanceof HNBlock) {
+            return false;
+        }
+        for (HNIf.WhenDoBranchNode b : node.getBranches()) {
+            if (b.getDoNode() instanceof HNBlock) {
+                return false;
+            }
+        }
+        JNode parent = node.getParentNode();
+        // a statement sits directly in a block; an `else if` chain is part of the same if
+        return parent != null && !(parent instanceof HNBlock) && !(parent instanceof HNIf) && !(parent instanceof HNIf.WhenDoBranchNode);
+    }
+
     private StringPrec JNodeHIf_ToString(HNIf node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        if (isValueIf(node)) {
+            return ifAsExpression(node, cuctx, path);
+        }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < node.getBranches().size(); i++) {
             if (i == 0) {
@@ -1047,30 +1122,34 @@ public class HStage09JavaGenerator extends AbstractHStage {
     }
 
     private StringPrec Convert_ToString(JConverter converter, StringPrec anyResultString, HGenCompilationUnitContext cuctx, JNodePath path) {
+        // a cast binds tighter than any binary operator: (Number)7/2 casts the 7 only
+        // (the precedence carried by a string is not reliable for folded literals such as 7/2, so
+        // anything that is not a plain name or number is parenthesised: extra parentheses are harmless)
+        StringPrec operand = anyResultString.str.matches("[A-Za-z0-9_.$]+") ? anyResultString : new StringPrec("(" + anyResultString + ")");
         if (converter instanceof CastJConverter) {
             CastJConverter c = (CastJConverter) converter;
             if (c.targetType().getType().equals(c.originalType().getType().boxed())) {
                 return anyResultString;
             }
-            return new StringPrec("((" + cuctx.nameWithImports(c.targetType().getType()) + ")" + anyResultString + ")");
+            return new StringPrec("((" + cuctx.nameWithImports(c.targetType().getType()) + ")" + operand + ")");
         }
         if (converter instanceof JTypeUtils.NumberToByteJConverter) {
-            return new StringPrec("((Number)" + anyResultString + ").byteValue()");
+            return new StringPrec("((Number)" + operand + ").byteValue()");
         }
         if (converter instanceof JTypeUtils.NumberToIntJConverter) {
-            return new StringPrec("((Number)" + anyResultString + ").intValue()");
+            return new StringPrec("((Number)" + operand + ").intValue()");
         }
         if (converter instanceof JTypeUtils.NumberToShortJConverter) {
-            return new StringPrec("((Number)" + anyResultString + ").shortValue()");
+            return new StringPrec("((Number)" + operand + ").shortValue()");
         }
         if (converter instanceof JTypeUtils.NumberToLongJConverter) {
-            return new StringPrec("((Number)" + anyResultString + ").longValue()");
+            return new StringPrec("((Number)" + operand + ").longValue()");
         }
         if (converter instanceof JTypeUtils.NumberToFloatJConverter) {
-            return new StringPrec("((Number)" + anyResultString + ").floatValue()");
+            return new StringPrec("((Number)" + operand + ").floatValue()");
         }
         if (converter instanceof JTypeUtils.NumberToDoubleJConverter) {
-            return new StringPrec("((Number)" + anyResultString + ").doubleValue()");
+            return new StringPrec("((Number)" + operand + ").doubleValue()");
         }
         throw new IllegalArgumentException("Unsupported");
     }
@@ -1343,6 +1422,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
             JType t = m.getDeclaringType();
             sb.append("new ");
             sb.append(cuctx.nameWithImports(t));
+            if (!t.isParametrizedType() && t.getTypeParameters().length > 0) {
+                // `new ArrayList()` assigned to a List<String>: let javac infer the arguments
+                sb.append("<>");
+            }
             sb.append("(");
             for (int i = 0; i < args.length; i++) {
                 JEvaluable jEvaluable = args[i];
@@ -1373,6 +1456,11 @@ public class HStage09JavaGenerator extends AbstractHStage {
             String obs = cuctx.nameWithImports(cuctx.types().forName(Objects.class.getName()));
             return new StringPrec("!" + obs + ".deepEquals(" + JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/) + ","
                     + "" + JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/) + ")", 14);
+        } else if (invokable instanceof PrimitiveCompoundAssignInvokable) {
+            // assignment has the lowest precedence and its left side is a variable: never parenthesised
+            return new StringPrec(JEvaluatable_ToString(args[0], cuctx, path) + " "
+                    + ((PrimitiveCompoundAssignInvokable) invokable).getOp() + " "
+                    + JEvaluatable_ToString(args[1], cuctx, path), 1);
         } else if (invokable instanceof PrimitiveCompareInvokable) {
             return binop(((PrimitiveCompareInvokable) invokable).getOp(),
                     JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
@@ -1399,6 +1487,30 @@ public class HStage09JavaGenerator extends AbstractHStage {
         } else {
             return nodeToString(ae, cuctx, path);
         }
+    }
+
+    /** {@code <T, U extends Number> } of a generic method (with a trailing space), or the empty string */
+    private String methodTypeParameters(HNDeclareInvokable node, HGenCompilationUnitContext cuctx) {
+        JInvokable inv = node.getInvokable();
+        if (!(inv instanceof JMethod) || ((JMethod) inv).getTypeParameters().length == 0) {
+            return "";
+        }
+        JTypeVariable[] vars = ((JMethod) inv).getTypeParameters();
+        StringBuilder sb = new StringBuilder("<");
+        for (int i = 0; i < vars.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(vars[i].getName());
+            JType[] ub = vars[i].upperBounds();
+            if (ub != null && ub.length > 0 && !JTypeUtils.isObjectType(ub[0])) {
+                sb.append(" extends ");
+                for (int k = 0; k < ub.length; k++) {
+                    sb.append(k > 0 ? " & " : "").append(cuctx.nameWithImports(ub[k]));
+                }
+            }
+        }
+        return sb.append("> ").toString();
     }
 
     private StringPrec onDeclareInvokable(HNDeclareInvokable node, HGenCompilationUnitContext cuctx, JNodePath path) {
@@ -1438,6 +1550,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
             //if constructor
             //  sb.append(node.getConstructor().declaringType().simpleName());
             if (!node.isConstr()) {
+                sb.append(methodTypeParameters(node, cuctx));
                 sb.append(cuctx.nameWithImports(node.getReturnType()));
                 sb.append(" ");
                 sb.append(node.getName());
@@ -1463,7 +1576,8 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 sb.append(identifierName);
             }
             sb.append(")");
-            if (node.getModifierKeys().contains("abstract")) {
+            // no body: an abstract method, or an interface method (`fun double area();`)
+            if (node.getModifierKeys().contains("abstract") || (node.getBody() == null && !node.isImmediateBody())) {
                 sb.append(";\n");
             } else {
                 HNBlock jb = null;
@@ -1570,6 +1684,79 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new StringPrec(sb.toString());
     }
 
+    /**
+     * {@code class Point(int x,int y)}: one public field per parameter and the constructor that assigns
+     * them. A parameter with a default value ({@code int y=0}) also yields the shorter constructors that
+     * supply it, so {@code Point(3)} and {@code Point(3,4)} both exist.
+     */
+    /** {@code <T, U extends Number>} of a generic class, or the empty string */
+    private String typeParametersDeclaration(HNDeclareType node, HGenCompilationUnitContext cuctx) {
+        JType jt = node.getjType() != null ? node.getjType() : cuctx.types().forNameOrNull(node.getFullName());
+        if (jt == null || jt.getTypeParameters().length == 0 || node.getTypeParameters().length == 0) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("<");
+        JTypeVariable[] vars = jt.getTypeParameters();
+        for (int i = 0; i < vars.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(vars[i].getName());
+            JType[] ub = vars[i].upperBounds();
+            if (ub != null && ub.length > 0 && !JTypeUtils.isObjectType(ub[0])) {
+                sb.append(" extends ");
+                for (int k = 0; k < ub.length; k++) {
+                    sb.append(k > 0 ? " & " : "").append(cuctx.nameWithImports(ub[k]));
+                }
+            }
+        }
+        return sb.append(">").toString();
+    }
+
+    private String primaryConstructor(HNDeclareType node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        List<HNDeclareIdentifier> args = node.getMainConstructorArgs();
+        if (args == null || args.isEmpty() || "interface".equals(node.getGenType())) {
+            return "";
+        }
+        int n = args.size();
+        String[] names = new String[n];
+        String[] types = new String[n];
+        String[] defaults = new String[n];
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            HNDeclareIdentifier a = args.get(i);
+            names[i] = HNodeUtils.flattenNames(a.getIdentifierToken())[0];
+            types[i] = cuctx.nameWithImports(a.getIdentifierType());
+            defaults[i] = a.getInitValue() == null ? null : nodeToString(a.getInitValue(), cuctx, path.append(node)).toString();
+            sb.append("\n").append(indent("public " + types[i] + " " + names[i] + ";"));
+        }
+        int required = n;
+        while (required > 0 && defaults[required - 1] != null) {
+            required--;
+        }
+        for (int k = n; k >= required; k--) {
+            StringBuilder c = new StringBuilder("public " + node.getName() + "(");
+            for (int i = 0; i < k; i++) {
+                c.append(i > 0 ? ", " : "").append(types[i]).append(" ").append(names[i]);
+            }
+            c.append("){");
+            if (k == n) {
+                for (int i = 0; i < n; i++) {
+                    c.append("\n  this.").append(names[i]).append(" = ").append(names[i]).append(";");
+                }
+            } else {
+                c.append("\n  this(");
+                for (int i = 0; i < n; i++) {
+                    c.append(i > 0 ? ", " : "").append(i < k ? names[i] : defaults[i]);
+                }
+                c.append(");");
+            }
+            c.append("\n}");
+            sb.append("\n").append(indent(c.toString()));
+        }
+        return sb.toString();
+    }
+
     public StringPrec onDeclareType(HNDeclareType node, HGenCompilationUnitContext cuctx, JNodePath path) {
         StringBuilder sb = new StringBuilder();
         sb.append(beforeClass());
@@ -1577,23 +1764,29 @@ public class HStage09JavaGenerator extends AbstractHStage {
         sb.append(node.getGenType());
         sb.append(" ");
         sb.append(node.getName());
+        sb.append(typeParametersDeclaration(node, cuctx));
         List<HNExtends> allExtends = node.getExtends();
-        for (int i = 0; i < allExtends.size(); i++) {
-            HNExtends hnExtends = allExtends.get(i);
-            HNElementType e = HNElementType.get(hnExtends);
-            if (i == 0) {
-                sb.append(" extends ").append(
-                        cuctx.nameWithImports(e.getValue())
-                );
-            } else if (i == 1) {
-                sb.append(" implements ");
-                sb.append(cuctx.nameWithImports(e.getValue()));
+        boolean javaInterface = "interface".equals(node.getGenType());
+        List<String> superClass = new ArrayList<>();
+        List<String> superInterfaces = new ArrayList<>();
+        for (HNExtends hnExtends : allExtends) {
+            JType parent = HNElementType.get(hnExtends).getValue();
+            String name = cuctx.nameWithImports(parent);
+            // a class has at most one superclass; everything that is an interface is implemented
+            if (!javaInterface && !parent.isInterface() && superClass.isEmpty()) {
+                superClass.add(name);
             } else {
-                sb.append(", ");
-                sb.append(cuctx.nameWithImports(e.getValue()));
+                superInterfaces.add(name);
             }
         }
+        if (!superClass.isEmpty()) {
+            sb.append(" extends ").append(superClass.get(0));
+        }
+        if (!superInterfaces.isEmpty()) {
+            sb.append(javaInterface ? " extends " : " implements ").append(String.join(", ", superInterfaces));
+        }
         sb.append("{");
+        sb.append(primaryConstructor(node, cuctx, path));
 
         HNode b = node.getBody();
         if (b == null) {
@@ -1678,6 +1871,21 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new StringPrec(sb.toString());
     }
 
+    /** an array literal {@code [a,b,c]}: a Java array creation of the element type the resolver inferred */
+    private StringPrec onBrackets(HNBrackets node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        JType arrayType = node.getElement().getType();
+        StringBuilder sb = new StringBuilder("new ").append(cuctx.nameWithImports(arrayType)).append("{");
+        HNode[] items = node.getItems();
+        for (int i = 0; i < items.length; i++) {
+            if (i > 0) {
+                sb.append(",");
+            }
+            sb.append(nodeToString(items[i], cuctx, path.append(node)));
+        }
+        sb.append("}");
+        return new StringPrec(sb.toString());
+    }
+
     private StringPrec onBracketsPostfix(HNBracketsPostfix node, HGenCompilationUnitContext cuctx, JNodePath path) {
 //        if (HNodeUtils.isElementInvokable(node)) {
 //            List<HNode> args=new ArrayList<>();
@@ -1686,17 +1894,15 @@ public class HStage09JavaGenerator extends AbstractHStage {
 //            return onElementInvokable(node, args.toArray(new HNode[0]), cuctx, path);
 //        }
         StringBuilder sb = new StringBuilder();
-        sb.append(node.getLeft());
-        sb.append("[");
+        sb.append(nodeToString(node.getLeft(), cuctx, path.append(node)));
         List<HNode> right = node.getRight();
+        // a[i,j] is not Java: one pair of brackets per index
         for (int i = 0; i < right.size(); i++) {
-            if (i > 0) {
-                sb.append(",");
-            }
-            sb.append(right.get(i));
+            sb.append("[");
+            sb.append(nodeToString(right.get(i), cuctx, path.append(node)));
+            sb.append("]");
         }
-        sb.append("]");
-        return new StringPrec(sb.toString());
+        return new StringPrec(sb.toString(), 16);
     }
 
     private StringPrec onOpBinaryCall(HNOpBinaryCall node, HGenCompilationUnitContext cuctx, JNodePath path) {

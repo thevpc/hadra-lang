@@ -52,7 +52,8 @@ public class HNDeclareIdentifier extends HNode implements HNDeclare,HNDeclareTok
     }
 
     public boolean isStatic(){
-        return HNAnnotationList.isStatic(getAnnotations());
+        // `static int K=5` records the keyword as a modifier key, `@(static) int K=5` as an annotation
+        return HNAnnotationList.isStatic(getAnnotations()) || getModifierKeys().contains("static");
     }
 
     @Override

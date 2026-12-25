@@ -25,6 +25,9 @@ public class HIndexedMethod implements HIndexedElement{
     private AnnInfo[] annotations;
     private String source;
     private String id;
+    /** `fun <T, U extends Number> ...`: names, and per name the full names of its upper bounds (empty for Object) */
+    private String[] typeParameters = new String[0];
+    private String[][] typeParameterBounds = new String[0][];
     public HIndexedMethod(HNDeclareInvokable m) {
         name=m.getNameToken().sval;
         if(m.getReturnTypeName()==null){
@@ -50,19 +53,44 @@ public class HIndexedMethod implements HIndexedElement{
 
     public HIndexedMethod(JMethod m,String source) {
         name=m.getName();
-        if(m.getReturnType()==null){
+        // the generic types, not the erased ones: `fun T get()` is indexed as returning T (erased: Object)
+        JType generic = m instanceof net.thevpc.jeep.impl.types.DefaultJRawMethod
+                ? ((net.thevpc.jeep.impl.types.DefaultJRawMethod) m).getGenericReturnType() : m.getReturnType();
+        if(generic==null){
             returnType="";
         }else{
-            returnType=m.getReturnType().getName();
+            returnType=generic.getName();
         }
         declaringType=m.getDeclaringType()==null?"":m.getDeclaringType().getName();
         this.annotations = m.getAnnotations().stream().map(AnnInfo::new).toArray(AnnInfo[]::new);
         parameterNames=m.getArgNames();
-        parameterTypes=Arrays.stream(m.getArgTypes()).map(JType::getName).toArray(String[]::new);
+        JType[] genericArgs = m instanceof net.thevpc.jeep.impl.types.DefaultJRawMethod
+                ? ((net.thevpc.jeep.impl.types.DefaultJRawMethod) m).getGenericSignature().argTypes() : m.getArgTypes();
+        parameterTypes=Arrays.stream(genericArgs).map(JType::getName).toArray(String[]::new);
         imports= new String[0];
         this.source=source;
         this.signature=JNameSignature.of(name,parameterTypes);
         id=declaringType==null?signature.toString():(declaringType+"."+signature.toString());
+        net.thevpc.jeep.JTypeVariable[] tv = m.getTypeParameters();
+        typeParameters = new String[tv.length];
+        typeParameterBounds = new String[tv.length][];
+        for (int i = 0; i < tv.length; i++) {
+            typeParameters[i] = tv[i].getName();
+            JType[] ub = tv[i].upperBounds();
+            if (ub == null || ub.length == 0 || (ub.length == 1 && ub[0].getName().equals("java.lang.Object"))) {
+                typeParameterBounds[i] = new String[0];
+            } else {
+                typeParameterBounds[i] = Arrays.stream(ub).map(JType::getName).toArray(String[]::new);
+            }
+        }
+    }
+
+    public String[] getTypeParameters() {
+        return typeParameters;
+    }
+
+    public String[] getTypeParameterBounds(int i) {
+        return typeParameterBounds[i];
     }
 
     public HIndexedMethod(String name, String[] parameterNames, String[] parameterTypes, String[] imports, String returnType, String declaringType, AnnInfo[] annotations, String source) {

@@ -1,7 +1,7 @@
 # ShopKit — what the example covers and what writing it exposed
 
 `shopkit.hl` is a single-file order-management project written in the Standard Dialect v1 as
-decided in `HL-DIALECT-V1-DECISIONS.md` and `HL-GRAMMAR.md`. It has **not** been compiled or parsed:
+decided (declaration heads `var` / `fun` / `type` / `def`, DECISIONS §11) in `HL-DIALECT-V1-DECISIONS.md` and `HL-GRAMMAR.md`. It has **not** been compiled or parsed:
 no implementation of this syntax exists. Its purpose is to stress the spec; the second half of this
 file lists what the spec could not answer.
 
@@ -11,9 +11,9 @@ file lists what the spec could not answer.
 |---|---|
 | Single-file project, `@project`, `@deps … for test`, `@nullsafety`, `@locale` | header |
 | `@const` immutability family, no `val` | `VAT` |
-| Value class, operator overloading, implicit `value`, `===` vs `==` | `Money`, `OrderLine`, `main` |
-| Extension function | `String.capitalized` |
-| Open enum, `default` required, `+=` extension in another module | `OrderStatus` |
+| Value class, `def op` operator patterns, implicit `value`, `===` vs `==` | `Money`, `OrderLine`, `main` |
+| Extension function, secondary constructor `fun this(…)` | `String.capitalized`, `Product` |
+| Open enum (`type enum`), `default` required, `+=` extension in another module | `OrderStatus` |
 | `:` inheritance, superclass call plus interface by type, primary-constructor fields | `Product`, `Customer`, `Person` |
 | Nullability: `T?`, `?.`, `??`, default `null` | `Customer.email`, `Order.describe` |
 | Qualified constructor shorthand, no `new`; `Type name(args);` declaration | `ArrayList()`, `Customer ana(…)` |
@@ -23,7 +23,7 @@ file lists what the spec could not answer.
 | String interpolation with nested quotes | `Order.describe` |
 | Prefixed literal | `d"2026-12-23"` |
 | Template with a static type parameter, a value parameter with lexicon default, name splicing, `\for` / `\if` over `E.fields` | `Repo` |
-| Lexicon `+=` (append-only), `@export type` instance alias | `@lexicon plural`, `CustomerRepo` |
+| `def lexicon … +=` (append-only), `@export type alias` instance alias | `def lexicon plural`, `CustomerRepo` |
 | All-static template with value parameter and fixed-size array declarator | `Window` |
 | Mixed erased/static parameters | `Cache<K, V, Int Size>` |
 | Receiver lambdas, trailing lambdas, DSL | `ReportBuilder`, `report`, `main` |
@@ -35,6 +35,8 @@ Not covered (no good place in this domain): precedence groups, `@concept`, label
 anonymous classes with `new T() { … }`, parameter packs, `\{plural(...)}` sugar, `@readonly`.
 
 ## 2. Gaps and contradictions found while writing it
+
+*After the rewrite to the `var`/`fun`/`type`/`def` heads (DECISIONS §11), items 1, 5, 7, 9 and 12 are fixed; the others remain. New gap: 15. the `OpToken` set of a `def op` pattern and operator-word registration for ternary forms are undefined (DECISIONS §11, open).*
 
 Each of these is something I had to guess or work around. They are the real output of the exercise.
 
@@ -65,7 +67,7 @@ Each of these is something I had to guess or work around. They are the real outp
     or reject the declaration).
 11. **Result type of `.#`.** `readProperty` returns `Object?` from a `dynamic` call; the
     conversion rule from `dynamic` to a declared type is only described informally.
-12. **Primary-constructor semantics are by modifier.** `public String? email = null` makes a
+12. ~~**Primary-constructor semantics are by modifier.**~~ **Fixed** (a primary-constructor parameter is a field when annotated or prefixed with `var`, grammar §3.4). `public String? email = null` makes a
     field, `String id` does not; this is easy to get wrong. A lint, or a clearer marker, may be
     warranted.
 13. **A lexicon entry can already exist in the stdlib.** `"Person": "People"` is probably defined
@@ -85,3 +87,22 @@ Each of these is something I had to guess or work around. They are the real outp
   items 1, 5, 7 and 9, which are one-line edits.
 - A good next step is to turn each of the 14 items into an issue in the spec, fix them, and then
   use this file as the first conformance test: it should parse and bind with zero errors.
+
+## 4. Added with the architecture contracts (DECISIONS §12)
+
+`shopkit.hl` section 7 declares three roles and a contract. Checking it against the file by hand
+found three real problems, now fixed in the example, and three open gaps:
+
+- Fixed: `may use only (Domain)` was wrong, because `Money`, `OrderLine` and the Java collections
+  are `Plain`; the rule needs `(Domain, Plain)`. This is the easiest mistake to make with a
+  whitelist, so tooling should warn when a role's whitelist excludes `Plain` and the role references
+  Java library types.
+- Fixed: `Plain must not use dynamic` was violated by `readProperty`; the example now carries a
+  counted `@allow(…)` waiver with a reason and an expiry.
+- Fixed: an `@export type alias` is not a class, so roles select the instance class; instances are
+  matched by the template's name (§12.5).
+- Gap 16: top-level functions and values have no class, so their role is unspecified (proposed:
+  the implicit file class).
+- ~~Gap 17: `@visibleTo(Role)`~~ specified in DECISIONS §12.7, as part of the opt-in `contracts` pack (§12.6); `shopkit.hl` now activates it with `@use syntax`.
+- Gap 18: whether `use` should distinguish import, call, construct and extend (`via`), §12.4.
+

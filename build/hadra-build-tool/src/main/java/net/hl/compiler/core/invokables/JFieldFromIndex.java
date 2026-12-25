@@ -44,7 +44,20 @@ public class JFieldFromIndex extends DefaultJField {
             }
         });
         setName(field.getName());
-        setGenericType(types.forNameOrNull(field.getType()));
+        // a field declared with 'var' and no type is indexed with a blank one: inferred later
+        String ft = field.getType();
+        setGenericType(ft == null || ft.trim().isEmpty() ? null : resolveField(ft, declaringType, types));
+    }
+
+    private static JType resolveField(String name, JType declaringType, JTypes types) {
+        if (declaringType != null) {
+            for (net.thevpc.jeep.JTypeVariable v : declaringType.getTypeParameters()) {
+                if (v.getName().equals(name)) {
+                    return v;
+                }
+            }
+        }
+        return types.forNameOrNull(name);
     }
 
     @Override

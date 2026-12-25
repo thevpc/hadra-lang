@@ -10,7 +10,6 @@ import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
 import org.openide.filesystems.FileObject;
-import org.openide.filesystems.MIMEResolver;
 import org.openide.loaders.DataObject;
 import org.openide.loaders.DataObjectExistsException;
 import org.openide.loaders.MultiDataObject;
@@ -20,11 +19,6 @@ import org.openide.util.NbBundle.Messages;
 @Messages({
     "LBL_HL_LOADER=Files of HL"
 })
-@MIMEResolver.ExtensionRegistration(
-        displayName = "#LBL_HL_LOADER",
-        mimeType = "text/x-hl",
-        extension = {"hl"}
-)
 @DataObject.Registration(
         mimeType = "text/x-hl",
         iconBase = "net/hl/ide/hl4nb/hl-16.png",

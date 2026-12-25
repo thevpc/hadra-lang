@@ -1,7 +1,1 @@
-/**
- *
- *
- */
-package group:name#version{
-    
-}
+package com.example:app#1.0;

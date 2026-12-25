@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?><project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>net.thevpc.hl</groupId>
@@ -12,17 +13,26 @@
     <packaging>nbm</packaging>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.compiler.source>1.8</maven.compiler.source>
-        <maven.compiler.target>1.8</maven.compiler.target>
-        <nb-version>RELEASE210</nb-version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <maven.compiler.release>17</maven.compiler.release>
+        <!-- Recent NetBeans release (NetBeans 32). Change to RELEASE290/300/310 if you need an older platform. -->
+        <nb-version>RELEASE320</nb-version>
+        <hadra-version>${project.version}</hadra-version>
     </properties>
     <build>
         <plugins>
             <plugin>
                 <groupId>org.apache.netbeans.utilities</groupId>
                 <artifactId>nbm-maven-plugin</artifactId>
-                <version>4.3</version>
+                <version>14.5</version>
                 <extensions>true</extensions>
+                <configuration>
+                    <!-- org-netbeans-modules-maven declares friend packages; only its
+                         public API packages are used here. The strict verifier rejects
+                         any non-friend module depending on it, so keep it as a warning. -->
+                    <verifyRuntime>warn</verifyRuntime>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -34,40 +44,32 @@
                     </archive>
                 </configuration>
             </plugin>
-<!--            <plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.8.1</version>
-                <dependencies>
-                    <dependency>
-                        <groupId>org.codehaus.groovy</groupId>
-                        <artifactId>groovy-eclipse-compiler</artifactId>
-                        <version>2.9.2-01</version>
-                    </dependency>
-                    <dependency>
-                        <groupId>org.codehaus.groovy</groupId>
-                        <artifactId>groovy-eclipse-batch</artifactId>
-                        <version>2.4.3-01 </version>
-                    </dependency>
-                </dependencies>
+                <version>3.14.1</version>
                 <configuration>
-                    <source>1.8</source>
-                    <target>1.8</target>
-                    <compilerId>groovy-eclipse-compiler</compilerId>
+                    <release>${maven.compiler.release}</release>
+                    <!-- JDK 23+ disables implicit annotation processing. NetBeans layer
+                         generators are annotations processors and MUST run. -->
+                    <proc>full</proc>
+                    <showDeprecation>true</showDeprecation>
+                    <debug>true</debug>
                 </configuration>
-            </plugin>-->
-<!--            <plugin>
-                <groupId>org.codehaus.groovy</groupId>
-                <artifactId>groovy-eclipse-compiler</artifactId>
-                <version>2.9.2-01</version>
-                <extensions>true</extensions>
-            </plugin>-->
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
         </plugins>
     </build>
     <dependencies>
+        <!-- HadraLang compiler / runtime -->
+        <dependency><groupId>net.thevpc.hl</groupId><artifactId>hadra-build-tool</artifactId><version>${hadra-version}</version></dependency>
+        <dependency><groupId>net.thevpc.hl</groupId><artifactId>hadra-lang</artifactId><version>${hadra-version}</version></dependency>
+
         <!-- editor -->
-        <dependency><groupId>net.thevpc.hl</groupId><artifactId>hadra-build-tool</artifactId><version>1.2.0.0</version></dependency>
-        
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-lexer</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-parsing-api</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-csl-api</artifactId><version>${nb-version}</version></dependency>
@@ -79,31 +81,37 @@
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor-lib</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-platform</artifactId><version>${nb-version}</version></dependency>
 
-
-        <!-- project -->
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectapi</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-libs-asm</artifactId><version>RELEASE210</version></dependency>
+        <!-- project integration (maven) -->
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectapi</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-libs-asm</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectuiapi-base</artifactId><version>${nb-version}</version></dependency>
-        <dependency><groupId>org.netbeans.modules</groupId><artifactId>org-netbeans-modules-maven-model</artifactId><version>${nb-version}</version><scope>provided</scope></dependency>
-        <dependency><groupId>org.netbeans.modules</groupId><artifactId>org-netbeans-modules-maven</artifactId><version>${nb-version}</version><scope>provided</scope></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-xml-xam</artifactId><version>${nb-version}</version><scope>provided</scope></dependency>
-        
-        
-        
-        <!-- -->
+        <dependency>
+            <groupId>org.netbeans.modules</groupId>
+            <artifactId>org-netbeans-modules-maven</artifactId>
+            <version>${nb-version}</version>
+            <exclusions>
+                <!-- Stub classes (org.openide.util.Lookup etc.) shadow the real NetBeans
+                     platform classes when tests run on a flat Maven classpath. -->
+                <exclusion><groupId>com.mastfrog</groupId><artifactId>nbstubs</artifactId></exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- platform APIs -->
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-api-annotations-common</artifactId><version>${nb-version}</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-api-templates</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-filesystems</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-loaders</artifactId><version>RELEASE210</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-api-templates</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-filesystems</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-loaders</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-nodes</artifactId><version>${nb-version}</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util-lookup</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util-ui</artifactId><version>RELEASE210</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util-lookup</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util-ui</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-windows</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-text</artifactId><version>${nb-version}</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-awt</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-dialogs</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectuiapi</artifactId><version>RELEASE210</version></dependency>
-        <dependency><groupId>org.codehaus.groovy</groupId><artifactId>groovy-all</artifactId><version>2.4.5</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-awt</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-dialogs</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectuiapi</artifactId><version>${nb-version}</version></dependency>
+
+        <!-- tests -->
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency>
     </dependencies>
 </project>

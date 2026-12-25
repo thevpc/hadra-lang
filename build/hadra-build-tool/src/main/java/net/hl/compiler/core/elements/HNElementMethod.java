@@ -75,6 +75,14 @@ public class HNElementMethod extends HNElementInvokable implements Cloneable{
         return invokable;
     }
 
+    /** the return type of a generic method once its type variables are bound by the arguments (first(List<String>) : String) */
+    private JType inferredReturnType;
+
+    public HNElementMethod setInferredReturnType(JType inferredReturnType) {
+        this.inferredReturnType = inferredReturnType;
+        return this;
+    }
+
     public JType getReturnType() {
         if(invokable!=null){
             return invokable.getReturnType();
@@ -85,6 +93,9 @@ public class HNElementMethod extends HNElementInvokable implements Cloneable{
 
     @Override
     public JTypePattern getTypePattern() {
+        if (inferredReturnType != null) {
+            return JTypePattern.of(inferredReturnType);
+        }
         if(invokable!=null){
             JType type = invokable.getGenericReturnType();
             if(type==null){
@@ -105,6 +116,9 @@ public class HNElementMethod extends HNElementInvokable implements Cloneable{
     }
 
     public JType getType(){
+        if (inferredReturnType != null) {
+            return inferredReturnType;
+        }
         if(invokable!=null){
             JType type = invokable.getReturnType();
             return type;

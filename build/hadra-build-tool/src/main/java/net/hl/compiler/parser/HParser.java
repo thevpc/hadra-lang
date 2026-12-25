@@ -1,6 +1,7 @@
 package net.hl.compiler.parser;
 
 import net.hl.compiler.ast.*;
+import net.thevpc.jeep.log.impl.DefaultJTextSourceLog;
 import net.hl.compiler.core.HTokenId;
 import net.hl.compiler.core.HTokenIdOffsets;
 import net.hl.compiler.core.elements.HNElementMetaPackageArtifact;
@@ -782,21 +783,29 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     if (e != null) {
                         args.add(e);
                         while (true) {
-                            if (peek().id() == HTokenId.COMMA) {
+                            JToken current = peek();
+                            if (current.id() == HTokenId.EOF) {
+                                // the end of the input ends the list: skipping would consume nothing
+                                log().jerror("X000", "annotation", current, "expected ')'");
+                                break;
+                            }
+                            if (current.id() == HTokenId.COMMA) {
                                 bounds.visitSeparator(next());
                                 e = bounds.visit(parseAnnotationArgument());
                                 if (e != null) {
                                     args.add(e);
                                 }
-                            } else if (peek().id() == HTokenId.RIGHT_PARENTHESIS) {
+                            } else if (current.id() == HTokenId.RIGHT_PARENTHESIS) {
                                 bounds.visitSeparator(next());
                                 break;
                             } else {
-                                log().jerror("X000", "annotation", peek(), "expected ','");
+                                log().jerror("X000", "annotation", current, "expected ','");
                                 e = bounds.visit(parseAnnotationArgument());
                                 if (e != null) {
                                     args.add(e);
-                                } else {
+                                }
+                                // every pass must consume something, or this loop never ends
+                                if (isSameToken(peek(), current)) {
                                     skip();
                                 }
                             }
@@ -808,6 +817,12 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         } else {
             return null;
         }
+    }
+
+    /** true when both tokens are the same position of the same input: nothing was consumed between them */
+    private static boolean isSameToken(JToken a, JToken b) {
+        return a == b || (a.tokenNumber == b.tokenNumber && a.startCharacterNumber == b.startCharacterNumber
+                && a.endCharacterNumber == b.endCharacterNumber);
     }
 
     protected HNode parseAnnotationArgument() {
@@ -1046,6 +1061,14 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             case HTokenId.KEYWORD_VAR: {
                 return parseDeclarationAsStatement(HParserOptions.DECL_ANY_1, err);
             }
+            case HTokenId.KEYWORD_INTERFACE: {
+                // `interface Shape{...}` is `@interface class Shape{...}`: read it back as that
+                JToken interfaceToken = next();
+                pushBack(HTokenUtils.createToken("class"));
+                pushBack(interfaceToken);
+                pushBack(HTokenUtils.createToken("@"));
+                return parseStatement(err);
+            }
             case HTokenId.KEYWORD_CLASS: {
                 HNode dec = null;
                 if (metaParsingMode) {
@@ -1092,6 +1115,10 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             }
         }
 
+        HNode thrown = parseThrowOrNull();
+        if (thrown != null) {
+            return thrown;
+        }
         //boolean acceptModifiers, boolean acceptVar, boolean acceptFunction, boolean acceptClass,
         //                                    boolean requiredSemiColumnForVar, boolean acceptEqValue, boolean acceptInValue
         JMessageList err2 = errorList();
@@ -1146,6 +1173,34 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             log().jerror("X131", logName, found, "expected ';'");
         }
         return ok;
+    }
+
+    /**
+     * {@code throw expression;}. {@code throw} is not a reserved word (adding one renumbers the
+     * generated token ids): it is a statement only when an expression follows, so a method or
+     * variable called throw (`throw(1)`, `throw = 2`, `throw.x`) is still an expression.
+     */
+    protected HNode parseThrowOrNull() {
+        JToken p = peek();
+        if (p == null || p.id() != HTokenId.IDENTIFIER || !"throw".equals(p.image)) {
+            return null;
+        }
+        try (JTokenizerSnapshot snapshot = tokenizer().snapshot()) {
+            JToken start = next().copy();
+            JToken n = peek();
+            if (n == null || n.isImage("=") || n.isImage(".") || n.isImage(";") || n.isImage(",") || n.isImage(")")
+                    || n.isImage("(") && false) {
+                snapshot.rollback();
+                return null;
+            }
+            HNode e = parseExpression();
+            if (e == null) {
+                snapshot.rollback();
+                return null;
+            }
+            requireSemiColumn("throw statement", false);
+            return new HNThrow(e, start, e.getEndToken());
+        }
     }
 
     public HNode parseExpressionAsStatement() {
@@ -1288,7 +1343,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     //expect super or extends
                     n = peek();
                     if (n.id() == HTokenId.KEYWORD_EXTENDS) {
-                        separators.add(n);
+                        separators.add(next());
                         List<HNTypeToken> lowers = new ArrayList<>();
                         List<JTypeName> _lowers = new ArrayList<>();
                         endToken = varName;
@@ -1309,14 +1364,14 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                         }
                         a = new HNTypeToken(
                                 varName,
-                                new JTypeNameBounded(varName.image, _lowers.toArray(new JTypeName[0]), new JTypeName[0]),
+                                new JTypeNameBounded(varName.image, new JTypeName[0], _lowers.toArray(new JTypeName[0])),  // T extends X : X is an upper bound
                                 new HNTypeToken[0],
                                 (HNTypeToken[]) lowers.toArray(new HNTypeToken[0]),
                                 new HNTypeToken[0],
                                 varName, endToken
                         );
                     } else if (n.id() == HTokenId.KEYWORD_SUPER) {
-                        separators.add(n);
+                        separators.add(next());
                         List<HNTypeToken> uppers = new ArrayList<>();
                         List<JTypeName> _uppers = new ArrayList<>();
                         endToken = varName;
@@ -1337,7 +1392,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                         }
                         a = new HNTypeToken(
                                 varName,
-                                new JTypeNameBounded(varName.image, new JTypeName[0], _uppers.toArray(new JTypeName[0])),
+                                new JTypeNameBounded(varName.image, _uppers.toArray(new JTypeName[0]), new JTypeName[0]),  // ? super X : X is a lower bound
                                 new HNTypeToken[0],
                                 new HNTypeToken[0],
                                 (HNTypeToken[]) uppers.toArray(new HNTypeToken[0]),
@@ -2408,6 +2463,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         startToken = startToken.copy();
         JToken name = null;
         JListWithSeparators<HNTypeToken> jTypeNameOrVariables = null;
+        JListWithSeparators<HNTypeToken>[] prefixGenericsHolder = new JListWithSeparators[1];
         boolean constr = false;
         if (anonymous) {
             jTypeNameOrVariables = parseJTypeNameOrVariables();
@@ -2418,6 +2474,15 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                 if (annotations == null || annotations.size() == 0) {
                     //check if there are modifiers after the def keyword
                     annotations = parseAnnotations(getDefaultExpressionOptions());
+                }
+                // Java style: fun <T> T first(List<T> l)  (the other style, fun first<T>(...), follows the name)
+                JListWithSeparators<HNTypeToken> prefixGenerics = null;
+                if (peek().id() == HTokenId.LT) {
+                    prefixGenerics = parseJTypeNameOrVariables();
+                    prefixGenericsHolder[0] = prefixGenerics;
+                    if (prefixGenerics == null) {
+                        log().jerror("X052", "function/method declaration", peek(), "invalid type parameters");
+                    }
                 }
                 if (peek().id() == HTokenId.KEYWORD_INIT) {
                     name = next();
@@ -2483,6 +2548,9 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         if (jTypeNameOrVariables == null) {
             //log().jerror("X052", "function/method declaration: invalid generic arguments", peek());
             jTypeNameOrVariables = new DefaultJListWithSeparators<>(new ArrayList<>(), null, new ArrayList<>(), null);
+        }
+        if (prefixGenericsHolder[0] != null && jTypeNameOrVariables.getItems().isEmpty()) {
+            jTypeNameOrVariables = prefixGenericsHolder[0];
         }
 //        String[] nameAndNamespace = HSharedUtils.splitNameAndNamespace(name);
         annotations = HNAnnotationList.publify(annotations);
@@ -2587,6 +2655,19 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             classDef.setNameToken(name[name.length - 1]);
             classDef.setAnnotations(HNAnnotationList.toArray(annotations));
             classDef.setPackageName(nameAndNamespace[0]);
+            if (peek().id() == HTokenId.LT) {
+                JListWithSeparators<HNTypeToken> typeParams = parseJTypeNameOrVariables();
+                if (typeParams == null) {
+                    log().jerror("X052", "class declaration", peek(), "invalid type parameters");
+                } else {
+                    classDef.setTypeParameters(typeParams.getItems().stream()
+                            .map(HNTypeToken::getTypenameOrVar)
+                            .toArray(JTypeNameOrVariable[]::new));
+                    if (typeParams.getEndToken() != null) {
+                        endToken = typeParams.getEndToken();
+                    }
+                }
+            }
             JToken n = peek();
             if (n.id() == HTokenId.LEFT_PARENTHESIS) {
                 JListWithSeparators<HNDeclareIdentifier> sli = parseParsList("class declaration", "argument", () -> {
@@ -2727,6 +2808,132 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         return mat;
     }
 
+    // ---- condition split (HL-GRAMMAR §5.5): a token limit lets a shorter condition be tried -------------------
+
+    /** tokens starting at or after this character offset read as `;` (-1: no limit) */
+    private long tokenLimit = -1;
+
+    private JToken limited(JToken t) {
+        if (tokenLimit >= 0 && t != null && !t.isEOF() && t.startCharacterNumber >= tokenLimit) {
+            return HTokenUtils.createToken(";");
+        }
+        return t;
+    }
+
+    @Override
+    public JToken peek() {
+        return limited(super.peek());
+    }
+
+    @Override
+    public JToken[] peek(int n) {
+        JToken[] a = super.peek(n);
+        if (tokenLimit >= 0) {
+            JToken[] b = a.clone();
+            for (int i = 0; i < b.length; i++) {
+                b[i] = limited(b[i]);
+            }
+            return b;
+        }
+        return a;
+    }
+
+    @Override
+    public JToken next() {
+        if (tokenLimit >= 0) {
+            JToken t = super.peek();
+            if (limited(t) != t) {
+                return limited(t);
+            }
+        }
+        return super.next();
+    }
+
+    @Override
+    public void skip() {
+        if (tokenLimit >= 0 && limited(super.peek()) != super.peek()) {
+            return;
+        }
+        super.skip();
+    }
+
+    private boolean canStartBody(JToken t) {
+        if (t == null || t.isEOF()) {
+            return false;
+        }
+        switch (t.id()) {
+            case HTokenId.KEYWORD_ELSE:
+            case HTokenId.SEMICOLON:
+            case HTokenId.RIGHT_PARENTHESIS:
+            case HTokenId.RIGHT_CURLY_BRACKET:
+            case HTokenId.RIGHT_SQUARE_BRACKET:
+            case HTokenId.COMMA:
+                return false;
+        }
+        return true;
+    }
+
+    /**
+     * The condition of `if`/`elseif` (and the split rule of §5.5): the longest expression, unless it swallowed the body
+     * (what follows cannot start one: `if x -1 else 2` reads `x - 1` as the condition and finds `else`); then the
+     * longest shorter condition after which a body can start. The log is muted while shorter conditions are tried.
+     */
+    private HNode parseConditionWithSplit(String what) {
+        // (a snapshot can be rolled back once: every attempt takes its own)
+        JTokenizerSnapshot attempt = tokenizer().snapshot();
+        HNode longest = parseExpression(HParserOptions.noBracesExpressionOptions);
+        if (longest == null || canStartBody(peek())) {
+            attempt.dispose();
+            return longest;
+        }
+        int end = peek().startCharacterNumber;
+        attempt.rollback();
+        // the start offsets of the tokens inside the condition, where a shorter condition could stop
+        List<Integer> cuts = new ArrayList<>();
+        JTokenizerSnapshot scan = tokenizer().snapshot();
+        int firstStart = super.peek().startCharacterNumber;
+        while (true) {
+            JToken t = super.peek();
+            if (t == null || t.isEOF() || t.startCharacterNumber >= end) {
+                break;
+            }
+            if (t.startCharacterNumber != firstStart) {
+                cuts.add(t.startCharacterNumber);
+            }
+            super.skip();
+        }
+        scan.rollback();
+        DefaultJTextSourceLog muted = log() instanceof DefaultJTextSourceLog ? (DefaultJTextSourceLog) log() : null;
+        for (int k = cuts.size() - 1; k >= 0; k--) {
+            int cut = cuts.get(k);
+            JTokenizerSnapshot trial = tokenizer().snapshot();
+            boolean wasMuted = muted != null && muted.setMuted(true);
+            boolean ok;
+            try {
+                tokenLimit = cut;
+                HNode cond = parseExpression(HParserOptions.noBracesExpressionOptions);
+                ok = cond != null && super.peek().startCharacterNumber == cut && canStartBody(super.peek());
+            } finally {
+                tokenLimit = -1;
+                if (muted != null) {
+                    muted.setMuted(wasMuted);
+                }
+            }
+            trial.rollback();
+            if (ok) {
+                // keep this reading: parse it again for real (messages on); the body follows
+                try {
+                    tokenLimit = cut;
+                    return parseExpression(HParserOptions.noBracesExpressionOptions);
+                } finally {
+                    tokenLimit = -1;
+                }
+            }
+        }
+        // no shorter reading works: report on the longest one
+        return parseExpression(HParserOptions.noBracesExpressionOptions);
+    }
+
     protected HNode parseIf(boolean asExpr) {
         JToken startToken = peek().copy();
         JToken endToken = startToken;
@@ -2736,7 +2943,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             HNode condExpr = null;
             HNIf i = new HNIf(startToken);
             endToken = (startToken);
-            condExpr = parseExpression(HParserOptions.noBracesExpressionOptions);
+            condExpr = parseConditionWithSplit("if");
             if (condExpr == null) {
                 log().jerror("X136", "if statement", peek(), "expected condition");
                 i.setEndToken(endToken);
@@ -2762,7 +2969,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     //skip else if!
                     next();
                     endToken = (next());
-                    condExpr = parseParenthesis("else if condition");
+                    condExpr = peek().id() == HTokenId.LEFT_PARENTHESIS ? parseParenthesis("else if condition") : parseConditionWithSplit("else if");
                     if (condExpr == null) {
                         log().jerror("X138", "if statement", peek(), "expected else condition");
                         i.setEndToken(endToken);
@@ -3879,12 +4086,17 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     err.jerror("X000", "map", peek(), "expected value");
                 }
                 entries.add(new HNMap.HNMapEntry(k, op, v, k.getStartToken(), tbb.getEndToken()));
+                // Every pass of this loop either stops or consumes the comma it found, so it always
+                // terminates. A '}' or the end of input ends the map; any other token is an error
+                // (it used to be ignored without being consumed, which looped forever).
                 boolean hasNextEntry = true;
+                boolean reported = false;
                 while (hasNextEntry) {
                     JToken p = peek();
                     switch (p.id()) {
                         case HTokenId.RIGHT_CURLY_BRACKET:
                         case HTokenId.EOF: {
+                            hasNextEntry = false;
                             break;
                         }
                         case HTokenId.COMMA: {
@@ -3895,6 +4107,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                                     //this is a trailing comma, ignore it!
                                 } else {
                                     err.jerror("X000", "map", peek(), "expected entry key");
+                                    reported = true;
                                 }
                                 hasNextEntry = false;
                             } else {
@@ -3910,14 +4123,27 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                                 }
                                 entries.add(new HNMap.HNMapEntry(k, op, v, k.getStartToken(), tbb.getEndToken()));
                             }
+                            break;
+                        }
+                        default: {
+                            err.jerror("X000", "map", p, "expected ',' or '}'");
+                            reported = true;
+                            hasNextEntry = false;
+                            break;
                         }
                     }
                 }
+                if (peek().id() == HTokenId.RIGHT_CURLY_BRACKET) {
+                    seps.add(tbb.visit(next()));
+                } else if (!reported) {
+                    err.jerror("X000", "map", peek(), "expected '}'");
+                }
                 return new JNodeResult<>(
-                        new HNMap(
+                        (HNMap) new HNMap(
                                 entries.toArray(new HNMap.HNMapEntry[0]),
                                 tbb.getStartToken(), tbb.getEndToken()
-                        ), err
+                        ).setSeparators(seps.toArray(new JToken[0])),
+                        err
                 );
             }
         }

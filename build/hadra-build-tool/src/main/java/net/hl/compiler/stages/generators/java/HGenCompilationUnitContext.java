@@ -59,6 +59,10 @@ public class HGenCompilationUnitContext {
     }
 
     public String nameWithImports(JType type, boolean staticImport, boolean noPrimitive) {
+            if (type instanceof net.thevpc.jeep.JTypeVariable) {
+                // T is written as is: it is neither imported nor qualified
+                return type.getName();
+            }
             if(type.isArray()){
                 JType ta= type;
                 String s = nameWithImports(ta.rootComponentType());

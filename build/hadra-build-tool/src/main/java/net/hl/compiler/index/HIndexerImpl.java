@@ -4,6 +4,12 @@ import net.thevpc.jeep.*;
 import net.thevpc.jeep.core.JIndexQuery;
 import net.thevpc.jeep.core.index.DefaultJIndexDocument;
 import net.thevpc.jeep.impl.index.mem.JIndexStoreMemory;
+import net.thevpc.jeep.JIndexQueryLookup;
+import net.thevpc.jeep.JIndexQueryLookupOp;
+import net.thevpc.jeep.repo.DefaultJTypeRepository;
+import net.thevpc.jeep.repo.JClassInfo;
+import net.thevpc.jeep.repo.JTypeSource;
+import net.thevpc.jeep.repo.JTypeSources;
 import net.thevpc.jeep.util.Chronometer;
 import net.thevpc.jeep.util.JeepUtils;
 import net.hl.compiler.ast.HNBlock;
@@ -20,6 +26,11 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.Stack;
@@ -35,9 +46,37 @@ public class HIndexerImpl implements HIndexer {
 
     private static final Logger LOG = Logger.getLogger(HIndexerImpl.class.getName());
     JIndexStore store;
+    /**
+     * The platform classes, found by name and by package without any {@code rt.jar}; the class
+     * files are decoded by {@link JavaClassVisitor} only when a query reaches them.
+     */
+    private final DefaultJTypeRepository sdkRepository = new DefaultJTypeRepository(Collections.<JTypeSource>emptyList());
+    private final Map<String, JTypeSource> sdkSources = new HashMap<>();
+    private final Set<String> lazyAttempts = ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicBoolean lazyFailureReported = new java.util.concurrent.atomic.AtomicBoolean();
 
     public HIndexerImpl() {
         this(null);
+    }
+
+    @Override
+    public net.thevpc.jeep.repo.JTypeRepository sdkRepository() {
+        return sdkRepository;
+    }
+
+    @Override
+    public boolean isSdkSource(String source) {
+        if (source == null) {
+            return false;
+        }
+        synchronized (sdkSources) {
+            for (JTypeSource s : sdkSources.values()) {
+                if (source.equals(s.id())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public HIndexerImpl(JIndexStore store) {
@@ -47,34 +86,137 @@ public class HIndexerImpl implements HIndexer {
         this.store = store;
     }
 
+    /**
+     * Declares the platform classes of a JDK. Nothing is decoded here: the packages are indexed
+     * (a few thousand small entries), and a class is decoded the first time a query asks for it by
+     * full name, by declaring type, by package or by package prefix (see {@link #prepare}).
+     * Works for JDK 9+ ({@code jrt:/}) and for JDK 8 ({@code rt.jar}), whichever JDK is running.
+     *
+     * @return the number of packages made known, 0 when this SDK was already known and no
+     * re-index was requested
+     */
     @Override
     public int indexSDK(String sdkHome, boolean force, JCompilerLog clog) {
-        if (sdkHome == null) {
-            sdkHome = System.getProperty("java.home");
-        }
-        if (sdkHome != null) {
-            File file = new File(sdkHome, "lib" + File.separator + "rt.jar");
-            if (file.exists()) {
-                //this is pre JDK 9 SDK
-                return indexLibrary(file, force, clog);
+        String key = sdkHome == null ? "" : sdkHome;
+        JTypeSource sdk;
+        synchronized (sdkSources) {
+            sdk = sdkSources.get(key);
+            if (sdk == null) {
+                try {
+                    sdk = JTypeSources.sdk(sdkHome == null ? null : new File(sdkHome));
+                } catch (IOException e) {
+                    throw new JParseException("unable to resolve SDK location using home :" + sdkHome + " (" + e.getMessage() + ")");
+                }
+                sdkSources.put(key, sdk);
             }
-            file = new File(sdkHome, "jmods");
-            if (file.isDirectory()) {
-                //this is JDK 9 SDK or later
-                File[] files = file.listFiles(x -> x.getName().endsWith(".jmod") && x.isFile());
-                if (files != null) {
-                    int x = 0;
-                    for (File file1 : files) {
-                        int v = indexLibrary(file1, force, clog);
-                        if (v > 0) {
-                            x += v;
-                        }
-                    }
-                    return x;
+        }
+        boolean added = sdkRepository.addSource(sdk);
+        if (!added && !force) {
+            return 0;
+        }
+        if (!added) {
+            // forced: forget what was derived from this source, it is rebuilt on demand
+            store.removeIndex(sdk.id());
+            lazyAttempts.clear();
+        }
+        Chronometer chrono = Chronometer.start();
+        int count = 0;
+        for (String pkg : sdk.packages()) {
+            if (!pkg.isEmpty()) {
+                indexPackage(new HIndexedPackage(sdk.id(), pkg));
+                count++;
+            }
+        }
+        LOG.log(Level.FINE, "index sdk {0} ({1} packages) in {2}", new Object[]{sdk.id(), count, chrono.stop().getDuration()});
+        if (clog != null) {
+            clog.jinfo("II03", "index", null, "index sdk {0} ({1} packages, classes are indexed on demand) in {2}", new Object[]{sdk.id(), count, chrono.stop().getDuration()});
+        }
+        return count;
+    }
+
+    /**
+     * Makes sure the index holds what a query is about to ask for, when that is a platform
+     * class: {@code fullName} and {@code declaringType} name a class, {@code package} a package,
+     * {@code packages} a package and everything below it. Anything else is left to what is
+     * already indexed.
+     */
+    private void prepare(JIndexQuery query) {
+        if (sdkSources.isEmpty() || query == null) {
+            return;
+        }
+        for (JIndexQueryLookup w : query.getWheres()) {
+            if (w.getOp() != JIndexQueryLookupOp.EQ || w.getValue() == null) {
+                continue;
+            }
+            switch (w.getKey()) {
+                case "fullName":
+                case "declaringType":
+                    ensureCanonicalIndexed(w.getValue());
+                    break;
+                case "package":
+                    ensurePackageIndexed(w.getValue(), false);
+                    break;
+                case "packages":
+                    ensurePackageIndexed(w.getValue(), true);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    /** the index names nested classes with dots (java.util.Map.Entry); the class files use $ */
+    private void ensureCanonicalIndexed(String canonicalName) {
+        if (canonicalName.isEmpty() || !lazyAttempts.add("c:" + canonicalName)) {
+            return;
+        }
+        JClassInfo info = sdkRepository.findCanonical(canonicalName);
+        if (info != null) {
+            ensureBinaryIndexed(info.getName());
+        }
+    }
+
+    private void ensurePackageIndexed(String packageName, boolean withSubPackages) {
+        if (packageName.isEmpty() || !lazyAttempts.add((withSubPackages ? "p*:" : "p:") + packageName)) {
+            return;
+        }
+        if (withSubPackages) {
+            String prefix = packageName + ".";
+            for (String p : sdkRepository.packages()) {
+                if (p.equals(packageName) || p.startsWith(prefix)) {
+                    ensurePackageIndexed(p, false);
                 }
             }
+            return;
         }
-        throw new JParseException("unable to resolve SDK location (rt.jar). using home :" + sdkHome);
+        for (String simple : sdkRepository.typesInPackage(packageName, true)) {
+            ensureBinaryIndexed(packageName + "." + simple);
+        }
+    }
+
+    private void ensureBinaryIndexed(String binaryName) {
+        if (!lazyAttempts.add("b:" + binaryName) || !isValidClassFile(binaryName.replace('.', '/') + ".class")) {
+            return;
+        }
+        // a source type, or a library indexed eagerly, with the same name keeps priority
+        if (!store.<HIndexedClass>searchElements(null, HElementTypes.TYPE,
+                new JIndexQuery().whereEq("fullName", binaryName.replace('$', '.'))).isEmpty()) {
+            return;
+        }
+        byte[] bytes = sdkRepository.findClassBytes(binaryName);
+        if (bytes == null) {
+            return;
+        }
+        List<JTypeSource> defining = sdkRepository.sourcesDefining(binaryName);
+        String source = defining.isEmpty() ? "sdk" : defining.get(0).id();
+        try {
+            new ClassReader(bytes).accept(new JavaClassVisitor(this, source), ClassReader.SKIP_FRAMES);
+        } catch (RuntimeException e) {
+            // the first failure is worth a warning (an ASM too old for this JDK fails every class
+            // the same way); the rest stay quiet
+            LOG.log(lazyFailureReported.compareAndSet(false, true) ? Level.WARNING : Level.FINE,
+                    "index class {0} from {1} failed with : {2}", new Object[]{binaryName, source, e.toString()});
+        }
     }
 
     @Override
@@ -348,11 +490,15 @@ public class HIndexerImpl implements HIndexer {
 
     @Override
     public HIndexedClass searchType(String fullName) {
+        if (!sdkSources.isEmpty() && fullName != null) {
+            ensureCanonicalIndexed(fullName);
+        }
         return JeepUtils.first(store.searchElements(null, HElementTypes.TYPE, new JIndexQuery().whereEq("fullName", fullName)));
     }
 
     @Override
     public Set<HIndexedClass> searchTypes(JIndexQuery query) {
+        prepare(query);
         return store.searchElements(null, HElementTypes.TYPE, query);
     }
 
@@ -382,6 +528,7 @@ public class HIndexerImpl implements HIndexer {
      */
     @Override
     public Set<HIndexedField> searchFields(JIndexQuery query, boolean inherited) {
+        prepare(query);
         LinkedHashSet<HIndexedField> all = new LinkedHashSet<>();
         for (HIndexedField field : store.<HIndexedField>searchElements(null, HElementTypes.FIELD, query)) {
             all.add(field);
@@ -418,6 +565,7 @@ public class HIndexerImpl implements HIndexer {
 
     @Override
     public Set<HIndexedMethod> searchMethods(JIndexQuery query, boolean inherited) {
+        prepare(query);
         LinkedHashSet<HIndexedMethod> all = new LinkedHashSet<>();
         for (HIndexedMethod field : store.<HIndexedMethod>searchElements(null, HElementTypes.METHOD, query)) {
             all.add(field);
@@ -454,6 +602,7 @@ public class HIndexerImpl implements HIndexer {
 
     @Override
     public Set<HIndexedConstructor> searchConstructors(JIndexQuery query) {
+        prepare(query);
         return store.searchElements(null, HElementTypes.CONSTRUCTOR, query);
     }
 
@@ -463,6 +612,7 @@ public class HIndexerImpl implements HIndexer {
         if (declaringType != null) {
             q.whereEq("declaringType", declaringType);
         }
+        prepare(q);
         return store.searchElements(null, HElementTypes.CONSTRUCTOR, q);
     }
 

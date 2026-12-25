@@ -76,9 +76,9 @@ public class HadraLangScriptProjectPanelVisual extends JPanel implements Documen
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(HadraLangScriptProjectPanelVisual.class, "HadraLangScriptProjectPanelVisual.jLabel1.text")); // NOI18N
 
-        projectGroupId.setText(org.openide.util.NbBundle.getMessage(HadraLangScriptProjectPanelVisual.class, "HadraLangScriptProjectPanelVisual.projectGroupId.text")); // NOI18N
+        projectGroupId.setText("com.example");
 
-        projectVersion.setText(org.openide.util.NbBundle.getMessage(HadraLangScriptProjectPanelVisual.class, "HadraLangScriptProjectPanelVisual.projectVersion.text")); // NOI18N
+        projectVersion.setText("1.0.0");
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel2, org.openide.util.NbBundle.getMessage(HadraLangScriptProjectPanelVisual.class, "HadraLangScriptProjectPanelVisual.jLabel2.text")); // NOI18N
 
@@ -139,7 +139,6 @@ public class HadraLangScriptProjectPanelVisual extends JPanel implements Documen
         String command = evt.getActionCommand();
         if ("BROWSE".equals(command)) {
             JFileChooser chooser = new JFileChooser();
-            FileUtil.preventFileChooserSymlinkTraversal(chooser, null);
             chooser.setDialogTitle("Select Project Location");
             chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
             String path = this.projectLocationTextField.getText();
@@ -180,12 +179,23 @@ public class HadraLangScriptProjectPanelVisual extends JPanel implements Documen
     }
 
     boolean valid(WizardDescriptor wizardDescriptor) {
-
-        if (projectNameTextField.getText().length() == 0) {
-            // TODO if using org.openide.dialogs >= 7.8, can use WizardDescriptor.PROP_ERROR_MESSAGE:
+        String name = projectNameTextField.getText().trim();
+        String groupId = projectGroupId.getText().trim();
+        String version = projectVersion.getText().trim();
+        if (name.isEmpty() || !name.matches("[A-Za-z0-9_.-]+")) {
             wizardDescriptor.putProperty("WizardPanel_errorMessage",
-                    "Project Name is not a valid folder name.");
-            return false; // Display name not specified
+                    "Project Name must contain only letters, digits, '.', '_' or '-'.");
+            return false;
+        }
+        if (groupId.isEmpty() || !groupId.matches("[A-Za-z0-9_.-]+")) {
+            wizardDescriptor.putProperty("WizardPanel_errorMessage",
+                    "Project Group Id must be a valid Maven group id (for example com.example).");
+            return false;
+        }
+        if (version.isEmpty() || !version.matches("[A-Za-z0-9_.\\-+]+")) {
+            wizardDescriptor.putProperty("WizardPanel_errorMessage",
+                    "Project Version must be a valid Maven version (for example 1.0.0).");
+            return false;
         }
         File f = FileUtil.normalizeFile(new File(projectLocationTextField.getText()).getAbsoluteFile());
         if (!f.isDirectory()) {
@@ -251,16 +261,17 @@ public class HadraLangScriptProjectPanelVisual extends JPanel implements Documen
         this.projectNameTextField.selectAll();
 
         String groupId = (String) settings.getProperty("groupId");
-        if (groupId == null) {
-            groupId = "";
+        if (groupId == null || groupId.trim().isEmpty()) {
+            groupId = "com.example";
         }
         this.projectGroupId.setText(groupId);
 
         String version = (String) settings.getProperty("version");
-        if (version == null) {
-            version = "";
+        if (version == null || version.trim().isEmpty()) {
+            version = "1.0.0";
         }
-        this.projectVersion.setText(groupId);
+        this.projectVersion.setText(version);
+        updateTexts(null);
     }
 
     void validate(WizardDescriptor d) throws WizardValidationException {
@@ -293,19 +304,19 @@ public class HadraLangScriptProjectPanelVisual extends JPanel implements Documen
      * Handles changes in the Project name and project directory,
      */
     private void updateTexts(DocumentEvent e) {
-
-        Document doc = e.getDocument();
-
-        if (doc == projectNameTextField.getDocument() || doc == projectLocationTextField.getDocument()) {
-            // Change in the project name
-
-            String projectName = projectNameTextField.getText();
-            String projectFolder = projectLocationTextField.getText();
-
-            //if (projectFolder.trim().length() == 0 || projectFolder.equals(oldName)) {
-            createdFolderTextField.setText(projectFolder + File.separatorChar + projectName);
-            //}
-
+        if (e != null) {
+            Document doc = e.getDocument();
+            if (doc != projectNameTextField.getDocument()
+                    && doc != projectLocationTextField.getDocument()) {
+                return;
+            }
+        }
+        String projectName = projectNameTextField.getText().trim();
+        String projectFolder = projectLocationTextField.getText().trim();
+        if (projectFolder.isEmpty()) {
+            createdFolderTextField.setText("");
+        } else {
+            createdFolderTextField.setText(new File(projectFolder, projectName).getAbsolutePath());
         }
         panel.fireChangeEvent(); // Notify that the panel changed
     }

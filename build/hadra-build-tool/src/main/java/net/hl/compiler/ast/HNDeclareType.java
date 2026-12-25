@@ -21,6 +21,8 @@ public class HNDeclareType extends HNode implements HNDeclare {
     private boolean internalType;
     private boolean immediateBody;
     private String globalName;
+    /** class Box<T, U extends Number>: plain data, not child nodes (a child type token would be resolved as a type) */
+    private JTypeNameOrVariable[] typeParameters = new JTypeNameOrVariable[0];
     private String metaPackageName;
 
     /**
@@ -269,6 +271,7 @@ public class HNDeclareType extends HNode implements HNDeclare {
             this.internalType = o.internalType;
             this.immediateBody = o.immediateBody;
             this.globalName = o.globalName;
+            this.typeParameters = o.typeParameters;
             this.declaringType = o.declaringType; //without copy or bind
             this.nonInternalDeclaringType = o.nonInternalDeclaringType;//without copy or bind
         }
@@ -292,6 +295,15 @@ public class HNDeclareType extends HNode implements HNDeclare {
         JNodeUtils.findAndReplaceNext(this, findAndReplace, this.getExtends());
         JNodeUtils.findAndReplaceNext(this, findAndReplace, this.getMainConstructorArgs());
         JNodeUtils.findAndReplaceNext(this, findAndReplace, this::getBody, this::setBody);
+    }
+
+    public JTypeNameOrVariable[] getTypeParameters() {
+        return typeParameters;
+    }
+
+    public HNDeclareType setTypeParameters(JTypeNameOrVariable[] typeParameters) {
+        this.typeParameters = typeParameters == null ? new JTypeNameOrVariable[0] : typeParameters;
+        return this;
     }
 
     public HNDeclareType getDeclaringType() {

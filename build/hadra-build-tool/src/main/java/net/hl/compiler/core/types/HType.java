@@ -108,7 +108,7 @@ public class HType extends DefaultJType {
         signature = signature.setName(getName());
         HConstructor m = new HConstructor();
         m.setDeclaringType(this);
-        ((DefaultJModifierList) m.getModifiers()).addAll(modifiers);
+        m.addModifiers(modifiers);
         m.setArgNames(Arrays.copyOf(argNames, argNames.length));
         if (annotations != null) {
             for (JAnnotationInstance a : annotations) {

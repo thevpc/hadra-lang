@@ -168,6 +168,10 @@ public class HStage04DefinitionResolver extends HStageType2 {
             case H_RETURN: {
                 return onReturn((HNReturn) node, compilerContext);
             }
+            case H_THROW: {
+                node.setElement(new HNElementStatement(compilerContext.types()));
+                return true;
+            }
             case H_DOT_CLASS: {
                 return onDotClass((HNDotClass) node, compilerContext);
             }
@@ -447,27 +451,36 @@ public class HStage04DefinitionResolver extends HStageType2 {
             compilerContext.indexer().indexType(ii);
         }
         if (mainConstructorArgs != null) {
-            try {
-                JConstructor jConstructor = ((DefaultJType)jType).addConstructor(
-                        compilerContext.signature(JNameSignature.of(
-                                node.getNameToken().sval,
-                                mainConstructorArgs.stream()
-                                        .map(x -> x.getIdentifierTypeNode().getTypename())
-                                        .toArray(JTypeName[]::new)
-                        )),
-                        mainConstructorArgs.stream()
-                                .map(HNDeclareIdentifier::getIdentifierName)
-                                .toArray(String[]::new),
-                        new HNDeclareTypeMainConstructor(node),
-                        new JModifier[0], new JAnnotationInstance[]{
-                            HType.SPECIAL_DEFAULT_CONSTRUCTOR
-                        }, false
-                );
-                if (indexable) {
-                    compilerContext.indexer().indexConstructor(new HIndexedConstructor(jConstructor, source));
+            // class Box(int w,int h=1) answers Box(int,int) and Box(int): one constructor per
+            // prefix of the parameters that leaves only defaulted ones out (the Java generator emits the same set)
+            int required = mainConstructorArgs.size();
+            while (required > 0 && mainConstructorArgs.get(required - 1).getInitValue() != null) {
+                required--;
+            }
+            for (int k = mainConstructorArgs.size(); k >= required; k--) {
+                List<HNDeclareIdentifier> prefix = mainConstructorArgs.subList(0, k);
+                try {
+                    JConstructor jConstructor = ((DefaultJType)jType).addConstructor(
+                            compilerContext.signature(JNameSignature.of(
+                                    node.getNameToken().sval,
+                                    prefix.stream()
+                                            .map(x -> x.getIdentifierTypeNode().getTypename())
+                                            .toArray(JTypeName[]::new)
+                            )),
+                            prefix.stream()
+                                    .map(HNDeclareIdentifier::getIdentifierName)
+                                    .toArray(String[]::new),
+                            new HNDeclareTypeMainConstructor(node),
+                            new JModifier[0], new JAnnotationInstance[]{
+                                HType.SPECIAL_DEFAULT_CONSTRUCTOR
+                            }, false
+                    );
+                    if (indexable) {
+                        compilerContext.indexer().indexConstructor(new HIndexedConstructor(jConstructor, source));
+                    }
+                } catch (Exception ex) {
+                    compilerContext.getLog().jerror("X000", null, typeDec.getStartToken(), ex.getMessage());
                 }
-            } catch (Exception ex) {
-                compilerContext.getLog().jerror("X000", null, typeDec.getStartToken(), ex.getMessage());
             }
             //wont declare fields as they are declared in onDeclareIdentifier!
 //            for (HNDeclareIdentifier identifier : mainConstructorArgs) {
@@ -624,6 +637,10 @@ public class HStage04DefinitionResolver extends HStageType2 {
                     );
                     if(jMethod instanceof DefaultJRawMethod) {
                         ((DefaultJRawMethod)jMethod).setSourceName(HSharedUtils.getSourceName(method));
+                        JTypeVariable[] methodVars = compilerContext.methodTypeVariables(method);
+                        if (methodVars.length > 0) {
+                            ((DefaultJRawMethod) jMethod).setTypeParameters(methodVars);
+                        }
                     }
                     method.setInvokable(jMethod);
                     if (returnType == null) {

@@ -18,17 +18,30 @@ import java.util.stream.Collectors;
 public class JTypeFromHIndex extends DefaultJType {
     private final HIndexer indexer;
     private final HIndexedClass hType;
+    private volatile boolean superResolved;
+    private final JTypes ownerTypes;
 
     public JTypeFromHIndex(HIndexedClass hType, JType declaringType, HIndexer indexer, JTypes types) {
         super(hType.getFullName(),JTypeKind.CLASS, declaringType,types);
         this.hType = hType;
+        this.ownerTypes = types;
         this.indexer = indexer;
         setSourceName(hType.getSource());
+        String[] tps = hType.getTypeParameters();
+        if (tps.length > 0) {
+            JType object = types.forName("java.lang.Object");
+            net.thevpc.jeep.JTypeVariable[] vs = new net.thevpc.jeep.JTypeVariable[tps.length];
+            for (int i = 0; i < vs.length; i++) {
+                vs[i] = new BoundFromIndexVariable(tps[i], i, object, this, types);
+            }
+            setTypeParameters(vs);
+        }
         addOnPostRegister(new Runnable() {
             @Override
             public void run() {
                 List<JType> superTypes = Arrays.stream(hType.getSuperTypes())
-                        .map(types::forName)
+                        .map(JTypeFromHIndex.this::resolveParent)
+                        .filter(java.util.Objects::nonNull)
                         .collect(Collectors.toList());
                 if(!superTypes.isEmpty()){
                     setSuperType(superTypes.get(0));
@@ -39,7 +52,8 @@ public class JTypeFromHIndex extends DefaultJType {
             @Override
             public List<JType> get() {
                 List<JType> superTypes = Arrays.stream(hType.getSuperTypes())
-                        .map(types::forName)
+                        .map(JTypeFromHIndex.this::resolveParent)
+                        .filter(java.util.Objects::nonNull)
                         .collect(Collectors.toList());
                 if(!superTypes.isEmpty()){
                     if(superTypes.get(0).isInterface()){
@@ -108,6 +122,82 @@ public class JTypeFromHIndex extends DefaultJType {
         addExports(hType.getExports());
     }
 
+    /**
+     * The superclass is resolved on first use, not in a post-register hook: a second instance of
+     * the same class (the registry keeps the first) never receives that hook and would have no
+     * supertype at all, so Number would not be assignable from Integer.
+     */
+    /**
+     * A parent of a source class is indexed as written ({@code Shape}); it is looked up as written, then
+     * in the class's own package. A parent that cannot be found is left out here: reporting it is the job of
+     * the definition resolver, which has the source position.
+     */
+    HIndexedClass getHType() {
+        return hType;
+    }
+
+    /**
+     * A type parameter whose bound ({@code B extends Number}) is known only after the class declaration has
+     * been resolved. The bound is read from the shared index entry, so every model of the class (one per
+     * types context) sees it, whichever of them resolved it.
+     */
+    private static class BoundFromIndexVariable extends net.thevpc.jeep.impl.types.DefaultJTypeVariable {
+        private final int index;
+        private final JType object;
+        private final JTypeFromHIndex owner;
+
+        BoundFromIndexVariable(String name, int index, JType object, JTypeFromHIndex owner, JTypes types) {
+            super(name, new JType[0], new JType[]{object}, owner, types);
+            this.index = index;
+            this.object = object;
+            this.owner = owner;
+        }
+
+        @Override
+        public JType[] upperBounds() {
+            String[] names = owner.hType.getTypeParameterBounds(index);
+            if (names == null || names.length == 0) {
+                return super.upperBounds();
+            }
+            JType[] out = new JType[names.length];
+            for (int i = 0; i < out.length; i++) {
+                JType t = owner.ownerTypes.forNameOrNull(names[i]);
+                out[i] = t == null ? object : t;
+            }
+            return out;
+        }
+    }
+
+    private JType resolveParent(String name) {
+        JType t = ownerTypes.forNameOrNull(name);
+        if (t == null && !name.contains(".") && hType.getPackageName() != null && !hType.getPackageName().isEmpty()) {
+            t = ownerTypes.forNameOrNull(hType.getPackageName() + "." + name);
+        }
+        return t;
+    }
+
+    @Override
+    public JType getSuperType() {
+        if (!superResolved) {
+            superResolved = true;
+            String[] sts = hType.getSuperTypes();
+            if (sts.length > 0) {
+                JType first = resolveParent(sts[0]);
+                if (first != null && !first.isInterface()) {
+                    setSuperType(first);
+                }
+            }
+            // a class without a declared superclass extends Object (getClass, toString, equals...); an interface does not
+            if (super.getSuperType() == null && !isInterface() && !"java.lang.Object".equals(getName())) {
+                JType object = ownerTypes.forNameOrNull("java.lang.Object");
+                if (object != null) {
+                    setSuperType(object);
+                }
+            }
+        }
+        return super.getSuperType();
+    }
+
     @Override
     public boolean isPublic() {
         return Arrays.stream(hType.getAnnotations()).anyMatch(x -> x.getName().equals("public"));
@@ -125,7 +215,7 @@ public class JTypeFromHIndex extends DefaultJType {
 
     @Override
     public boolean isInterface() {
-        return Arrays.stream(hType.getAnnotations()).anyMatch(x -> x.getName().equals("annotation"));
+        return Arrays.stream(hType.getAnnotations()).anyMatch(x -> x.getName().equals("interface") || x.getName().equals("annotation"));
     }
 
 }

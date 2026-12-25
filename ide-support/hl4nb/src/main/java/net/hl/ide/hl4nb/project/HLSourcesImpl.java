@@ -1,24 +1,6 @@
-/*
- * Licensed to the Apache Software Foundation (ASF) under one
- * or more contributor license agreements.  See the NOTICE file
- * distributed with this work for additional information
- * regarding copyright ownership.  The ASF licenses this file
- * to you under the Apache License, Version 2.0 (the
- * "License"); you may not use this file except in compliance
- * with the License.  You may obtain a copy of the License at
- *
- *   http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing,
- * software distributed under the License is distributed on an
- * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied.  See the License for the
- * specific language governing permissions and limitations
- * under the License.
- */
-
 package net.hl.ide.hl4nb.project;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.event.ChangeListener;
@@ -30,71 +12,85 @@ import org.netbeans.spi.project.ProjectServiceProvider;
 import org.netbeans.spi.project.SourceGroupModifierImplementation;
 import org.netbeans.spi.project.support.GenericSources;
 import org.openide.filesystems.FileObject;
-import org.openide.util.NbBundle;
+import org.openide.filesystems.FileUtil;
+import org.openide.util.ChangeSupport;
 
-@ProjectServiceProvider(service={Sources.class, SourceGroupModifierImplementation.class}, projectType="org-netbeans-modules-maven")
+/**
+ * HadraLang source roots for Maven projects.
+ *
+ * The canonical layout matches hadra-maven-plugin and HOptions:
+ * {@code src/main/hl} and {@code src/test/hl}. Source groups are created on
+ * demand and listeners are notified when roots are added.
+ */
+@ProjectServiceProvider(service = {Sources.class, SourceGroupModifierImplementation.class},
+        projectType = "org-netbeans-modules-maven")
 public class HLSourcesImpl implements Sources, SourceGroupModifierImplementation {
 
     public static final String TYPE_HADRA = "hadra";
     public static final String NAME_HADRA_SOURCE = "81HadraSourceRoot";
     public static final String NAME_HADRA_TESTSOURCE = "82HadraTestSourceRoot";
+    public static final String MAIN_ROOT = "src/main/hl";
+    public static final String TEST_ROOT = "src/test/hl";
 
     private final Project project;
+    private final ChangeSupport changeSupport = new ChangeSupport(this);
 
     public HLSourcesImpl(Project project) {
         this.project = project;
     }
 
-    @Override public SourceGroup[] getSourceGroups(String type) {
-        if (TYPE_HADRA.equals(type)) {
-            List<SourceGroup> groups = new ArrayList<SourceGroup>();
-            addTestGroup(groups);
-            addSourcesGroup(groups);
-            return groups.toArray(new SourceGroup[groups.size()]);
-        } else {
+    @Override
+    public SourceGroup[] getSourceGroups(String type) {
+        if (!TYPE_HADRA.equals(type)) {
             return new SourceGroup[0];
         }
+        List<SourceGroup> groups = new ArrayList<>(2);
+        addGroupIfRootExists(groups, MAIN_ROOT, NAME_HADRA_SOURCE, "Hadra Sources");
+        addGroupIfRootExists(groups, TEST_ROOT, NAME_HADRA_TESTSOURCE, "Hadra Test Sources");
+        return groups.toArray(new SourceGroup[0]);
     }
 
-    @NbBundle.Messages({"SG_Test_HadraSources=Hadra Test Packages"})
-    private void addTestGroup(List<SourceGroup> groups) {
-        addGroupIfRootExists(groups, "test", NAME_HADRA_TESTSOURCE, "Hadra Test");
-    }
-
-    @NbBundle.Messages({"SG_HadraSources=Hadra Packages"})
-    private void addSourcesGroup(List<SourceGroup> groups) {
-        addGroupIfRootExists(groups, "main", NAME_HADRA_SOURCE, "Hadra Sources");
-    }
-
-    private void addGroupIfRootExists(List<SourceGroup> groups, String rootType, String name, String displayName) {
-        FileObject root = project.getProjectDirectory().getFileObject("src/" + rootType + "/hadra");
-        if (root != null) {
+    private void addGroupIfRootExists(List<SourceGroup> groups, String rootPath,
+            String name, String displayName) {
+        FileObject root = project.getProjectDirectory().getFileObject(rootPath);
+        if (root != null && root.isFolder()) {
             groups.add(GenericSources.group(project, root, name, displayName, null, null));
         }
     }
 
-    @Override public void addChangeListener(ChangeListener listener) {
-        // XXX listen to creation/deletion of roots
+    @Override
+    public void addChangeListener(ChangeListener listener) {
+        changeSupport.addChangeListener(listener);
     }
 
-    @Override public void removeChangeListener(ChangeListener listener) {}
+    @Override
+    public void removeChangeListener(ChangeListener listener) {
+        changeSupport.removeChangeListener(listener);
+    }
 
-    @Override public SourceGroup createSourceGroup(String type, String hint) {
+    @Override
+    public SourceGroup createSourceGroup(String type, String hint) {
         if (!canCreateSourceGroup(type, hint)) {
             return null;
         }
-        List<SourceGroup> groups = new ArrayList<SourceGroup>();
-
-        if (JavaProjectConstants.SOURCES_HINT_TEST.equals(hint)) {
-            addTestGroup(groups);
-        } else {
-            addSourcesGroup(groups);
+        String rootPath = JavaProjectConstants.SOURCES_HINT_TEST.equals(hint) ? TEST_ROOT : MAIN_ROOT;
+        try {
+            FileObject root = FileUtil.createFolder(project.getProjectDirectory(), rootPath);
+            changeSupport.fireChange();
+            String name = JavaProjectConstants.SOURCES_HINT_TEST.equals(hint)
+                    ? NAME_HADRA_TESTSOURCE : NAME_HADRA_SOURCE;
+            String displayName = JavaProjectConstants.SOURCES_HINT_TEST.equals(hint)
+                    ? "Hadra Test Sources" : "Hadra Sources";
+            return GenericSources.group(project, root, name, displayName, null, null);
+        } catch (IOException ex) {
+            return null;
         }
-        return groups.isEmpty() ? null : groups.get(0);
     }
 
-    @Override public boolean canCreateSourceGroup(String type, String hint) {
-        return TYPE_HADRA.equals(type) && (JavaProjectConstants.SOURCES_HINT_MAIN.equals(hint) || JavaProjectConstants.SOURCES_HINT_TEST.equals(hint));
+    @Override
+    public boolean canCreateSourceGroup(String type, String hint) {
+        return TYPE_HADRA.equals(type)
+                && (JavaProjectConstants.SOURCES_HINT_MAIN.equals(hint)
+                || JavaProjectConstants.SOURCES_HINT_TEST.equals(hint));
     }
-
 }

@@ -10,6 +10,19 @@ public interface HIndexer extends JIndexer {
 
     void indexProject(HIndexedProject project);
 
+    /**
+     * @return the repository of the platform classes, read from their class files with their full
+     * generic signatures (the index keeps erased types only), or null when there is none
+     */
+    default net.thevpc.jeep.repo.JTypeRepository sdkRepository() {
+        return null;
+    }
+
+    /** @return true when the source id (as stored on an indexed class) is a platform class source */
+    default boolean isSdkSource(String source) {
+        return false;
+    }
+
     Set<HIndexedClass> searchTypes();
 
     HIndexedClass searchType(String fullName);

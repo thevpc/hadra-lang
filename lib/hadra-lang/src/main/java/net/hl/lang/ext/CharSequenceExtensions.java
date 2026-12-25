@@ -16,6 +16,20 @@ public class CharSequenceExtensions {
     public static String plus(Object a, CharSequence b) {
         return a + String.valueOf(b);
     }
+
+    // The cases below complete the overload set, so that for every pair of argument types among
+    // String, CharSequence and Object one candidate is more specific than all the others.
+    public static String plus(CharSequence a, CharSequence b) {
+        return String.valueOf(a) + String.valueOf(b);
+    }
+
+    public static String plus(CharSequence a, String b) {
+        return String.valueOf(a) + b;
+    }
+
+    public static String plus(String a, CharSequence b) {
+        return a + String.valueOf(b);
+    }
     //endregion
 
     public static boolean tilde(Pattern a, CharSequence b) {
@@ -174,4 +188,11 @@ public class CharSequenceExtensions {
         }
         return new BigDecimal(string.toString());
     }
+
+    /** exact cases: the cost model ranks every widening alike, so (Object,String) and (CharSequence,String) tie for a StringBuilder */
+    public static String plus(StringBuilder a, String b) { return String.valueOf(a) + b; }
+
+    public static String plus(String a, StringBuilder b) { return a + String.valueOf(b); }
+
+    public static String plus(StringBuilder a, StringBuilder b) { return String.valueOf(a) + String.valueOf(b); }
 }

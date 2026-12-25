@@ -22,6 +22,9 @@ public class HIndexedClass implements HIndexedElement {
     private String[] exports;
     private AnnInfo[] annotations;
     private String source;
+    private String[] typeParameters = new String[0];
+    /** per type parameter, the full names of its upper bounds once resolved (null while unknown): shared by every model of the class */
+    private volatile String[][] typeParameterBounds;
 
     public HIndexedClass(JType type, String source) {
         fullName = type.getName();
@@ -48,6 +51,19 @@ public class HIndexedClass implements HIndexedElement {
         }
         this.superTypes = superTypesList.toArray(new String[0]);
         this.exports = new String[0]; //fix me;
+        List<String> tps = new ArrayList<>();
+        for (net.thevpc.jeep.JTypeVariable v : type.getTypeParameters()) {
+            tps.add(v.getName());
+        }
+        this.typeParameters = tps.toArray(new String[0]);
+        // bounds already resolved on the type (class Pair<A, B extends Number>) travel with the entry
+        net.thevpc.jeep.JTypeVariable[] vars = type.getTypeParameters();
+        for (int i = 0; i < vars.length; i++) {
+            net.thevpc.jeep.JType[] ub = vars[i].upperBounds();
+            if (ub != null && ub.length > 0 && !(ub.length == 1 && ub[0] != null && ub[0].getName().equals("java.lang.Object"))) {
+                setTypeParameterBounds(i, java.util.Arrays.stream(ub).map(net.thevpc.jeep.JType::getName).toArray(String[]::new));
+            }
+        }
     }
 
     public HIndexedClass(HNDeclareType type, String source) {
@@ -75,6 +91,7 @@ public class HIndexedClass implements HIndexedElement {
         }
         this.superTypes = superTypesList.toArray(new String[0]);
         this.exports = new String[0]; //fix me;
+        this.typeParameters = Arrays.stream(type.getTypeParameters()).map(net.thevpc.jeep.JTypeNameOrVariable::name).toArray(String[]::new);
     }
 
     public HIndexedClass(String simpleName, String simpleName2, String fullName, String declaringType, String packageName, String[] superTypes, String[] imports, AnnInfo[] annotations, String source) {
@@ -88,6 +105,29 @@ public class HIndexedClass implements HIndexedElement {
         this.annotations = Arrays.stream(annotations).toArray(AnnInfo[]::new);
         this.source = source;
         this.exports = new String[0]; //fix me;
+    }
+
+    /** names of the class's own type parameters, in declaration order (bounds are not indexed) */
+    public String[] getTypeParameters() {
+        return typeParameters;
+    }
+
+    public String[] getTypeParameterBounds(int index) {
+        String[][] b = typeParameterBounds;
+        return b == null || index >= b.length ? null : b[index];
+    }
+
+    public synchronized void setTypeParameterBounds(int index, String[] fullNames) {
+        String[][] b = typeParameterBounds == null ? new String[typeParameters.length][] : typeParameterBounds.clone();
+        if (index < b.length) {
+            b[index] = fullNames;
+        }
+        typeParameterBounds = b;
+    }
+
+    public HIndexedClass setTypeParameters(String[] typeParameters) {
+        this.typeParameters = typeParameters == null ? new String[0] : typeParameters;
+        return this;
     }
 
     public String getFullName() {

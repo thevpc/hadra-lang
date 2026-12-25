@@ -123,7 +123,8 @@ public class HCompilerLog extends DefaultJCompilerLog {
                 message.getText()
         ));
         boolean includeSourceNameInRange = false;
-        if (token != null && compilationUnitSource0 != null) {
+        // a message without a position (javac's "uses unchecked operations" note) has nothing to underline
+        if (token != null && compilationUnitSource0 != null && token.getStartCharacterNumber() >= 0) {
             if (includeSourceNameInRange) {
                 out.print(NMsg.ofC("%s", NText.ofStyled(compilationUnitSource0.name(), NTextStyle.path())));
                 out.print(NMsg.ofC("%s", ":"));

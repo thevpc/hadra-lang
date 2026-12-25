@@ -53,8 +53,8 @@ public class HLSourcesNodeFactory implements NodeFactory {
     private static final String PROP_PROJECT = "MavenProject";   //NOI18N
     private static final String PROP_RESOURCE = "RESOURCES";      //NOI18N
     
-    private static final String MAIN_HL = "src/main/hadra"; //NOI18N
-    private static final String TEST_HL = "src/test/hadra"; //NOI18N
+    private static final String MAIN_HL = HLSourcesImpl.MAIN_ROOT; //NOI18N
+    private static final String TEST_HL = HLSourcesImpl.TEST_ROOT; //NOI18N
 
 
     @Override
@@ -104,9 +104,11 @@ public class HLSourcesNodeFactory implements NodeFactory {
         @Override
         public void addNotify() {
             NbMavenProject watch = project.getLookup().lookup(NbMavenProject.class);
-            watch.addPropertyChangeListener(this);
-            watch.addWatchedPath(MAIN_HL);
-            watch.addWatchedPath(TEST_HL);
+            if (watch != null) {
+                watch.addPropertyChangeListener(this);
+                watch.addWatchedPath(MAIN_HL);
+                watch.addWatchedPath(TEST_HL);
+            }
             checkFileObject(MAIN_HL);
             checkFileObject(TEST_HL);
         }
@@ -122,9 +124,11 @@ public class HLSourcesNodeFactory implements NodeFactory {
         @Override
         public void removeNotify() {
             NbMavenProject watch = project.getLookup().lookup(NbMavenProject.class);
-            watch.removePropertyChangeListener(this);
-            watch.removeWatchedPath(MAIN_HL);
-            watch.removeWatchedPath(TEST_HL);
+            if (watch != null) {
+                watch.removePropertyChangeListener(this);
+                watch.removeWatchedPath(MAIN_HL);
+                watch.removeWatchedPath(TEST_HL);
+            }
             removeListener(MAIN_HL);
             removeListener(TEST_HL);
         }

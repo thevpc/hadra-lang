@@ -85,6 +85,11 @@ public class HJavaDefaultOperators {
         return a + b;
     }
 
+    /** the exact case: without it String+String is ambiguous between (String,Object) and (Object,String) */
+    public static String plus(String a, String b) {
+        return a + b;
+    }
+
     // byte ADD
     public static int plus(byte a, byte b) {
         return a + b;

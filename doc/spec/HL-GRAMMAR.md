@@ -42,28 +42,30 @@ IdFragment ::= IdStart { IdPart } | IdPart { IdPart }
 Splice     ::= '\{' ConstExpr '}'                           (* name splice, templates only: create\{T}, \{T}Repo *)
 ```
 
-The kernel has **no** keywords. The standard prelude reserves, in *contextual* positions only:
+The kernel has **no** keywords. The standard dialect has two groups of words:
 
 ```
-declarations : package import class interface enum fun var init static
-control      : if elseif else while do for switch case default try catch finally
-               return break continue throw
-operators    : is in as
-literals     : true false null this super
+reserved     : package import return break continue
+               true false null this super
+heads (soft) : var fun type def
 ```
 
-Contextual rules (decided):
+Everything else is a **construct or contextual word** registered by the prelude (SPEC D3): the
+control forms `if elseif else while do for switch case default try catch finally throw`, the kind
+words `class interface enum alias op lexicon precedence` (after `type` / `def`), and the operator
+words `is in as step count`. Contextual rules (decided):
 
-- `is`, `!is`, `in`, `!in`, `as`, `step`, `count` are **operator words**, not keywords: an
-  identifier with one of these spellings is an operator only in infix position, i.e. right after a
-  complete operand; elsewhere it is an ordinary identifier (`var in = 3;` is legal).
-- `type` is a **construct head**, not a keyword: `type Name = …;` declares an alias; where the
-  shape `type Identifier =` does not match, `type` is an ordinary identifier.
-- `var` is a keyword **only** when followed by an identifier or by a tuple target `( … ) =`
-  (`var x = 3`, `var (a, b) = f()`); anywhere else it is an identifier.
-- `val` does not exist. `final`, `const`, `readonly` are annotations (§3).
-- `extends`, `implements`, `instanceof` are not keywords. `new` only appears in the
-  anonymous-class form and as a legacy alias (§6.5).
+- The four heads `var fun type def` are heads **only at statement or member start**, and only when
+  followed by an identifier, a kind word, `(` (a tuple target after `var`) or `<` (type parameters
+  after `fun`). Everywhere else they are ordinary identifiers: `input(type = "text")`, `x.type`,
+  `var String type = "t";`, `type = 3;`.
+- Kind words (`class`, `op`, …) are meaningful only directly after their head, so `class` and `op`
+  stay legal names (a method called `op` or `class` is unaffected).
+- `is`, `!is`, `in`, `!in`, `as`, `step`, `count` are operators only in infix position, i.e. right
+  after a complete operand; elsewhere they are identifiers (`var in = 3;` is legal).
+- `val` does not exist. `final`, `const`, `readonly` and every Java modifier are annotations (§3).
+- `extends`, `implements`, `instanceof`, `class`-as-declaration (without `type`) are not syntax.
+  `new` appears only in the anonymous-class form and as a legacy alias (§6.5).
 
 ### 1.3 Literals
 
@@ -160,29 +162,36 @@ resolves to a package. There is no `static` and no `**`.
 
 ## 3. Declarations
 
+After optional annotations, every declaration starts with one of four **heads**:
+
+| Head | Introduces | Examples |
+|---|---|---|
+| `var` | values: locals, fields, top-level | `var x = 3;`, `var Customer ana("c1");`, `var (a, b) = f();` |
+| `fun` | functions and constructors | `fun String f()`, `fun this(Int x) -> this(x, 0)` |
+| `type` | types, followed by a kind word | `type class`, `type interface`, `type enum`, `type alias`, extension kinds (`type service`) |
+| `def` | any other definition, followed by a kind word | `def op` (operators), `def lexicon`, `def precedence`, `def role` / `def contract` / `def layers` (architecture rules), extension kinds |
+
 ```
 Member      ::= { Annotation } MemberBody
-MemberBody  ::= TypeDecl | FunDecl | CtorDecl | VarDecl | InitBlock | TypeAlias
-CtorDecl    ::= { Modifier } 'init' '(' [ Param // ',' ] ')'
-                ( '->' 'this' '(' [ Argument // ',' ] ')' ';' | Block )
-InitBlock   ::= { Modifier } Block
-              ⟨ with 'static' it is a static initializer, otherwise an instance initializer.
-                `static -> stmt` is dropped; bare statements in a class body are an error ⟩
+MemberBody  ::= VarDecl | FunDecl | CtorDecl | TypeDecl | DefDecl | InitBlock
+InitBlock   ::= Block                         ⟨ `@static { … }` is a static initializer, `{ … }` an instance
+                                                initializer; bare statements in a class body are an error ⟩
 
 Annotation  ::= '@' QualifiedName [ '(' [ AnnArg // ',' ] ')' ]
-              | '@' '(' Identifier { Identifier } ')'      (* grouped: @(private static final) *)
+              | '@' '(' Identifier { Identifier } ')'      (* grouped: @(private final) *)
 AnnArg      ::= [ Identifier '=' ] Expr
-Modifier    ::= (* prelude aliases of annotations *)
-                'public' | 'private' | 'protected' | 'static' | 'final' | 'abstract'
-              | 'synchronized' | 'volatile' | 'transient' | 'native' | 'const' | 'implicit' | 'override'
 ```
 
-`override` (alias `@override`; Java's `@Override` is accepted as the same annotation) is optional and, when present, makes it an error if nothing is overridden (`HL-E-NOT-OVERRIDE`).
+Annotations come **before** the head: `@value type class Money`, `@override fun toString()`,
+`@const var VAT = 19;`. Java's modifiers exist only as annotations (`@public @private @protected
+@static @final @abstract @synchronized @volatile @transient @native @implicit @override`; Java's
+`@Override` is the same annotation as `@override`). There are no bare modifier keywords.
+`@override` is optional and, when present, makes it an error if nothing is overridden
+(`HL-E-NOT-OVERRIDE`). The prelude also defines `@open @value @template @export @const @readonly
+@immutable @static`.
 
-`Modifier` words may appear wherever an `Annotation` may, in any order, and have the same meaning
-as `@word`.
-
-Immutability is a family of annotations; `val` does not exist:
+Immutability is a family of annotations; `val` does not exist, and `var` means "variable
+declaration" (Java's own `final var` is the precedent for `@final var`):
 
 | Annotation | Meaning |
 |---|---|
@@ -192,14 +201,14 @@ Immutability is a family of annotations; `val` does not exist:
 | `@immutable` (on a type) | every instance is deeply immutable |
 
 `@const var x = 3;`, `@final var list = ArrayList();`. The JVM cannot make an array immutable at
-run time, so `@const int[]` is enforced statically (no element write through the reference, no
+run time, so `@const Int[]` is enforced statically (no element write through the reference, no
 escape to a non-const parameter) and passing it to Java code requires a defensive copy.
 
 **Value classes.** `@value` on a class declares a type without identity; primitives are the
 built-in value types, and the language draws no primitive/reference line (§DECISIONS 7.12).
 
 ```hl
-@value class Point(int x, int y);
+@value type class Point(Int x, Int y);
 ```
 
 - Implies `@immutable`: every field is `@final` and of a value or `@immutable` type; otherwise
@@ -216,102 +225,177 @@ built-in value types, and the language draws no primitive/reference line (§DECI
   class with the generated members; the compile-time rules above are the same on every target,
   so source does not change when the backend does.
 
-### 3.1 Types declarations
+### 3.1 Variables — `var`
 
 ```
-TypeDecl    ::= ClassDecl | InterfaceDecl | EnumDecl | EnumExt
-ClassDecl   ::= { Modifier } 'class' QualifiedName [ TypeParams ] [ PrimaryCtor ]
-                [ ':' SuperList ] ClassBody
-InterfaceDecl::= { Modifier } 'interface' QualifiedName [ TypeParams ] [ ':' SuperList ] ClassBody
-EnumDecl    ::= { Modifier } 'enum' Identifier [ PrimaryCtor ] [ ':' SuperList ]
-                '{' [ EnumConst // ',' ] [ ',' ] [ ';' { Member } ] '}'
-EnumConst   ::= { Annotation } Identifier [ '(' [ Expr // ',' ] ')' ] [ ClassBody ]
-EnumExt     ::= { Modifier } 'enum' QualifiedName '+=' '{' [ EnumConst // ',' ] [ ',' ] '}'     (* adds constants to an @open enum, DECISIONS §9.1 *)
-SuperList   ::= SuperRef // ','
-SuperRef    ::= Type [ '(' [ Expr // ',' ] ')' ]
-              ⟨ elements with '(' …')' are the superclass call; a bare Type is resolved by type
-                at binding: class ⇒ superclass with no-arg constructor, interface ⇒ interface;
-                at most one superclass ⟩
-PrimaryCtor ::= '(' [ CtorParam // ',' ] ')'
-CtorParam   ::= { Annotation | Modifier } Type Identifier [ '=' Expr ]
-ClassBody   ::= '{' { Member } '}' | ';'
-TypeParams  ::= '<' TypeParam // ',' '>'
-TypeParam   ::= { Annotation } [ '\' ] Identifier [ ':' Type { '&' Type } ] [ '=' Type ]          (* type parameter *)
-              | Type Identifier [ '=' ConstExpr ]                           (* value parameter, templates only: Int N *)
-TypeAlias   ::= 'type' Identifier [ TypeParams ] '=' Type { '|' Type } ';'      (* `type` is a construct head *)
-```
-
-- A class declaration name may be qualified. `class a.b.C` declares `C` in package `a.b`
-  whatever the file's `package` (single-file projects). If `a.b` resolves at binding to a type
-  declared in the same compilation unit, it declares a nested member instead. A lint warns on
-  qualified names in multi-file projects.
-- A primary-constructor parameter with a modifier or `val`/`var` becomes a field; otherwise it is a
-  constructor-only parameter.
-- `class A : B` where `A` has a primary constructor and `B` has none-arg constructor only: the
-  call `B()` is implicit.
-
-### 3.2 Functions
-
-```
-FunDecl     ::= { Modifier } 'fun' [ TypeParams ] [ Type ] [ Receiver '.' ] FunName
-                [ '(' [ Param // ',' ] ')' ] [ ThrowsClause ] FunBody
-Receiver    ::= Type                                     (* extension function: fun void String.isBlank() *)
-FunName     ::= Identifier | 'operator' OperatorPattern
-Param       ::= { Annotation | Modifier } Type [ '...' ] [ Identifier ] [ '=' Expr ]
-              ⟨ unnamed parameter binds the implicit name 'value' (single-parameter operators and
-                conversions only) ⟩
-ThrowsClause::= 'throws' Type // ','
-FunBody     ::= '->' Expr ';' | Block | ';'              (* ';' = abstract / interface member *)
-OperatorPattern ::= (* e.g.  this '+' Type | Type '*' this | '-' this | this '!' *)
-```
-
-- Return type is omitted only with `->` (inferred) or with a block body (⇒ `void`).
-- A function without `( … )` is a *property-like* function [open; DECISIONS §1.15 says no, kept
-  only for operator patterns].
-- `fun` is mandatory: it is what separates a function from a constructor-call variable (§5.1).
-
-### 3.3 Variables
-
-```
-VarDecl     ::= { Modifier } ( 'var' | Type ) Declarator // ',' ( ';' | ⟨ omitted when the last declarator's initializer ends in a Block ⟩ )
-Declarator  ::= DeclName [ ArrayDims ] [ VarInit ]
-              | TupleDeclarator
+VarDecl     ::= 'var' ( TupleDeclarator | Declarator // ',' ) ( ';' | ⟨ omitted when the last declarator's initializer ends in a Block ⟩ )
+Declarator  ::= [ VarType ] DeclName [ VarInit ]          ⟨ the type may be omitted only with '=' (inferred) ⟩
+VarType     ::= Type | DimType
 DeclName    ::= Identifier
-ArrayDims   ::= { '[' [ Expr ] ']' }+                      ⟨ only on a declarator, see §3.4 ⟩
 VarInit     ::= '=' Initializer
-              | '(' [ Argument // ',' ] ')' [ Block ]      (* constructor-call or array-ctor form;
+              | '(' [ Argument // ',' ] ')' [ Block ]      (* constructor-call or array form;
                                                               the block is an initializer block, §6.5 *)
 Initializer ::= Expr | ArrayLit
 TupleDeclarator ::= '(' TupleTarget // ',' ')' [ '=' Expr ]
 TupleTarget ::= Identifier | '(' TupleTarget // ',' ')'
 ```
 
-Examples (all valid):
+After `var`, two name groups mean *type then name* (`var Customer ana`), one means *name* and needs
+`=` (`var x = 3`). Examples (all valid):
 
 ```hl
-int a, b = 4;
+var a = 3;
+var Int b = 4, c = 5;
 var (f, g) = n();
-param p();                       // declaration-site factory (SPEC §9.5)
-StringBuilder s("hello");        // single quotes are chars only
+var param p();                   // declaration-site factory (SPEC §9.5)
+var StringBuilder s("hello");    // single quotes are chars only
 ```
 
-### 3.4 Arrays at the declarator
+The Java form `Type name = …;` is not part of the dialect: a statement that starts with a type name
+is an expression statement.
+
+### 3.2 Functions and constructors — `fun`
 
 ```
-ArrayVarDecl ::= ElemType '[' [ Expr ] ']' { '[' [ Expr ] ']' } Identifier [ '(' [ Argument // ',' ] ')' ]
+FunDecl     ::= 'fun' [ TypeParams ] [ Type ] [ Receiver '.' ] Identifier
+                '(' [ Param // ',' ] ')' [ ThrowsClause ] FunBody
+Receiver    ::= Type                                     (* extension function: fun Bool String.isBlank() *)
+CtorDecl    ::= 'fun' 'this' '(' [ Param // ',' ] ')'
+                ( '->' 'this' '(' [ Argument // ',' ] ')' ';' | Block )
+Param       ::= { Annotation } Type [ '...' ] [ Identifier ] [ '=' Expr ]
+ThrowsClause::= 'throws' Type // ','
+FunBody     ::= '->' Expr ';' | Block | ';'              (* ';' = abstract / interface member *)
 ```
 
+- Return type is omitted only with `->` (inferred) or with a block body (⇒ `Void`).
+- `fun this(…)` declares a secondary constructor; `this` can never be a method name, so no
+  user method (`init`, `op`, …) is shadowed. The first statement of a block body may be a
+  `this(…)` or `super(…)` call; the arrow form delegates to another constructor.
+  `@implicit fun this(Long cents)` is a conversion constructor.
+- Parameters keep the form `Type name`; only declarations use `var`.
+
+### 3.3 Operators and other definitions — `def`
+
+```
+DefDecl     ::= OpDecl | LexiconDecl | PrecedenceDecl | ExtDef      (* role / contract / layers come from the contracts pack, §3.6 *)
+OpDecl      ::= 'def' 'op' Type OpPattern FunBody
+OpPattern   ::= '(' OpElem { OpElem } ')'
+OpElem      ::= 'this' | Type [ Identifier ] | OpToken
+OpToken     ::= (* an operator or delimiter token that is not part of a Type: + - * / ! ~ [ ] | : ? , … *)
+LexiconDecl ::= 'def' 'lexicon' Identifier ( '=' | '+=' ) Expr ';'          ⟨ DECISIONS §8.9 ⟩
+PrecedenceDecl ::= 'def' 'precedence' Identifier '{' { GroupRel | GroupAssoc } '}'   ⟨ §6.9 ⟩
+ExtDef      ::= 'def' ExtKind … ⟨ kinds registered by extensions ⟩
+```
+
+`def op ReturnType (pattern) body` declares an operator by the **shape of its use**, so every
+fixity is one syntax:
+
+```hl
+def op Money (this + Money)            { … }          // binary, left operand is the receiver
+def op Money (Int * this)              -> this * value;   // left operand of another type
+def op Money (-this)                   -> Money(-cents, currency);   // prefix
+def op Long  (this !)                  -> factorial(this);           // postfix
+def op Bool  (this < Money other)      -> cents < other.cents;       // operand named
+def op Matrix (this [ Int , Int ])     -> at(value, value2);         // mixfix: m[i, j]
+def op Double (| this |)               -> abs(this);                 // around
+```
+
+- Operands are `this` or a type with an optional name. A single unnamed non-`this` operand is
+  named `value`, a second `value2`; more than one unnamed operand beyond that is an error
+  (`HL-E-OP-NAMES`) and must be named.
+- An operator needs at least one operand; a pattern with no `this` is a free operator on its operand
+  types.
+- Precedence comes from the group of the pattern's first operator token (§6.9); `op` is only a kind
+  word after `def`, so a method or variable called `op` is unaffected.
+
+### 3.4 Types — `type`
+
+```
+TypeDecl    ::= ClassDecl | InterfaceDecl | EnumDecl | EnumExt | TypeAlias | ExtTypeDecl
+ClassDecl   ::= 'type' 'class' QualifiedName [ TypeParams ] [ PrimaryCtor ] [ ':' SuperList ] ClassBody
+InterfaceDecl::= 'type' 'interface' QualifiedName [ TypeParams ] [ ':' SuperList ] ClassBody
+EnumDecl    ::= 'type' 'enum' Identifier [ PrimaryCtor ] [ ':' SuperList ]
+                '{' [ EnumConst // ',' ] [ ',' ] [ ';' { Member } ] '}'
+EnumConst   ::= { Annotation } Identifier [ '(' [ Expr // ',' ] ')' ] [ ClassBody ]
+EnumExt     ::= 'type' 'enum' QualifiedName '+=' '{' [ EnumConst // ',' ] [ ',' ] '}'     (* adds constants to an @open enum, DECISIONS §9.1 *)
+TypeAlias   ::= 'type' 'alias' Identifier [ TypeParams ] '=' Type { '|' Type } ';'
+ExtTypeDecl ::= 'type' ExtKind QualifiedName …       ⟨ kinds registered by extensions: service, entity, concept, … ⟩
+SuperList   ::= SuperRef // ','
+SuperRef    ::= Type [ '(' [ Expr // ',' ] ')' ]
+              ⟨ elements with '(' …')' are the superclass call; a bare Type is resolved by type
+                at binding: class ⇒ superclass with no-arg constructor, interface ⇒ interface;
+                at most one superclass ⟩
+PrimaryCtor ::= '(' [ CtorParam // ',' ] ')'
+CtorParam   ::= { Annotation } [ 'var' ] Type Identifier [ '=' Expr ]
+ClassBody   ::= '{' { Member } '}' | ';'
+TypeParams  ::= '<' TypeParam // ',' '>'
+TypeParam   ::= { Annotation } [ '\' ] Identifier [ ':' Type { '&' Type } ] [ '=' Type ]          (* type parameter *)
+              | Type Identifier [ '=' ConstExpr ]                           (* value parameter, templates only: Int N *)
+```
+
+- A primary-constructor parameter becomes a field when it carries an annotation or the head `var`
+  (`var String? email = null`, `@final String name`); an unmarked parameter is constructor-only.
+- A class declaration name may be qualified. `type class a.b.C` declares `C` in package `a.b`
+  whatever the file's `package` (single-file projects). If `a.b` resolves at binding to a type
+  declared in the same compilation unit, it declares a nested member instead. A lint warns on
+  qualified names in multi-file projects.
+- `type class A : B` where `A` has a primary constructor and `B` has a no-arg constructor only: the
+  call `B()` is implicit.
+
+### 3.5 Arrays at the declarator
+
+```
+DimType     ::= ElemType '[' [ Expr ] ']' { '[' [ Expr ] ']' }
+```
+
+`var Long[12] monthly(f);` — a dimension is part of the *declarator's* type, not of a general type.
 Rules:
 
-1. `T[n] x;` ⇒ allocation of length `n`, default-filled.
-2. `T[n][m] x;` ⇒ rectangular; `T[n][] x;` ⇒ jagged (outer only).
+1. `var T[n] x;` ⇒ allocation of length `n`, default-filled.
+2. `var T[n][m] x;` ⇒ rectangular; `var T[n][] x;` ⇒ jagged (outer only).
 3. With a dimension present, the parenthesised list must have **at most one** argument: a fill
-   value of type `T`, or a generator `(int… idx) -> T` (arity = number of dimensions). More than
+   value of type `T`, or a generator `(Int… idx) -> T` (arity = number of dimensions). More than
    one argument is an error.
-4. With no dimension (`T[] x(1,2,3)`), the parenthesised list is the **elements**.
-5. A dimension is only legal on a declarator (variable, field, global); in a parameter, return
-   type, type argument, cast or `instanceof` it is an error `HL-E-ARRAY-DIM-NOT-HERE`.
+4. With no dimension (`var T[] x(1,2,3)`), the parenthesised list is the **elements**.
+5. A dimension is only legal on a `var` declarator (variable, field, global); in a parameter, return
+   type, type argument, cast or `is` it is an error `HL-E-ARRAY-DIM-NOT-HERE`.
 6. `T x[]` (C-style) is not part of the dialect.
+7. In a template, `var T[N] buf;` with a static `T` that has no default value (a non-null reference
+   type) is `HL-E-NO-DEFAULT`; use a nullable `T` or a constructor-filled array.
+
+### 3.6 Roles and contracts — `def role`, `def contract`, `def layers`
+
+These productions are contributed by the **first-party pack `contracts`** and exist only where it is
+activated with `@use syntax "…hl-contracts#…";` (DECISIONS §12.6). The core grammar has only the
+`def <ExtKind>` slot; without the pack `def role …` is an unknown kind and round-trips as a generic
+declaration.
+
+```
+RoleDecl    ::= 'def' 'role' Identifier '=' RoleExpr ';'
+RoleExpr    ::= RoleAnd { 'or' RoleAnd }
+RoleAnd     ::= RoleTerm { 'and' RoleTerm }
+RoleTerm    ::= 'not' RoleTerm | '(' RoleExpr ')' | RoleName | Selector
+Selector    ::= Annotation                                  (* annotated with @name *)
+              | 'in' StringLit                              (* package pattern; '..' any depth, '*' one segment *)
+              | 'in' 'module' StringLit                     (* artifact coordinates, glob *)
+              | 'extends' Type                              (* transitive subtype; '_' wildcard argument *)
+              | 'named' StringLit                           (* simple-name glob *)
+ContractDecl::= 'def' 'contract' Identifier '{' { Rule } '}'
+Rule        ::= ( RoleExpr RuleBody | SliceRule ) [ 'because' StringLit ] ';'
+RuleBody    ::= 'may' 'use' 'only' RoleList
+              | 'must' 'not' 'use' ( RoleList | 'dynamic' )
+              | 'must' 'be' 'in' StringLit
+              | 'must' 'extend' Type
+              | 'must' 'be' Annotation
+RoleList    ::= RoleName | '(' RoleName // ',' ')'
+SliceRule   ::= 'slices' StringLit 'must' 'be' 'acyclic'
+LayersDecl  ::= 'def' 'layers' Identifier ( 'strict' | 'relaxed' ) '{' RoleName { '>' RoleName } '}'
+```
+
+`or`, `and`, `not`, `may`, `use`, `only`, `must`, `be`, `in`, `module`, `extends`, `named`,
+`because`, `slices`, `acyclic`, `strict`, `relaxed` are words only inside these declarations. The
+built-in role `Plain` is every class matching none of the contract's named roles. Semantics and
+the waiver annotation `@allow(Contract, "reason", until = …)` are in DECISIONS §12.
 
 ---
 
@@ -319,7 +403,7 @@ Rules:
 
 ```
 Type        ::= PrimaryType { TypeSuffix }
-PrimaryType ::= QualifiedName [ TypeArgs ] | TupleType | FunType | 'var'
+PrimaryType ::= QualifiedName [ TypeArgs ] | TupleType | FunType
 TypeArgs    ::= '<' TypeArg // ',' '>'
 TypeArg     ::= Type | WildcardArg | ConstArg
 ConstArg    ::= Literal | '(' Expr ')'                      ⟨ compile-time constant for a value parameter; a bare
@@ -333,30 +417,34 @@ TupleType   ::= '(' Type // ',' ')'                       (* 2 or more *)
 FunType     ::= [ Type '.' ] '(' [ Type // ',' ] ')' '->' Type      (* T.() -> R: lambda with receiver, §6.6 *)
 ```
 
-`Tuple<int,int>` is the library spelling of the same type as `(int,int)`.
+`Tuple<Int,Int>` is the library spelling of the same type as `(Int,Int)`.
 
 ---
 
 ## 5. Disambiguation rules
 
-### 5.1 Declaration versus call (normative)
+### 5.1 Declarations are recognised by their head (normative)
 
-At a statement or member start:
+At a statement or member start, after optional annotations:
 
-1. The tokens `Type Identifier` (a type followed by an identifier) always start a declaration.
-   A lone `Identifier (` is a call.
-2. After `Type Identifier ( … )` the next token decides:
-   `;` `,` `=` ⇒ variable with constructor-call initializer; `->` or `{` ⇒ **error** unless the
-   declaration began with `fun` (functions need `fun`).
-3. `Type name(args) { … }` (no `fun`) is a variable declaration whose block is an **initializer
-   block** (§6.5); it is never a function.
+1. `var`, `fun`, `type` or `def` followed by an identifier, a kind word, `(` (tuple target) or `<`
+   starts a declaration (§1.2). Anything else is an expression or construct statement.
+2. A statement that begins with a type name is an **expression statement**: `Customer(…)` is a
+   call, `Customer ana;` is a syntax error with the hint "declare with `var Customer ana;`".
+   There is no `Type name` declaration form, hence no speculation at statement start.
+3. After `var`, one name group is the variable (`var x = 3`, `=` required); two groups are type then
+   name (`var Customer ana(args)`); `var Type name(args) { … }` runs the block as an **initializer
+   block** (§6.5).
+4. `def` followed by a kind word `op`, `lexicon`, `precedence` or a registered extension kind is a
+   definition; `type` followed by `class interface enum alias` or a registered kind is a type.
 
 ### 5.2 Generics versus comparison
 
-After an identifier, `<` is parsed speculatively as type arguments. The attempt succeeds only if
-the matching `>` is followed by `( ) ] } : ; , . ?` or by an identifier at a declaration position.
-Otherwise `<` is a relational operator. A chain `a < b > c` is therefore a comparison unless it sits
-at statement start in a declaration position.
+In expression position, after an identifier, `<` is parsed speculatively as type arguments (the
+constructor shorthand `ArrayList<String>()`, casts, class literals). The attempt succeeds only if
+the matching `>` is followed by `( ) ] } : ; , . ?`. Otherwise `<` is a relational operator, so a
+chain `a < b > c` is a comparison. Declarations never need this: a type after `var`, `fun` or
+`type` is always in type position.
 
 ### 5.3 Block versus map literal
 
@@ -369,18 +457,23 @@ unary expression that is not `+` or `-`. Otherwise parentheses group.
 
 ### 5.5 Conditions with and without parentheses
 
-`if`, `elseif`, `while`, `switch` take `Cond ::= '(' Expr ')' | Expr`.
+`if`, `elseif`, `while`, `switch` take `Cond ::= '(' Expr ')' | Expr`, for statements **and** for the
+value-producing forms (`IfExpr`, `SwitchExpr`). *Decided: lenient (DECISIONS 7.7).*
 
-1. After the head word parse a greedy `Expr`. If the next token is `{`, that expression is the
-   condition and the block is the body: `if (c) {`, `if c {`, `if a < b {`.
-2. The unparenthesised form requires a **block** body. For a statement body (`if (c) x++;`) the
-   parentheses are the condition when the matching `)` is followed by a statement start
-   (identifier, literal, `++`, `--`, `return`, …) rather than a binary operator, `.`, `[` or `(`.
-   `if (c) -x;` therefore reads as `(c) - x` and is rejected with the hint "add braces".
-3. A trailing block (§6.3) or initializer block (§6.5) cannot occur at depth 0 of an
-   unparenthesised condition: `if f(x) { … }` is `if (f(x)) { … }`, never a call with a trailing
-   lambda. Write `if (f(x) { … }) {` to force it.
-4. `do … while c;` keeps its trailing condition; C-style `for` accepts both `for (i = 0; …) ` and
+1. **Split rule.** After the head word, the condition is the *longest* `Expr` such that what follows
+   parses as the construct's body: a `Block`, a statement (`if a b;`), or, for `IfExpr`, `Expr 'else' Expr`.
+   Candidates are tried from the longest condition to the shortest; the first that lets the whole
+   construct parse wins. `if a b else c`, `x = if a > 0 10 else 20`, `if a < b {`, `if c {`.
+2. **Body starting with an operator-capable token** (`-`, `+`, `(`, `[`, `++`, `--`, `<`): the operator
+   is first read as continuing the condition; when that leaves no body (`if x -1 else 2`,
+   `if b (3) else 4`) the shorter condition is used. No whitespace rule is involved.
+3. **Several valid splits** (`if a - b - c else d`): the longest condition is chosen and warning
+   `HL-W-COND-SPLIT` names the split (`cond = a - b`, `body = -c`); add parentheses to choose the other.
+   A construct with no valid split reports the error at the longest candidate.
+4. A `{` directly after the condition starts the body block: `if f(x) { … }` is `if (f(x)) { … }`, never a
+   call with a trailing lambda (§6.3). Write `if (f(x) { … }) {` to force the lambda.
+5. `if x if y 1 else 2 else 3` nests without ambiguity: in the value form every `if` needs its `else`.
+6. `do … while c;` keeps its trailing condition; C-style `for` accepts `for (i = 0; …)` and
    `for i = 0; i < n; i++ {`; `for x : xs {` is accepted.
 
 ---
@@ -478,7 +571,7 @@ NewExpr     ::= 'new' Type '(' [ Argument // ',' ] ')' [ ClassBody ]
 - `new T(args)` without a body is a legacy alias of `T(args)`.
 - `new T(args) { members }` is the **anonymous-subclass** form, exactly as in Java.
 - `T(args) { statements }` (no `new`) is an **initializer block**: construct, then run the block
-  with the new object as implicit receiver (`Employee e("x") { name = "John"; start = now(); }`),
+  with the new object as implicit receiver (`var Employee e("x") { name = "John"; start = now(); }`),
   and the expression's value is the object. It is a trailing lambda `T.() -> void` applied to the
   construction (§6.3, §6.6), not a class body; on an interface it is an error ("use `new`").
 
@@ -556,7 +649,7 @@ After `is`/`!is` the type pattern may bind a variable that is in scope in the tr
 ```
 Statement   ::= Block | CompileTimeStmt | VarDecl | ExprStmt | IfStmt | WhileStmt | DoStmt | ForStmt
               | SwitchStmt | TryStmt | ReturnStmt | BreakStmt | ContinueStmt
-              | ThrowStmt | LabeledStmt | LocalFun | LocalType | ';'
+              | ThrowStmt | LabeledStmt | FunDecl | TypeDecl | DefDecl | ';'
 Block       ::= '{' { Statement } '}'
 CompileTimeStmt ::= '\' ( IfStmt | ForStmt )             ⟨ templates only, evaluated at instantiation, DECISIONS §8.5/§8.8; also legal as a class member to generate members ⟩
 ExprStmt    ::= Expr ';'                                   ⟨ must be call, assignment, ++/--, construct ⟩
@@ -568,7 +661,7 @@ ExprStmt    ::= Expr ';'                                   ⟨ must be call, ass
 Cond        ::= '(' Expr ')' | Expr                         ⟨ §5.5 ⟩
 IfStmt      ::= 'if' Cond Body { 'elseif' Cond Body } [ 'else' Body ]
               | 'if' Cond Body 'else' 'if' …                (* the Java chain, same meaning *)
-IfExpr      ::= 'if' '(' Expr ')' Expr 'else' Expr          (* value-producing form *)
+IfExpr      ::= 'if' Cond Expr 'else' Expr                  (* value-producing form; §5.5 split rule *)
 Body        ::= Block | Statement
 WhileStmt   ::= 'while' Cond Body
 DoStmt      ::= 'do' Body 'while' '(' Expr ')' ';'
@@ -578,11 +671,11 @@ ForHead     ::= [ ForInit ] ';' [ Expr ] ';' [ ForUpdate ]          (* C-style *
               | IterSpec // ',' [ ';' Expr ]                        (* for (i:1..2, j:4..3; i<j) [open] *)
 ForTarget   ::= [ Type | 'var' ] Identifier | '(' ForTarget // ',' ')'
 IterSpec    ::= ForTarget ':' Expr
-ForInit     ::= VarDeclNoSemi | Expr // ','
+ForInit     ::= 'var' Declarator // ',' | Expr // ','
 ForUpdate   ::= Expr // ','
 ```
 
-Parentheses around a condition are optional when the body is a block (§5.5).
+Parentheses around a condition are optional (§5.5).
 
 ### 8.2 Switch
 

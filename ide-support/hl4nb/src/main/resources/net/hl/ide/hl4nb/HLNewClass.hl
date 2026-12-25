@@ -1,7 +1,3 @@
-/**
- *
- *
- */
-class NewClass{
+class ${name} {
 
 }

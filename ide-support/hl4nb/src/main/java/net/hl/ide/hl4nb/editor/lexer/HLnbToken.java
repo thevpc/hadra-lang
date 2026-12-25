@@ -1,25 +1,23 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package net.hl.ide.hl4nb.editor.lexer;
 
+import java.util.Objects;
 import org.netbeans.api.lexer.TokenId;
 
 /**
+ * A NetBeans token id backed by a HadraLang/Jeep token definition.
  *
- * @author vpc
+ * Token ordinals are the original Jeep token ids so that diagnostics, parser
+ * tokens and lexer tokens stay easy to correlate while debugging.
  */
-public class HLnbToken implements TokenId {
+public final class HLnbToken implements TokenId {
 
-    private int ordinal;
-    private String cat;
-    private String name;
+    private final int ordinal;
+    private final String category;
+    private final String name;
 
-    public HLnbToken(int ordinal, String cat, String name) {
+    public HLnbToken(int ordinal, String category, String name) {
         this.ordinal = ordinal;
-        this.cat = cat;
+        this.category = category;
         this.name = name;
     }
 
@@ -35,13 +33,28 @@ public class HLnbToken implements TokenId {
 
     @Override
     public String primaryCategory() {
-        return cat;
+        return category;
+    }
+
+    @Override
+    public int hashCode() {
+        return Integer.hashCode(ordinal);
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof HLnbToken)) {
+            return false;
+        }
+        HLnbToken other = (HLnbToken) obj;
+        return ordinal == other.ordinal && Objects.equals(name, other.name);
     }
 
     @Override
     public String toString() {
-        return "HLnbToken{" + "ordinal=" + ordinal + ", cat=" + cat + ", name=" + name + '}';
+        return "HLnbToken{" + "ordinal=" + ordinal + ", category=" + category + ", name=" + name + '}';
     }
-    
-
 }

@@ -22,6 +22,8 @@ import net.hl.compiler.utils.*;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -147,6 +149,9 @@ public class HStage05CallResolver extends HStageType2 {
             }
             case H_RETURN: {
                 return onReturn((HNReturn) node, compilerContext);
+            }
+            case H_THROW: {
+                return onThrow((HNThrow) node, compilerContext);
             }
             case H_DOT_CLASS: {
                 return onDotClass((HNDotClass) node, compilerContext);
@@ -344,6 +349,17 @@ public class HStage05CallResolver extends HStageType2 {
     }
 
     private boolean onReturn(HNReturn node, HLJCompilerContext compilerContext) {
+        return true;
+    }
+
+    private boolean onThrow(HNThrow node, HLJCompilerContext compilerContext) {
+        JTypePattern t = compilerContext.getTypePattern(showFinalErrors, node.getExceptionInstance());
+        if (t == null) {
+            return false;
+        }
+        if (t.isType() && !compilerContext.types().forName("java.lang.Throwable").isAssignableFrom(t.getType())) {
+            compilerContext.getLog().jerror("S000", null, node.getStartToken(), "throw requires a Throwable, found " + t.getType().getName());
+        }
         return true;
     }
 
@@ -852,6 +868,12 @@ public class HStage05CallResolver extends HStageType2 {
             return true;
         }
 
+        if (rightToL.isLambda() && leftType.isType()) {
+            // a lambda takes its parameter types from the type it is assigned to, the same
+            // inference a lambda passed as an argument gets from the parameter type
+            inferType(rightNode, leftType.getType(), compilerContext);
+            return true;
+        }
         if (!leftType.isType() || !rightToL.isType()) {
             return false;
         }
@@ -1161,6 +1183,10 @@ public class HStage05CallResolver extends HStageType2 {
         HNode initValue = node.getInitValue();
         boolean parentIsLambda = node.getParentNode() instanceof HNLambdaExpression;
         if (parentIsLambda) {
+            // (Integer x) -> ... declares its type; an untyped one waits for the lambda's target type
+            if (node.getIdentifierType() != null) {
+                applyDeclareTokenType(node, JTypePattern.of(node.getIdentifierType()), compilerContext);
+            }
             return true;
         }
         if (node.getIdentifierType() == null) {
@@ -1424,6 +1450,112 @@ public class HStage05CallResolver extends HStageType2 {
         return true;
     }
 
+    /**
+     * x -> ... passed to a call: once the call is resolved, the parameter types of the lambda come
+     * from the type of the parameter it is bound to.
+     */
+    /**
+     * first(l) with {@code <T> T first(List<T>)} and {@code l : List<String>} is a String: the method's type variables
+     * are bound by matching the declared parameter types against the argument types.
+     */
+    private void inferGenericReturn(HNElement ee, HLJCompilerContext compilerContext) {
+        if (!(ee instanceof HNElementMethod) || ((HNElementMethod) ee).getInvokable() == null) {
+            return;
+        }
+        HNElementMethod em = (HNElementMethod) ee;
+        if (!(em.getInvokable() instanceof JMethod)) {
+            return;
+        }
+        JMethod jm = (JMethod) em.getInvokable();
+        JTypeVariable[] vars = jm.getTypeParameters();
+        JType ret = jm instanceof DefaultJRawMethod ? ((DefaultJRawMethod) jm).getGenericReturnType() : jm.getReturnType();
+        HNode[] nodes = em.getArgNodes();
+        JType[] params = jm.getSignature().argTypes();
+        if (vars.length == 0 || ret == null || nodes == null || nodes.length != params.length) {
+            return;
+        }
+        Map<String, JType> bound = new LinkedHashMap<>();
+        for (int i = 0; i < nodes.length; i++) {
+            JTypePattern at = compilerContext.getTypePattern(false, nodes[i]);
+            if (at != null && at.isType()) {
+                bindTypeVariables(params[i], at.getType(), vars, bound, 0);
+            }
+        }
+        if (bound.isEmpty()) {
+            return;
+        }
+        JType result = ret;
+        for (Map.Entry<String, JType> b : bound.entrySet()) {
+            result = result.replaceParameter(b.getKey(), b.getValue());
+        }
+        if (result != ret) {
+            em.setInferredReturnType(result);
+        }
+    }
+
+    private static void bindTypeVariables(JType param, JType arg, JTypeVariable[] vars, Map<String, JType> bound, int depth) {
+        if (param == null || arg == null || depth > 8) {
+            return;
+        }
+        if (param instanceof JTypeVariable) {
+            JTypeVariable pv = (JTypeVariable) param;
+            if (pv.getName().startsWith("?")) {
+                // ? extends T / ? super T: the variable is in the bound
+                JType[] b = pv.lowerBounds() != null && pv.lowerBounds().length > 0 ? pv.lowerBounds() : pv.upperBounds();
+                if (b != null && b.length > 0) {
+                    bindTypeVariables(b[0], arg, vars, bound, depth + 1);
+                }
+                return;
+            }
+            for (JTypeVariable v : vars) {
+                if (v.getName().equals(pv.getName())) {
+                    if (!bound.containsKey(v.getName()) && !(arg instanceof JTypeVariable)) {
+                        bound.put(v.getName(), arg.isPrimitive() ? arg.boxed() : arg);
+                    }
+                    return;
+                }
+            }
+            return;
+        }
+        if (param.isArray() && arg.isArray()) {
+            bindTypeVariables(param.componentType(), arg.componentType(), vars, bound, depth + 1);
+            return;
+        }
+        if (param.isParametrizedType()) {
+            JType rawName = param.getRawType();
+            JType match = HTypeUtils.findParameterized(arg, rawName.getName(), 0);
+            if (match != null && match.isParametrizedType()) {
+                JType[] pa = param.getActualTypeArguments();
+                JType[] aa = match.getActualTypeArguments();
+                for (int i = 0; i < pa.length && i < aa.length; i++) {
+                    bindTypeVariables(pa[i], aa[i], vars, bound, depth + 1);
+                }
+            }
+        }
+    }
+
+    private void inferLambdaArguments(HNElement ee, HLJCompilerContext compilerContext) {
+        HNode[] nodes = null;
+        JType[] types = null;
+        if (ee instanceof HNElementMethod) {
+            HNElementMethod m = (HNElementMethod) ee;
+            if (m.getInvokable() != null) {
+                nodes = m.getArgNodes();
+                types = m.getInvokable().getSignature().argTypes();
+            }
+        } else if (ee instanceof HNElementConstructor) {
+            HNElementConstructor c = (HNElementConstructor) ee;
+            if (c.getInvokable() != null) {
+                nodes = c.getArgNodes();
+                types = c.getInvokable().getSignature().argTypes();
+            }
+        }
+        if (nodes == null || types == null || nodes.length != types.length) {
+            return;
+        }
+        inferTypes(nodes, types, compilerContext);
+    }
+
     protected void inferTypes(HNode[] nodes, JType[] types, HLJCompilerContext compilerContext) {
         for (int i = 0; i < nodes.length; i++) {
             HNode node = nodes[i];
@@ -1432,6 +1564,26 @@ public class HStage05CallResolver extends HStageType2 {
                 inferType(node, types[i], compilerContext);
             }
         }
+    }
+
+    /**
+     * A lambda parameter cannot be a wildcard: for {@code Consumer<? super Integer>} the parameter
+     * is an Integer, for {@code Function<? extends Number,...>} a Number, for a bare {@code ?} an Object.
+     */
+    private static JType wildcardBound(JType t, HLJCompilerContext compilerContext) {
+        if (t instanceof net.thevpc.jeep.JTypeVariable && t.getName().startsWith("?")) {
+            net.thevpc.jeep.JTypeVariable w = (net.thevpc.jeep.JTypeVariable) t;
+            JType[] lower = w.lowerBounds();
+            if (lower != null && lower.length > 0 && lower[0] != null) {
+                return lower[0];
+            }
+            JType[] upper = w.upperBounds();
+            if (upper != null && upper.length > 0 && upper[0] != null) {
+                return upper[0];
+            }
+            return JTypeUtils.forObject(compilerContext.types());
+        }
+        return t;
     }
 
     protected void inferType(HNode node, JType type, HLJCompilerContext compilerContext) {
@@ -1445,7 +1597,7 @@ public class HStage05CallResolver extends HStageType2 {
             if (atypes != null) {
                 for (int i = 0; i < arguments.size(); i++) {
                     //TODO may be call : atypes.acceptAndExpand()
-                    applyDeclareTokenType(arguments.get(i), JTypePattern.of(atypes.argType(i)), compilerContext);
+                    applyDeclareTokenType(arguments.get(i), JTypePattern.of(wildcardBound(atypes.argType(i), compilerContext)), compilerContext);
                 }
             }
         }
@@ -1609,6 +1761,8 @@ public class HStage05CallResolver extends HStageType2 {
         if (ee != null) {
             setElement(childNodeIdent, ee);
             setElement(parentNodeParsPostfix, childNodeIdent.getElement());
+            inferLambdaArguments(ee, compilerContext);
+            inferGenericReturn(ee, compilerContext);
             if (ee.getTypePattern() == null) {
                 return false;
             }
@@ -1752,6 +1906,9 @@ public class HStage05CallResolver extends HStageType2 {
             return succeeded;
         } catch (Exception ex) {
             LOG.log(Level.FINE, "unexpected error : " + ex.toString(), ex);
+            if (System.getProperty("hl.debug") != null) {
+                ex.printStackTrace();
+            }
             compilerContext.getLog().jerror("S000", "unexpected error", compilerContext.getNode().getStartToken(), ex.toString());
             throw ex;
         }

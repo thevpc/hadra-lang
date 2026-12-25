@@ -284,6 +284,7 @@ public final class HadraLanguage extends DefaultJeep implements HadraContext {
         this.resolvers().importType(IntExtensions.class);
         this.resolvers().importType(ListExtensions.class);
         this.resolvers().importType(MapExtensions.class);
+        this.resolvers().importType(PrimitiveArrayExtensions.class);
         this.resolvers().importType(RangeExtensions.class);
         this.resolvers().importType(StringBufferExtensions.class);
         this.resolvers().importType(StringBuilderExtensions.class);

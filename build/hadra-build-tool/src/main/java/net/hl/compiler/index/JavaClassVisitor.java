@@ -12,6 +12,7 @@ class JavaClassVisitor extends ClassVisitor {
     private String source;
     private JavaClassNames currentFullName;
     private List<String> superTypes;
+    private List<String> typeParameters = new ArrayList<>();
     private int classAccess;
     private Set<String> visitedMethods = new LinkedHashSet<>();
     private List<HIndexedMethod> indexedMethods = new ArrayList<>();
@@ -28,6 +29,9 @@ class JavaClassVisitor extends ClassVisitor {
 
     static AnnInfo[] parseModifiers(int access) {
         List<AnnInfo> mods = new ArrayList<>();
+        if ((access & Opcodes.ACC_PUBLIC) != 0) {
+            mods.add(new AnnInfo("public"));
+        }
         if ((access & Opcodes.ACC_ABSTRACT) != 0) {
             mods.add(new AnnInfo("abstract"));
         }
@@ -97,30 +101,23 @@ class JavaClassVisitor extends ClassVisitor {
         if ((access & Opcodes.ACC_STATIC_PHASE) != 0) {
             mods.add(new AnnInfo("staticphase"));
         }
-//        if ((access & Opcodes.ACC_PUBLIC) != 0) {
-//            modifiers |= Modifier.PUBLIC;
-//        }
-//        if ((access & Opcodes.ACC_PROTECTED) != 0) {
-//            modifiers |= Modifier.PROTECTED;
-//        }
-//        if ((access & Opcodes.ACC_PRIVATE) != 0) {
-//            modifiers |= Modifier.PRIVATE;
-//        }
-//        if ((access & Opcodes.ACC_PRIVATE) != 0) {
-//            modifiers |= Modifier.PRIVATE;
-//        }
         return mods.toArray(new AnnInfo[0]);//modifiers;
     }
 
     @Override
     public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
+        // never recorded before: every indexed class had no modifiers (not public, not interface, not abstract)
+        classAccess = access;
         superTypes = new ArrayList<>();
+        typeParameters = new ArrayList<>();
         if (signature != null) {
-            new SignatureReader(signature).accept(new SignatureVisitorProcessor(
-                    x->{
-                        // TODO FIX ME
-                    }
-            ));
+            // only the class's own formal type parameters are kept (names, in order)
+            new SignatureReader(signature).accept(new org.objectweb.asm.signature.SignatureVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                @Override
+                public void visitFormalTypeParameter(String paramName) {
+                    typeParameters.add(paramName);
+                }
+            });
         }
         if (superName != null) {
             superTypes.add(JavaClassNames.parseFullNameFromPath(superName).fullName);
@@ -197,7 +194,7 @@ class JavaClassVisitor extends ClassVisitor {
                 new String[0],
                 annotations1.toArray(new AnnInfo[0]),
                 source
-        ));
+        ).setTypeParameters(typeParameters.toArray(new String[0])));
         for (HIndexedField indexedField : indexedFields) {
             defaultHLIndexer.indexField0(indexedField);
         }

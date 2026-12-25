@@ -1,167 +1,146 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package net.hl.ide.hl4nb.editor.lexer;
 
 import java.io.StringReader;
-import java.util.*;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import net.thevpc.jeep.*;
+import net.hl.compiler.core.HTokenId;
+import net.hl.compiler.core.HTokenTTypes;
+import net.hl.ide.hl4nb.HadraLanguageSingleton;
+import net.thevpc.jeep.JToken;
+import net.thevpc.jeep.JTokenConfigBuilder;
+import net.thevpc.jeep.JTokenType;
+import net.thevpc.jeep.JTokenizer;
+import net.thevpc.jeep.JTokenizerReader;
+import net.thevpc.jeep.JTokens;
 import net.thevpc.jeep.core.tokens.JTokenDef;
 import net.thevpc.jeep.impl.tokens.DefaultJTokenizerReader;
-import net.thevpc.jeep.impl.tokens.JTokenId;
-import net.hl.compiler.core.HTokenId;
-import net.hl.ide.hl4nb.HadraLanguageSingleton;
 import org.netbeans.api.lexer.Language;
 import org.netbeans.spi.lexer.LanguageHierarchy;
 import org.netbeans.spi.lexer.Lexer;
 import org.netbeans.spi.lexer.LexerRestartInfo;
 
 /**
+ * Maps the Jeep/HadraLang tokenizer vocabulary to NetBeans token categories.
  *
- * @author vpc
+ * The previous implementation used the token image as a key for a handful of
+ * fake "special words" (string, Int, Complex, ...). That re-classified ordinary
+ * identifiers and even changed their token ordinal. All real identifiers are
+ * now left untouched and every token definition (including interpolated string
+ * states) is mapped explicitly.
  */
 public class HLnbLanguageHierarchy extends LanguageHierarchy<HLnbToken> {
 
     private static final Logger LOG = Logger.getLogger(HLnbLanguageHierarchy.class.getName());
-    private Map<Integer, HLnbToken> tokens = new HashMap<>();
-    private Map<String, HLnbToken> extraTokens = new HashMap<>();
-    
-    private static final Language<HLnbToken> language = new HLnbLanguageHierarchy().language();
 
-    public static final Language<HLnbToken> getLanguage() {
-//        LOG.info("##### GOT LANGUAGE");
-        return language;
-    }
+    public static final String MIME_TYPE = "text/x-hl";
+    public static final int DEFAULT_TOKEN_ID = 0;
+    /**
+     * Token id used for characters the underlying tokenizer failed to consume.
+     * It is deliberately outside the range used by Jeep definitions.
+     */
+    static final int ERROR_TOKEN_ID = 1_000_000;
 
-    public JTokenizer tokenizerTemplate() {
-        return tokenizer(new DefaultJTokenizerReader(new StringReader("")));
-    }
-    
-    public JTokenizer tokenizer(JTokenizerReader reader) {
-        JTokens tokens = HadraLanguageSingleton.HADRA_LANGUAGE.tokens();
-        return tokens.of(reader,new JTokenConfigBuilder(tokens.config()));
+    private static final Language<HLnbToken> LANGUAGE = new HLnbLanguageHierarchy().language();
+
+    private final Map<Integer, HLnbToken> tokens = new LinkedHashMap<>();
+    private final Map<Integer, HLnbToken> tokensByOrdinal = new HashMap<>();
+    private final HLnbToken defaultToken;
+    private final HLnbToken errorToken;
+    private final java.util.List<HLnbToken> tokenIds;
+
+    public static Language<HLnbToken> getLanguage() {
+        return LANGUAGE;
     }
 
     public HLnbLanguageHierarchy() {
-        add(90000, "EOF", "eof");
-        add(0, "DEFAULT", "default");
-        Set<Integer> visitedIds=new HashSet<>();
-        for (JTokenDef t : tokenizerTemplate().getTokenDefinitions()) {
+        // Always reserve a safe fallback token.
+        defaultToken = new HLnbToken(DEFAULT_TOKEN_ID, "default", "DEFAULT");
+        tokens.put(DEFAULT_TOKEN_ID, defaultToken);
+        tokensByOrdinal.put(DEFAULT_TOKEN_ID, defaultToken);
 
-            //We may encounter multiple tokens with the same ids
-            // coming from distinct Token States
-            //this of :
-            //  $"this is ${a}"+a;
-            // we shall have two instances of WORD token 'a'
-            // one is from STRING_INTERPOLATED state
-            // ond the other for NORMAL state
-            if(visitedIds.contains(t.id)){
-               continue;
-            }
-            visitedIds.add(t.id);
-
-            switch(t.ttype){
-                case JTokenType.TT_WHITESPACE:{
-                    add(t.id, t.idName,"whitespaces");
-                    break;
+        JTokenizer template = tokenizerTemplate();
+        if (template != null) {
+            for (JTokenDef def : template.getTokenDefinitions()) {
+                if (def == null || def.id == HTokenId.EOF) {
+                    continue;
                 }
-                case JTokenType.TT_LINE_COMMENTS:
-                case JTokenType.TT_BLOCK_COMMENTS:
-                {
-                    add(t.id, t.idName,"comment");
-                    break;
+                // The same id can occur in several lexer states (e.g. IDENTIFIER
+                // in normal and interpolated-string states). Keep the first one.
+                if (tokensByOrdinal.containsKey(def.id)) {
+                    continue;
                 }
-                case JTokenType.TT_NUMBER:
-                {
-                    add(t.id, t.idName,"number");
-                    break;
-                }
-                case JTokenType.TT_KEYWORD:
-                {
-                    add(t.id, t.idName,"keyword");
-                    break;
-                }
-                case JTokenType.TT_IDENTIFIER:
-                {
-                    add(t.id, t.idName,"identifier");
-                    break;
-                }
-                case JTokenType.TT_OPERATOR:
-                {
-                    add(t.id, t.idName,"operator");
-                    break;
-                }
-                case JTokenType.TT_SEPARATOR:
-                {
-                    add(t.id, t.idName,"separator");
-                    break;
-                }
-                default:{
-                    switch (t.id){
-                        case HTokenId.LEFT_CURLY_BRACKET:
-                        case HTokenId.STRING_INTERP_DOLLAR_START:
-                        case HTokenId.STRING_INTERP_DOLLAR_END:{
-                            add(t.id, t.idName,"separator");
-                            break;
-                        }
-                        case HTokenId.STRING_INTERP_START:
-                        case HTokenId.STRING_INTERP_END:
-                        case HTokenId.STRING_INTERP_TEXT:{
-                            add(t.id, t.idName,"string");
-                            break;
-                        }
-                        case HTokenId.IDENTIFIER:{
-                            add(t.id, t.idName,"identifier");
-                            break;
-                        }
-                        case JTokenId.ANTI_QUOTES:
-                        case HTokenId.SIMPLE_QUOTES:
-                        case HTokenId.DOUBLE_QUOTES:{
-                            add(t.id, t.idName,"string");
-                            break;
-                        }
-                        case JTokenId.TEMPORAL:{
-                            add(t.id, t.idName,"string");
-                            break;
-                        }
-                        case JTokenId.REGEX:{
-                            add(t.id, t.idName,"string");
-                            break;
-                        }
-                        default:{
-                            add(t.id, t.idName,"default");
-                        }
-                    }
-                }
-
+                HLnbToken token = new HLnbToken(def.id, categoryFor(def), def.idName);
+                tokens.put(def.id, token);
+                tokensByOrdinal.put(def.id, token);
             }
         }
-        extraTokens.put("string",   new HLnbToken(1000, "SpecialWords", "string"));
-        extraTokens.put("Int",      new HLnbToken(1001, "SpecialWords", "Int"));
-        extraTokens.put("complex",  new HLnbToken(1002, "SpecialWords", "complex"));
-        extraTokens.put("Complex",  new HLnbToken(1003, "SpecialWords", "Complex"));
-        extraTokens.put("matrix",   new HLnbToken(1004, "SpecialWords", "matrix"));
-        extraTokens.put("Matrix",   new HLnbToken(1005, "SpecialWords", "Matrix"));
-        extraTokens.put("vector",   new HLnbToken(1006, "SpecialWords", "vector"));
-        extraTokens.put("Vector",   new HLnbToken(1007, "SpecialWords", "Vector"));
-//        LOG.info("##### HLnbLanguageHierarchy : " + tokens.size());
-//        for (HLnbToken createTokenId : createTokenIds()) {
-//            LOG.info("#####      " + createTokenId);
-//        }
+        errorToken = new HLnbToken(ERROR_TOKEN_ID, "errors", "ERROR");
+        tokensByOrdinal.put(ERROR_TOKEN_ID, errorToken);
+        tokenIds = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(tokensByOrdinal.values()));
     }
 
-    private void add(int ordinal, String name, String cat) {
-        tokens.put(ordinal, new HLnbToken(ordinal, cat, name));
+    private static String categoryFor(JTokenDef def) {
+        switch (def.ttype) {
+            case JTokenType.TT_WHITESPACE:
+                return "whitespace";
+            case JTokenType.TT_LINE_COMMENTS:
+            case JTokenType.TT_BLOCK_COMMENTS:
+                return "comment";
+            case JTokenType.TT_NUMBER:
+                return "number";
+            case JTokenType.TT_KEYWORD:
+                return "keyword";
+            case JTokenType.TT_IDENTIFIER:
+            case JTokenType.TT_DOLLAR_VAR:
+                return "identifier";
+            case JTokenType.TT_OPERATOR:
+                return "operator";
+            case JTokenType.TT_SEPARATOR:
+            case JTokenType.TT_GROUP_SEPARATOR:
+                return "separator";
+            case JTokenType.TT_STRING:
+            case JTokenType.TT_TEMPORAL:
+            case JTokenType.TT_REGEX:
+            case JTokenType.TT_STRING_INTERP:
+                return "string";
+            case JTokenType.TT_ERROR:
+                return "errors";
+            case HTokenTTypes.TT_SUPERSCRIPT:
+                return "operator";
+            default:
+                // Some literal/group tokens are identified by id rather than a
+                // dedicated ttype in older Jeep versions.
+                if (def.id == HTokenId.LEFT_CURLY_BRACKET
+                        || def.id == HTokenId.STRING_INTERP_DOLLAR_START
+                        || def.id == HTokenId.STRING_INTERP_DOLLAR_END) {
+                    return "separator";
+                }
+                return "default";
+        }
+    }
+
+    public JTokenizer tokenizerTemplate() {
+        try {
+            return tokenizer(new DefaultJTokenizerReader(new StringReader("")));
+        } catch (Throwable ex) {
+            LOG.log(Level.WARNING, "Unable to create HadraLang tokenizer template", ex);
+            return null;
+        }
+    }
+
+    public JTokenizer tokenizer(JTokenizerReader reader) {
+        JTokens tokens = HadraLanguageSingleton.HADRA_LANGUAGE.tokens();
+        return tokens.of(reader, new JTokenConfigBuilder(tokens.config()));
     }
 
     @Override
     protected Collection<HLnbToken> createTokenIds() {
-//        LOG.info("##### HLnbLanguageHierarchy call createTokenIds : " + tokens.size());
-        return tokens.values();
+        return tokenIds;
     }
 
     @Override
@@ -171,27 +150,31 @@ public class HLnbLanguageHierarchy extends LanguageHierarchy<HLnbToken> {
 
     @Override
     protected String mimeType() {
-        return "text/x-hl";
+        return MIME_TYPE;
     }
 
-    public HLnbToken getToken(JToken id) {
-        HLnbToken t = extraTokens.get(id.image);
-        if(t!=null){
-            return t;
+    /** Returns the token id for a token produced by the Hadra tokenizer. */
+    public HLnbToken getToken(JToken token) {
+        if (token == null) {
+            return defaultToken;
         }
-        HLnbToken a = tokens.get(id.def.id);
-        if (a == null) {
-            return tokens.get(0);
+        if (token.isError()) {
+            return errorToken;
         }
-        return a;
+        int id = token.def != null ? token.def.id : token.id();
+        return getToken(id);
     }
-    
+
     public HLnbToken getToken(int id) {
-        HLnbToken a = tokens.get(id);
-        if (a == null) {
-            return tokens.get(0);
-        }
-        return a;
+        HLnbToken token = tokensByOrdinal.get(id);
+        return token == null ? defaultToken : token;
     }
 
+    public HLnbToken getErrorToken() {
+        return errorToken;
+    }
+
+    public HLnbToken getDefaultToken() {
+        return defaultToken;
+    }
 }

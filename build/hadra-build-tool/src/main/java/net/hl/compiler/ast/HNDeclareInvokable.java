@@ -326,7 +326,8 @@ public class HNDeclareInvokable extends HNode implements HNDeclare {
             HNDeclareInvokable o = (HNDeclareInvokable) node;
             this.arguments = JNodeUtils.bindCopy(this, copyFactory, o.arguments);
             this.body = JNodeUtils.bindCopy(this, copyFactory, o.body);
-            this.genericVariables = JNodeUtils.bindCopy(this, copyFactory, o.genericVariables, HNTypeToken.class);
+            // plain data, not children: a child type token `T` would be resolved as a type and fail
+            this.genericVariables = o.genericVariables;
             this.nameToken = o.nameToken;
             this.immediateBody = o.immediateBody;
             this.declaringType = o.declaringType;
@@ -344,7 +345,6 @@ public class HNDeclareInvokable extends HNode implements HNDeclare {
     public List<JNode> getChildrenNodes() {
         List<JNode> li = new ArrayList<>();
         li.add(returnTypeName);
-        li.addAll(Arrays.asList(genericVariables));
         li.addAll(arguments);
         li.add(body);
         return li;

@@ -1074,6 +1074,22 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 }
                 break;
             }
+            case "+=":
+            case "-=":
+            case "*=":
+            case "/=":
+            case "%=":
+            case "&=":
+            case "|=":
+            case "^=":
+            case "<<=":
+            case ">>=":
+            case ">>>=": {
+                if (binaryOp && args[0].getType().isPrimitive() && args[1].getType().isPrimitive()) {
+                    return new PrimitiveCompoundAssignInvokable(getContext().types(), name, args[0].getType());
+                }
+                break;
+            }
             case "!=": {
                 if (binaryOp) {
                     if ("null".equals(args[0].getType().getName()) || "null".equals(args[1].getType().getName())) {
@@ -1948,6 +1964,10 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             if (jType.getName().equals(Tuple.class.getName())) {
                 //special case
                 jType = HTypeUtils.tupleType(types(), aa);
+            } else if (jType.isRawType() && jType.getTypeParameters().length == aa.length
+                    && java.util.Arrays.stream(aa).noneMatch(java.util.Objects::isNull)) {
+                // List<String>: the arguments bind to the type's own parameters, in order
+                jType = jType.parametrize(aa);
             } else {
                 for (int i = 0; i < aa.length; i++) {
                     jType =  jType.replaceParameter(vars[i].name(),aa[i]);
@@ -1963,11 +1983,93 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         return jType;
     }
 
+    /**
+     * The type variable {@code name} of a generic method, created on first use and kept on the method node so that every
+     * mention of {@code T} in the signature and body is the same variable. Null when the method does not declare it.
+     */
+    public JTypeVariable methodTypeVariable(HNDeclareInvokable method, String name) {
+        HNTypeToken[] declared = method.getGenericVariables();
+        if (declared == null || declared.length == 0) {
+            return null;
+        }
+        Map<String, JTypeVariable> vars;
+        synchronized (method) {
+            vars = (Map<String, JTypeVariable>) method.getUserObjects().get("methodTypeVars");
+            if (vars == null) {
+                vars = new LinkedHashMap<>();
+                method.getUserObjects().put("methodTypeVars", vars);
+                JType object = JTypeUtils.forObject(types());
+                for (HNTypeToken d : declared) {
+                    vars.put(d.getTypenameOrVar().name(),
+                            (JTypeVariable) ((JTypesSPI) types()).createVarType0(d.getTypenameOrVar().name(), new JType[0], new JType[]{object}, null));
+                }
+                // bounds last: they may mention the variables themselves
+                for (HNTypeToken d : declared) {
+                    if (d.getTypenameOrVar() instanceof net.thevpc.jeep.core.types.JTypeNameBounded
+                            && vars.get(d.getTypenameOrVar().name()) instanceof net.thevpc.jeep.impl.types.DefaultJTypeVariable) {
+                        JTypeName[] ub = ((net.thevpc.jeep.core.types.JTypeNameBounded) d.getTypenameOrVar()).getUpperBound();
+                        JType[] bounds = new JType[ub.length];
+                        boolean all = ub.length > 0;
+                        for (int k = 0; k < ub.length && all; k++) {
+                            bounds[k] = lookupTypeOrNull(ub[k].rawType().name());
+                            all = bounds[k] != null;
+                        }
+                        if (all) {
+                            ((net.thevpc.jeep.impl.types.DefaultJTypeVariable) vars.get(d.getTypenameOrVar().name())).setUpperBounds(bounds);
+                        }
+                    }
+                }
+            }
+        }
+        return vars.get(name);
+    }
+
+    /** the variables of a generic method in declaration order */
+    public JTypeVariable[] methodTypeVariables(HNDeclareInvokable method) {
+        HNTypeToken[] declared = method.getGenericVariables();
+        if (declared == null || declared.length == 0) {
+            return new JTypeVariable[0];
+        }
+        JTypeVariable[] out = new JTypeVariable[declared.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = methodTypeVariable(method, declared[i].getTypenameOrVar().name());
+        }
+        return out;
+    }
+
     private JType lookupTypeOrNull(String name) {
         if (name == null) {
             return null;
         }
         JTypes types = getContext().types();
+        // a type parameter of the enclosing method (fun <T> T first(...)) or class hides every other type of that name
+        List<JNode> scope = new ArrayList<>();
+        scope.add(getNode());
+        for (JNode o : getPath().parent()) {
+            scope.add(o);
+        }
+        for (JNode o : scope) {
+            if (o instanceof HNDeclareInvokable) {
+                JTypeVariable v = methodTypeVariable((HNDeclareInvokable) o, name);
+                if (v != null) {
+                    return v;
+                }
+            }
+        }
+        for (JNode o : getPath().parent()) {
+            if (o instanceof HNDeclareType) {
+                HNDeclareType dt = (HNDeclareType) o;
+                    for (JTypeNameOrVariable tp : dt.getTypeParameters()) {
+                    if (tp.name().equals(name)) {
+                        for (JTypeVariable v : getOrCreateType(dt).getTypeParameters()) {
+                            if (v.getName().equals(name)) {
+                                return v;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         JType c = types.forNameOrNull(name);
         if (c != null) {
             return c;
@@ -2149,7 +2251,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 }
             }
         }
-        System.out.println(chrono.stop());
+        chrono.stop();
         return new ArrayList<>(result.values());
     }
 
@@ -2995,9 +3097,14 @@ public class HLJCompilerContext extends JCompilerContextImpl {
     }
 
     public JSignature signature(JNameSignature sig) {
-        //should check imports...
-        //TODO
-        return JSignature.of(types(), sig);
+        // resolved in scope: a parameter may be typed with a type parameter of the enclosing class (init(T v))
+        JTypeName[] names = sig.argTypes();
+        JType[] resolved = new JType[names.length];
+        for (int i = 0; i < names.length; i++) {
+            JType t = lookupTypeOrNull(names[i]);
+            resolved[i] = t != null ? t : types().forName(names[i]);
+        }
+        return JSignature.of(sig.name(), resolved, sig.isVarArgs());
     }
 
     public boolean isStaticContext() {
@@ -3203,6 +3310,11 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         if (fromNode == null) {
             fromNode = this.getNode();
         }
+        if (dotBaseType != null && dotBaseType.isType() && dotBaseType.getType() instanceof JTypeVariable) {
+            // members of a value typed by a type variable are those of its (first) bound: b.doubleValue() with B extends Number
+            JType[] ub = ((JTypeVariable) dotBaseType.getType()).upperBounds();
+            dotBaseType = JTypePattern.of(ub != null && ub.length > 0 && ub[0] != null ? ub[0] : JTypeUtils.forObject(types()));
+        }
         if (requireStatic) {
             if (dotBaseType.isType()) {
                 JInvokable ctrInvokable = this.findStaticMatch(JOnError.NULL,
@@ -3286,6 +3398,51 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         }
     }
 
+    /**
+     * class Box<T, U extends Number>: the type variables of the class, with their bounds. The type may
+     * already exist (the index registers source classes first, with unbounded variables), so existing
+     * variables are kept and only their bounds are completed.
+     */
+    private void applyTypeParameters(HNDeclareType type, JType jt) {
+        if (type.getTypeParameters().length == 0 || type.isSetUserObject("typeParametersApplied")) {
+            return;
+        }
+        // resolving a bound looks at the class declarations, which asks for this type again: do it once
+        type.setUserObject("typeParametersApplied");
+        JTypes types = types();
+        JTypeVariable[] vars = jt.getTypeParameters();
+        if (vars.length != type.getTypeParameters().length) {
+            vars = new JTypeVariable[type.getTypeParameters().length];
+            JType object = JTypeUtils.forObject(types);
+            for (int i = 0; i < vars.length; i++) {
+                vars[i] = (JTypeVariable) ((JTypesSPI) types).createVarType0(type.getTypeParameters()[i].name(), new JType[0], new JType[]{object}, jt);
+            }
+            ((net.thevpc.jeep.impl.types.DefaultJType) jt).setTypeParameters(vars);
+        }
+        for (int i = 0; i < vars.length; i++) {
+            JTypeNameOrVariable tp = type.getTypeParameters()[i];
+            if (tp instanceof net.thevpc.jeep.core.types.JTypeNameBounded && vars[i] instanceof net.thevpc.jeep.impl.types.DefaultJTypeVariable) {
+                JTypeName[] ub = ((net.thevpc.jeep.core.types.JTypeNameBounded) tp).getUpperBound();
+                if (ub.length > 0) {
+                    JType[] bounds = new JType[ub.length];
+                    boolean all = true;
+                    for (int k = 0; k < ub.length; k++) {
+                        bounds[k] = lookupTypeOrNull(ub[k].rawType().name());
+                        all &= bounds[k] != null;
+                    }
+                    if (all) {
+                        ((net.thevpc.jeep.impl.types.DefaultJTypeVariable) vars[i]).setUpperBounds(bounds);
+                        if (jt instanceof JTypeFromHIndex) {
+                            // the other models of this class (one per types context) read it from the shared entry
+                            ((JTypeFromHIndex) jt).getHType().setTypeParameterBounds(i,
+                                    java.util.Arrays.stream(bounds).map(JType::getName).toArray(String[]::new));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public JType getOrCreateType(HNDeclareType type) {
         JType jt = type.getjType();
         if (jt != null) {
@@ -3343,6 +3500,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         }
         JType old = types.forNameOrNull(n);
         if (old != null) {
+            applyTypeParameters(type, old);
             return old;
         }
         LOG.log(Level.FINE, "declare type {0}", type.getFullName());
@@ -3355,6 +3513,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
 
         jt = types.declareType(n, jTypeKind, false);
         type.setjType(jt);
+        applyTypeParameters(type, jt);
         for (JAnnotationInstance a : HNodeUtils.toAnnotations(type.getAnnotations())) {
             jt.getAnnotations().add(a);
         }

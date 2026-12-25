@@ -30,10 +30,19 @@ public class HLJTypes extends DefaultJTypes {
         }
         if (indexer != null) {
             HIndexedClass hIndexedClass = indexer.searchType(jt);
+            if (hIndexedClass != null && indexer.isSdkSource(hIndexedClass.getSource())) {
+                // A platform class is not modelled from the index, which only knows erased signatures
+                // (Function<Integer,Integer>.apply would take an Object); let the caller build it by
+                // reflection, which has the generics and the boxing links of the primitives.
+                return null;
+            }
             if (hIndexedClass != null) {
                 JTypeFromHIndex t = new JTypeFromHIndex(hIndexedClass, null, indexer, this);
                 super.registerType(t);
-                return t;
+                // registering is a no-op when the name is already taken: answer with what the registry holds,
+                // never with a second object for the same class (it would have its own type variables)
+                JType registered = super.getRegisteredOrAliasCurrent(jt, checkAliases, checkTypes);
+                return registered != null ? registered : t;
             }
         }
         return null;
@@ -144,32 +153,40 @@ public class HLJTypes extends DefaultJTypes {
         return null;
     }
 
-    public boolean isPublic(List<JAnnotationInstance> c) {
-        if (c.contains(HType.PUBLIC)) {
+    /**
+     * A type Hadra builds itself carries what Java calls modifiers as annotations ({@link HType}),
+     * while a library class (read from its class file or by reflection) carries them as modifiers.
+     * Every predicate below accepts both, otherwise a library's static methods (println, the
+     * operator extensions...) are filtered out as "not static".
+     */
+    private static boolean isPublic(List<JAnnotationInstance> annotations, List<JModifier> modifiers) {
+        if (annotations.contains(HType.PUBLIC)) {
             return true;
         }
-        if (c.contains(HType.PRIVATE)) {
+        if (annotations.contains(HType.PRIVATE) || annotations.contains(HType.PROTECTED)) {
             return false;
         }
-        if (c.contains(HType.PROTECTED)) {
-            return false;
-        }
-        return true;
+        return !modifiers.contains(DefaultJModifierList.PRIVATE) && !modifiers.contains(DefaultJModifierList.PROTECTED);
+    }
+
+    private static boolean has(List<JAnnotationInstance> annotations, JAnnotationInstance annotation,
+                               List<JModifier> modifiers, JModifier modifier) {
+        return annotations.contains(annotation) || modifiers.contains(modifier);
     }
 
     @Override
     public boolean isPublicType(JType c) {
-        return isPublic(c.getAnnotations());
+        return isPublic(c.getAnnotations(), c.getModifiers());
     }
 
     @Override
     public boolean isPublicConstructor(JConstructor c) {
-        return isPublic(c.getAnnotations());
+        return isPublic(c.getAnnotations(), c.getModifiers());
     }
 
     @Override
     public boolean isPublicMethod(JMethod c) {
-        return isPublic(c.getAnnotations());
+        return isPublic(c.getAnnotations(), c.getModifiers());
     }
 
     @Override
@@ -179,37 +196,37 @@ public class HLJTypes extends DefaultJTypes {
 
     @Override
     public boolean isAbstractMethod(JMethod c) {
-        return c.getAnnotations().contains(HType.ABSTRACT);
+        return has(c.getAnnotations(), HType.ABSTRACT, c.getModifiers(), DefaultJModifierList.ABSTRACT);
     }
 
     @Override
     public boolean isAbstractType(JType c) {
-        return c.getAnnotations().contains(HType.ABSTRACT);
+        return has(c.getAnnotations(), HType.ABSTRACT, c.getModifiers(), DefaultJModifierList.ABSTRACT);
     }
 
     @Override
     public boolean isPublicField(JField c) {
-        return isPublic(c.getAnnotations());
+        return isPublic(c.getAnnotations(), c.getModifiers());
     }
 
     @Override
     public boolean isStaticType(JType c) {
-        return c.getAnnotations().contains(HType.STATIC);
+        return has(c.getAnnotations(), HType.STATIC, c.getModifiers(), DefaultJModifierList.STATIC);
     }
 
     @Override
     public boolean isStaticMethod(JMethod c) {
-        return c.getAnnotations().contains(HType.STATIC);
+        return has(c.getAnnotations(), HType.STATIC, c.getModifiers(), DefaultJModifierList.STATIC);
     }
 
     @Override
     public boolean isStaticField(JField c) {
-        return c.getAnnotations().contains(HType.STATIC);
+        return has(c.getAnnotations(), HType.STATIC, c.getModifiers(), DefaultJModifierList.STATIC);
     }
 
     @Override
     public boolean isFinalField(JField c) {
-        return c.getAnnotations().contains(HType.FINAL);
+        return has(c.getAnnotations(), HType.FINAL, c.getModifiers(), DefaultJModifierList.FINAL);
     }
 
 }

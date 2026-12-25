@@ -218,7 +218,7 @@ chapter order; please correct any wrong status.
 | 7.4 | `T?`, `T!`, `x!` | The syntax was never the issue: the issue is the **default** for unannotated types. Proposal: HL-declared types are non-null, `T?` nullable; Java types are platform types (unknown, usable as either with no marker, so calling Java never needs `?`); `?.` is allowed everywhere and only warns on provably non-null; postfix `x!` asserts non-null. Noise control: strictness is a per-file/module pragma (`off` = Java behaviour, `T?` accepted and ignored; `warn`; `on`), with scripts and ported Java defaulting to `off`/`warn`; `var` infers `T?`; flow typing narrows after null tests, so `?` lives mainly in signatures and fields. Naming-convention alternative (lowercase = non-null) was considered and rejected: lowercase Java classes, caseless scripts, invisible one-letter semantics, and Java's own `T!`/`T?` direction. **DECIDED**, including the directive `@nullsafety off|warn|on;` (default `warn`). **No primitives in the language:** `Int`, `Long`, `Short`, `Byte`, `Float`, `Double`, `Char`, `Bool` are ordinary value types (`Integer`, `Character`, `Boolean` are accepted aliases of the same types). `Int?` is nullable, `Int!` explicit non-null, plain `Int` is non-null in HL code under `warn`/`on` and unknown under `off` or for Java declarations. The backend lowers `Int!` to JVM `int` where possible and `Int?` to `Integer`; generics box invisibly; overloads differing only by nullability or generic arguments are allowed and given distinct JVM names (§7.16). Java's `int`, `long`, `double`, `boolean`, `char`… are accepted as legacy spellings of `Int!`, `Long!`, `Double!`, `Bool!`, `Char!` (proposed, for parity). The earlier lowercase non-null aliases (`string`, `object`, …) are dropped. |
 | 7.5 | Range step / count | `1..9 step 2`, `1..9 count 3` (soft operator words). Bare `:2` is rejected (ternary and `case` collisions). `:/3` was unambiguous lexically but asymmetric with `:2`. |
 | 7.6 | Placeholders | `$` = length inside `[ ]`; open ranges `a[2..]`, `a[..5]`; no `?` placeholder. |
-| 7.7 | Conditions | Parentheses optional when the body is a block (`if x < 3 { … }`). Statement bodies keep the parenthesised form. No trailing lambda inside an unparenthesised condition. Grammar §5.5. |
+| 7.7 | Conditions | **DECIDED (lenient):** parentheses are optional everywhere, for statements and for the value-producing form: `if a b else c`, `x = if a > 0 10 else 20`, `while n > 0 { … }`, `switch v { … }`. The condition is the **longest** expression after the head word such that the rest parses as a body (and, for `if` as a value, as `body else body`). Where several splits are valid (`if a - b - c else d`: cond `a-b` + body `-c`, or cond `a` + body `-b - c`) the longest condition wins and the compiler emits warning `HL-W-COND-SPLIT` naming the split it chose; parentheses (or braces) force another reading. A body that begins with a token which can also continue an expression (`-`, `+`, `(`, `[`, `++`, `--`, `<`) is read as the continuation first; if that leaves no body the parser retries with a shorter condition, so `if x -1 else 2` and `if b (3) else 4` work. No trailing lambda inside an unparenthesised condition (a `{` after the condition starts the body block). Grammar §5.5. |
 | 7.8 | Trailing lambda | `f(a) { x -> … }` / `f(a) { … }` with implicit `it`; receiver lambdas `T.() -> R` for DSL builders. |
 | 7.9 | Qualified names, initializers | `class a.b.C` (package-qualified; nested if `a.b` is a local type). `static { }` and `{ }` initializer blocks; `static ->` dropped; bare statements in class bodies are errors. `init(...)` is the constructor. |
 | 7.10 | Operator precedence | Fixed per operator spelling via **precedence groups** (user-definable, relative to existing groups). Never by operand type (parse must not depend on typing); types choose overloads and conversions. Use distinct symbols for distinct semantics (`*` vs `.*`). |
@@ -456,9 +456,9 @@ Plural forms and similar name transformations are **data**, held in named dictio
 (*lexicons*) that the template author ships and that later code may extend.
 
 ```hl
-@lexicon plural = ["Person": "People", "Datum": "Data"];     // define (the stdlib ships one)
-@lexicon plural += ["Child": "Children"];                     // extend later, at use time
-@lexicon Verbs  = ["Order": "Place"];                         // a template author's own lexicon
+def lexicon plural = ["Person": "People", "Datum": "Data"];     // define (the stdlib ships one)
+def lexicon plural += ["Child": "Children"];                     // extend later, at use time
+def lexicon Verbs  = ["Order": "Place"];                         // a template author's own lexicon
 ```
 
 `plural(U)`, `singular(U)` and `Verbs[U]` look words up in the lexicon of that name. Keys are a
@@ -476,11 +476,11 @@ type (`Person`) or a plain word (`"datum"`).
    through the rule table or `+s`, that lookup and result are recorded in its metadata. A later
    `+=` for that key would rename already generated members, so it is `HL-E-LEX-CONFLICT`
    naming that artifact. Authors add entries **before** first use, and a library ships entries
-   for its own types. All `@lexicon` declarations of a compilation are collected before any
+   for its own types. All `def lexicon` declarations of a compilation are collected before any
    template expands, so declaration order inside a module never changes the result.
 3. **Instance identity** hashes the *resolved names* (§8.1.1), not the dictionary: applications
    with different lexicons that produce identical names share instances.
-4. **Evaluation.** `@lexicon` is an ordinary top-level declaration in the sealed compile-time
+4. **Evaluation.** `def lexicon` is an ordinary top-level declaration in the sealed compile-time
    language, not a bootstrap directive; it needs no knowledge while parsing. Entry values must be
    valid identifier fragments (`HL-E-TPL-BAD-NAME` otherwise).
 5. **Determinism (INV-3).** Lexicon contents consulted are part of the build record; stdlib
@@ -527,7 +527,7 @@ enum Color += { TEAL, ORANGE }                   // in module extras: adds const
    a registry. `EnumSet`, `EnumMap` and Java enum `switch` do not apply; `hl.OpenEnumSet` and
    `hl.OpenEnumMap` are provided. A closed `enum` stays a real `java.lang.Enum`.
 
-**Open:** the `+=` spelling for the extension (consistent with `@lexicon +=`); whether an open
+**Open:** the `+=` spelling for the extension (consistent with `def lexicon +=`); whether an open
 enum may be extended by a module *not* in the owner's dependency direction (proposed: yes, that is
 the point, provided the extension module depends on the owner).
 
@@ -541,3 +541,223 @@ the point, provided the extension module depends on the owner).
 | 10.2 | Type patterns are spelled `case is Type [name]` everywhere (switch and destructuring); a bare name is a value pattern. Java-style `case Type name` is rejected with a hint. Reason: it keeps the CST independent of name resolution (INV-2): `case Customer c` and `case DRAFT` look alike otherwise. |
 | 10.3 | A declaration whose last initializer ends in a block (`Order o("x") { … }`) needs no `;`; a `;` is still accepted. |
 | 10.4 | `override` is a prelude modifier alias (`@override`); Java's `@Override` is the same annotation. Optional; if present and nothing is overridden, `HL-E-NOT-OVERRIDE`. |
+
+
+---
+
+## 11. Declaration heads: `var`, `fun`, `type`, `def` (decided)
+
+Supersedes the declaration-related parts of §1 (items 1.7 and 1.9), §3.1, §5.1–§5.2 of the grammar
+as first written, and the `@lexicon` spelling of §8.9 (now `def lexicon`).
+
+| # | Decision |
+|---|---|
+| 11.1 | Every declaration starts, after annotations, with one of four soft **heads**: `var` (values), `fun` (functions, constructors), `type <kind>` (types), `def <kind>` (other definitions). Annotations come before the head. |
+| 11.2 | Reserved words: `package import return break continue` and the literals `true false null this super`. Heads are soft: legal identifiers everywhere except at declaration position (`input(type = "text")`, `x.type`). Kind words (`class interface enum alias op lexicon precedence`, extension kinds) are meaningful only right after their head, so `class` and `op` stay usable as names. |
+| 11.3 | `var [Type] name [= init \| (args) [block]]`. The Java form `Type name = …;` is gone; a statement that starts with a type name is an expression. Parameters keep `Type name`. A primary-constructor parameter becomes a field when annotated or prefixed with `var`. |
+| 11.4 | Types: `type class`, `type interface`, `type enum` (extension `type enum E += {…}`), `type alias X = A \| B`, and extension kinds (`type service`, …). The Haskell reading of "type class" is acknowledged as a naming nit. |
+| 11.5 | Constructors: `fun this(…)` (`this` cannot be a method name, so `init` stays free for Java lifecycle methods). |
+| 11.6 | Operators: `def op ReturnType (pattern) body`, pattern operands `this` or `Type [name]` plus operator tokens, so binary, prefix, postfix, ternary, mixfix (`m[i, j]`) and around (`\|x\|`) all share one syntax. Chosen over symbol-named functions because those cannot express n-ary or around forms. |
+| 11.7 | `def` covers operators, lexicons (`def lexicon plural += […]`), precedence groups, and extension kinds that are not types. |
+| 11.8 | Modifiers are annotations only (`@public`, `@static`, `@final`, `@override`, …); no bare modifier keywords. Immutability family unchanged (`@final`, `@readonly`, `@const`, `@immutable`); `@final var` is Java's own `final var`. |
+| 11.9 | `throw` is a construct, not reserved. |
+
+Consequences: the declaration-vs-call and generics-vs-comparison lookahead at statement start is
+gone (grammar §5.1–§5.2); an unknown extension kind after `type`/`def` still parses as a generic
+declaration with kind, name and body, so older tools keep the CST (INV-4).
+
+**Open:** whether extensions may register a *bare* kind head (`entity Customer { … }`) as DSL
+sugar; the exact `OpToken` set for operator patterns; operator-word registration for ternary forms
+such as `between … and …`.
+
+
+---
+
+## 12. Architecture contracts (proposal)
+
+Layering and dependency rules are enforced **by the compiler** from declarations that live next to
+the code, ship inside libraries, and cannot be silently weakened. Two examples that motivated this:
+
+- *Controllers may use only services and unmarked classes (so no repositories); repositories may
+  not see services.*
+- From the Protos repository's own rules: `billing` and `customer-contracts` must never depend on
+  each other; a module never depends on a driver; a bridge never names the core module's classes.
+
+### 12.1 Roles: naming a set of classes
+
+```hl
+def role Controller = @controller or in "..web..";          // annotation or package
+def role Service    = @service    or in "..service..";
+def role Repo       = extends Repository<_> or named "*Repo";   // supertype or name glob
+def role BillingCore = in module "net.thevpc.protos:protos-module-billing";
+```
+
+A role is a boolean expression (`and` binds tighter than `or`; `not` and parentheses) over
+selectors:
+
+| Selector | Matches |
+|---|---|
+| `@name` | classes annotated with `@name` |
+| `in "pkg.."` | classes in a package; `..` means any depth, `*` one segment |
+| `in module "coords"` | classes of an artifact (glob over `group:artifact`) |
+| `extends T` | subtypes of `T`, transitively (interfaces included); `_` is a wildcard argument |
+| `named "glob"` | simple-name glob |
+
+Selectors only read information present in class files and source (package, annotations,
+supertypes, artifact coordinates), so a role resolves identically for compiled libraries and for
+the module being compiled. A class may match several roles. Within one contract the implicit role
+**`Plain`** (spelled `unmarked` in messages) is every class that matches none of that contract's
+named roles; Java library classes are `Plain` unless a selector matches them.
+
+### 12.2 Contracts: rules over roles
+
+```hl
+def contract Layers {
+    Controller may use only (Service, Plain)        because "controllers talk to services";
+    Service    may use only (Service, Repo, Plain);
+    Repo       may use only (Repo, Plain)           because "storage must not see business logic";
+    Plain      must not use (Controller, Service, Repo);
+}
+
+def contract Modules {
+    BillingCore      must not use CustomerContracts;
+    CustomerContracts must not use BillingCore;
+    slices "org.example.(*).." must be acyclic;
+}
+```
+
+| Rule form | Meaning |
+|---|---|
+| `A may use only (R1, R2…)` | a class in `A` may refer only to classes in the listed roles (a whitelist; `A` itself is **not** implied, list it) |
+| `A must not use (R1…)` | no reference from `A` to those roles |
+| `A must be in "pkg.."` / `A must extend T` / `A must be @x` | placement and shape |
+| `slices "pattern" must be acyclic` | the packages matched by the capture `(*)` form no dependency cycle |
+| `… because "text"` | appended to every diagnostic from that rule |
+
+**`use`** means any static reference: a supertype, field, parameter, return or type argument, an
+import, a construction, a call, a field access, or an annotation. Only the dependency direction
+counts (a class referring to itself or its own role is allowed when listed).
+
+Layer sugar for the common stack, **strict** (each layer may use only the next one down, plus
+`Plain` and itself) or **relaxed** (any lower layer):
+
+```hl
+def layers App strict { Controller > Service > Repo }
+```
+
+### 12.3 Semantics
+
+1. **Checked at compile time**, after binding and before lowering, over the whole module and the
+   metadata of dependencies. Diagnostics (`HL-E-CONTRACT`) carry the offending reference's span,
+   the rule's name and span, the `because` text, and the roles of both ends (INV-5).
+2. **Contracts only grow.** They follow the open-registry principle (§9): a contract exported by a
+   dependency applies to every class of its dependents that matches; a dependent may **add**
+   contracts or tighten, never remove or loosen one. An `@export`ed contract is part of a
+   library's public surface and is recorded in its metadata.
+3. **Waivers are explicit and counted.** A violation is accepted only by
+   `@allow(Layers, "reason", until = d"2027-06-30")` on the class or member; the reason is mandatory,
+   the date optional but warned when past, and every waiver appears in the build report.
+4. **Severity** is `error` by default; `@warn` on the contract downgrades it to a warning for
+   adoption in an existing code base (compare `@nullsafety`).
+5. **Templates.** An instance is checked as the code it expands to; roles derive from the
+   template's annotations and supertype (carried to every instance) and from the instance's
+   package. A violation inside generated code is reported at the template and at the
+   instantiation site (INV-5, SPEC §11.2).
+6. **Dynamic boundaries.** `.#` calls and reflection cannot be checked statically. A contract may
+   say `A must not use dynamic;` to forbid the escape in a role, and the report lists dynamic call
+   sites per role. Run-time enforcement is out of scope for v1.
+7. **Java interop.** Java classes are classified by the same selectors; contracts never alter Java
+   code, they only judge references from the module being compiled.
+8. **Tooling.** `hl check --contracts` prints the role of every class and the dependency edges
+   between roles (for CI and review); the IDE shows violations inline with the rule text.
+9. **Complements, not replaces, visibility** (`@private`, JPMS-style exports): visibility is a
+   per-declaration language rule, contracts are architecture policy over sets of classes.
+
+### 12.4 Open
+
+1. Roles for top-level functions and values: they have no class, so they take the role of the
+   implicit file class (proposed) or of the package.
+2. Whether `use` should have finer relations (`call`, `construct`, `extend`, `import`) — proposed as
+   an optional `via` suffix (`Repo must not use Service via import`).
+3. Rule forms beyond dependency and placement (for example "must not declare `var` fields");
+   proposed for a later version so the compile-time evaluator stays small.
+4. Whether contracts may be defined in the sealed compile-time language (`ConstExpr`) for custom
+   selectors.
+
+### 12.5 Relation to C++ `friend`, and template instances
+
+`friend` and contracts are related but sit on different axes:
+
+| | C++ `friend` | HL contracts |
+|---|---|---|
+| Direction | **grants** access to non-public members | **restricts** (or whitelists) which roles may refer to which |
+| Declared by | the class being accessed | a policy declaration, outside the classes |
+| Names | specific classes or functions | roles: sets chosen by package, annotation, supertype, module |
+| Judges | access to non-public members | any reference, public ones included |
+
+Where they meet is a *role-scoped* grant, the tuned friend: a declaration may be visible to a role
+instead of a named class, `@visibleTo(Storage) var Long rowVersion;`. A waiver is the opposite
+tool: an explicit, reasoned, counted exception to a restriction. `@visibleTo` is **open** (§12.4);
+it would be checked with the same role resolution, so the two features need no new machinery.
+
+A template instance is matched by the **template's** annotations, supertype and simple name
+(`Repo` matches `named "*Repo"` for every `Repo<…>` instance), and by the package of the
+instantiation for `in "…"` selectors.
+
+### 12.6 Packaging: an opt-in, first-party extension pack (decided in principle)
+
+Roles, contracts, layers, `@allow` and `@visibleTo` are **not core syntax**. They ship as the
+first-party pack `contracts` (illustratively `net.thevpc.hadralang:hl-contracts#1.2.0`), activated
+per project or file with the existing directive:
+
+```hl
+@use syntax "net.thevpc.hadralang:hl-contracts#1.2.0";
+```
+
+**Tiers of extension.** The SPEC's extension packs (§9) now come in two kinds:
+
+| Tier | Versioned with | SPI it may use | Examples |
+|---|---|---|---|
+| prelude | the compiler, always on | internal | `if`, `for`, `switch`, operators, `step` |
+| first-party pack | the compiler release, opt-in | the **internal** SPI (tightly coupled) | `contracts`; candidates: lexicons, open enums |
+| third-party pack | its own release | the **stable** SPI only | user DSLs |
+
+A first-party pack may be released only with a compiler that implements the internal hooks it uses,
+which is what "tightly coupled" means; a third-party pack never sees them.
+
+**What the core must provide so the pack can exist** (the hooks, not the feature):
+
+1. **Kind registration** for `def <kind>` and its grammar (the `ExtKind` slot already in the grammar),
+   active only where the pack is activated; an inactive pack leaves `def role …` an unknown kind,
+   which still round-trips as a generic declaration (INV-4) and is reported as "activate the pack".
+2. **Symbol-model queries** for selectors: a class's package, annotations, supertypes, module
+   coordinates, and its references (the dependency graph), for source and for class files.
+3. **A verification phase** after binding and before lowering (SPEC §4 stage 5) that packs may add
+   checks to, with stable diagnostic codes and spans (INV-5).
+4. **A visibility hook** in member resolution, consulted when a reference targets a member the
+   normal rules reject (needed by `@visibleTo`).
+5. **Persistent metadata**: a place in the class-file metadata for roles, exported contracts,
+   waivers and visibility grants, so separately compiled code is judged by the same facts
+   (the open-registry principle, §9).
+6. **Coherence queries** over dependency metadata (contracts only grow, §12.3).
+
+### 12.7 `@visibleTo` (specified, belongs to the pack)
+
+`@visibleTo(Role)` on a declaration lets classes in that role refer to it although its normal
+visibility would forbid it: the role-scoped friend.
+
+1. **The owner grants.** The annotation is on the member (or class) being exposed, as `friend`
+   is declared by the class that is accessed. A contract elsewhere cannot widen another class's
+   visibility.
+2. **It widens, never narrows,** and only to the named role. It applies to `@private` and
+   default-visibility members; the role must be declared (`def role`) and in scope.
+3. **Checked like any reference:** an access from outside the role is the usual visibility error,
+   reported with the grant in the message ("visible only to role Storage").
+4. **JVM lowering.** The JVM has no friend, so a granted member is emitted with a mangled name
+   (`rowVersion$hlv`, the same idea as §7.16 and Kotlin's `internal`) plus `@HlVisibleTo("Storage")`
+   metadata; HL compilers resolve it through the metadata, and Java callers do not stumble on it.
+5. **Not a waiver.** A waiver is an exception to a restriction recorded by the *accessor*, with a
+   reason and optional expiry; a grant is a standing, owner-declared widening. Both are listed in
+   the build report.
+6. **Interplay with contracts.** A grant does not override `may use only` / `must not use`: a
+   role that is forbidden to use a class stays forbidden, with or without the grant.

@@ -53,11 +53,11 @@
         <github.global.server>github</github.global.server>
     </properties>
     <dependencies>
-        <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId><version>9.7.1</version></dependency>
+        <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId><version>9.9.1</version></dependency>
         <dependency><groupId>net.thevpc.nuts</groupId><artifactId>nuts</artifactId><version>1.2.0</version></dependency>
         <dependency><groupId>net.thevpc.nuts</groupId><artifactId>nuts-runtime</artifactId><version>1.2.0.0</version></dependency>
         <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-util</artifactId><version>9.6</version></dependency>
-        <dependency><groupId>net.thevpc.hl</groupId><artifactId>hadra-lang</artifactId><version>0.1.1</version></dependency>
+        <dependency><groupId>net.thevpc.hl</groupId><artifactId>hadra-lang</artifactId><version>1.2.0.0</version></dependency>
         <dependency><groupId>net.thevpc.jeep</groupId><artifactId>jeep</artifactId><version>1.2.9</version></dependency>
         <dependency><groupId>net.thevpc.common</groupId><artifactId>thevpc-common-classpath</artifactId><version>1.3.2</version></dependency>
         <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId><version>5.5.0</version><scope>test</scope></dependency>

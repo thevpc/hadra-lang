@@ -102,10 +102,20 @@ public class HLReplaceTokenProvider implements ReplaceTokenProvider, ActionConve
     }
 
     private boolean isInTestFolder(FileObject file) {
-        if (file.getPath().contains("/test/hadra")) { //NOI18N
-            return true;
+        if (file == null) {
+            return false;
         }
-        return false;
+        for (SourceGroup group : ProjectUtils.getSources(project)
+                .getSourceGroups(HLSourcesImpl.TYPE_HADRA)) {
+            if (HLSourcesImpl.NAME_HADRA_TESTSOURCE.equals(group.getName())) {
+                String rel = FileUtil.getRelativePath(group.getRootFolder(), file);
+                if (rel != null) {
+                    return true;
+                }
+            }
+        }
+        String path = file.getPath().replace('\\', '/');
+        return path.contains("/" + HLSourcesImpl.TEST_ROOT + "/");
     }
 
     private boolean isHadraFile(FileObject file) {

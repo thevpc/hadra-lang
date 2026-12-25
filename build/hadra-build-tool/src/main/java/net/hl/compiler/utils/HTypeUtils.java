@@ -82,6 +82,8 @@ public class HTypeUtils {
         JMethod[] jMethods = type.getDeclaredMethods();
         if (jMethods.length > 1) {
             jMethods = Arrays.stream(type.getDeclaredMethods()).filter(x -> !x.isDefault()
+                    && !x.isStatic()
+                    && !JTypeUtils.isObjectMethodRedeclaration(x)
                     && x.isPublic()
                     && !x.isSynthetic()
             ).toArray(JMethod[]::new);
@@ -91,6 +93,51 @@ public class HTypeUtils {
         } else {
             return null;
         }
+    }
+
+    /**
+     * The first type argument {@code T} that {@code type} gives to the generic type named
+     * {@code rawName}, looked for through the supertypes: {@code ArrayList<String>} is an
+     * {@code Iterable<String>}. A raw type (or a wildcard without an upper bound) gives Object.
+     */
+    public static JType typeArgumentOf(JType type, String rawName, JTypes types) {
+        JType found = findParameterized(type, rawName, 0);
+        JType object = JTypeUtils.forObject(types);
+        if (found == null) {
+            return object;
+        }
+        JType[] a = found.getActualTypeArguments();
+        if (a.length == 0 || a[0] == null) {
+            return object;
+        }
+        JType t = a[0];
+        if (t instanceof net.thevpc.jeep.JTypeVariable) {
+            net.thevpc.jeep.JTypeVariable v = (net.thevpc.jeep.JTypeVariable) t;
+            if (v.getName().startsWith("?")) {
+                JType[] up = v.upperBounds();
+                return up != null && up.length > 0 && up[0] != null ? up[0] : object;
+            }
+            JType[] up = v.upperBounds();
+            return up != null && up.length > 0 && up[0] != null ? up[0] : object;
+        }
+        return t;
+    }
+
+    public static JType findParameterized(JType type, String rawName, int depth) {
+        if (type == null || depth > 32) {
+            return null;
+        }
+        JType raw = type.getRawType() == null ? type : type.getRawType();
+        if (raw.getName().equals(rawName)) {
+            return type;
+        }
+        for (JType parent : type.getParents()) {
+            JType r = findParameterized(parent, rawName, depth + 1);
+            if (r != null) {
+                return r;
+            }
+        }
+        return null;
     }
 
     public static ElementTypeAndConstraint resolveIterableComponentType(JType valType, JTypes types) {
@@ -110,34 +157,14 @@ public class HTypeUtils {
                     JTypeUtils.forInt(types),
                     InitValueConstraint.ITERABLE
             );
-        } else if (types.forName("java.util.Iterable").isAssignableFrom(valType)) {
-            if (types.forName("java.util.Iterable").equals(valType.getRawType())) {
-                JType[] a = valType.getActualTypeArguments();
-                if (a.length == 0) {
-                    valType = (JTypeUtils.forObject(types));
-                } else {
-                    valType = (JType) a[0];
-                }
-            } else {
-                throw new JFixMeLaterException();
-            }
+        } else if (types.forName("java.lang.Iterable").isAssignableFrom(valType)) {
             return new ElementTypeAndConstraint(
-                    valType,
+                    typeArgumentOf(valType, "java.lang.Iterable", types),
                     InitValueConstraint.ITERABLE
             );
         } else if (types.forName("java.util.Iterator").isAssignableFrom(valType)) {
-            if (types.forName("java.util.Iterator").equals(valType.getRawType())) {
-                JType[] a = valType.getActualTypeArguments();
-                if (a.length == 0) {
-                    valType = (JTypeUtils.forObject(types));
-                } else {
-                    valType = (JType) a[0];
-                }
-            } else {
-                throw new JFixMeLaterException();
-            }
             return new ElementTypeAndConstraint(
-                    valType,
+                    typeArgumentOf(valType, "java.util.Iterator", types),
                     InitValueConstraint.ITERATOR
             );
         } else if (types.forName("java.util.stream.BaseStream").isAssignableFrom(valType)) {

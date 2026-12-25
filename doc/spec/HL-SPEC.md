@@ -1189,14 +1189,46 @@ relevant for migration planning):
 
 - `hadra-build-tool` depends on stale `hadra-lang:0.1.1` and `jeep:1.2.9`
   versions; HL must depend on latest compatible versions.
-- `HParser.parseMapObject` can loop forever on malformed input
-  (`while (hasNextEntry)` lacks progress/exit for unexpected tokens); parser
-  termination is a hard requirement (§20).
+- ~~`HParser.parseMapObject` can loop forever on malformed input~~ **Fixed.** It was worse than
+  "malformed": the entry loop ended its `switch` with a `break` that only left the `switch`, had no
+  `default`, and never consumed the closing `}`, so **any non-empty map literal** such as
+  `{15:"fifteen",1:"one"}` hung the parser (this is what stopped `TestCompilerFail` at example 0042).
+  The loop now ends explicitly, every pass that continues consumes a comma, an unexpected token is an
+  error, and the closing brace is consumed. `TestParserTermination` pins it and `TestParserFuzz`
+  (seeded mutations of every example, bounded time per input, SPEC 20.11) guards against the same
+  class of bug elsewhere.
+- ~~Source-declared fields and methods could not be created, and `String`/`Object` could not be used as
+  types~~ **Fixed**, in Jeep. (1) Three places cast the *copy* returned by `getModifiers()` to
+  `DefaultJModifierList` (`ClassCastException` on every top-level `int z;`), and wrote annotations into
+  another copy, silently dropping them. (2) `WordListPattern` never stored its `caseSensitive` argument,
+  so every keyword list matched case-insensitively: `String` and `Object` were tokenized as the
+  reserved words `string` and `object`, which no type rule accepts. Open question left by (2):
+  `testCompilerFail0011` (`Object hello=null; int i=hello;`, expects 1 error) passed only because of
+  that keyword bug; the documented implicit-cast rules (`A.as(B)`, constructor `B(A)`, static `cast`)
+  accept `Object` to `int` through the stdlib's `int(Object)`, so the test and the rules disagree.
+- ~~Library functions (`println`, the range and string operators) were never found~~ **Fixed.**
+  `HLJTypes` decided `static` and `abstract` from Hadra's own annotation encoding only, so every
+  static method of a library class (whose modifiers are real modifiers) was filtered out by
+  `UtilClassJResolver` as "not static". The predicates now accept both encodings. With the earlier
+  fixes this took the whole Hadra suite from 36 failing tests of 97 to 22, with no test newly failing.
+- ~~`String + String` is ambiguous~~ **Fixed.** Two causes. (1) The library had no exact
+  `plus(String,String)`; it now has it, plus exact `StringBuilder`/`CharSequence` overloads
+  (the cost model ranks every widening alike, so `(Object,String)` and `(CharSequence,String)`
+  tie for a `StringBuilder`), and the build tool depends on hadra-lang 1.2.0.0. (2) An exact match
+  was not scored exact: the library's `String` (host reflection type) and the variable's `String`
+  (index type) are different `JType` implementations and never `equals()`, so
+  `JTypeUtils.getAssignationCost` now scores same-named types of different implementations 0.
+  `DefaultJTypes` also hands out the already-registered type for an alias. Tests:
+  `StringPlusTest`, `TestLibraryStaticFunctions`.
 - Existing HL tests/features are a mix of implemented, commented-out, and
   outdated syntax; they must be replaced/curated by conformance suites tied to
   this spec.
-- Prefix/target Java 25 indexing fails on legacy `rt.jar` assumptions; needs
-  modern JDK module/jrt support.
+- ~~Prefix/target Java 25 indexing fails on legacy `rt.jar` assumptions~~ **Fixed.**
+  `HIndexerImpl.indexSDK` now discovers platform classes through Jeep's type repository
+  (`jrt:/` for JDK 9+, `rt.jar` for JDK 8, any JDK home, not only the running one): packages are
+  indexed up front, a class is decoded the first time a query by full name, declaring type,
+  package or package prefix reaches it. This also required ASM 9.9.1 (9.7.1 rejects class file
+  version 69). Libraries given to `indexLibrary` are still indexed eagerly.
 - Existing Jeep tokenizer/parser is dynamic/extensible but lacks the full
   lossless CST/round-trip and construct-definition registry required here.
 - Existing `HParser`/stages are monolithic and mix syntax, binding, typing, and
@@ -1465,7 +1497,7 @@ entry carries an observed status and a **proposed disposition**:
 |---|---|---|
 | `if (cond) stmt else stmt` / `else if` | throughout | Standard/prelude candidate |
 | `if (cond) expr else expr` expression form | 0028, README, tests | Standard/prelude candidate |
-| `if cond ...` no parens (commented/exec examples) | README/exec comment | **Conflict/OD** — parenthesized vs unparenthesized |
+| `if cond ...` no parens (commented/exec examples) | README/exec comment | **Decided** — both accepted (HL-GRAMMAR §5.5 split rule; DECISIONS 7.7) |
 | `while (cond) stmt` | 0024, tests | Standard/prelude candidate |
 | `for (i=3; i<3; i++) { ... }` | 0025 | Standard/prelude candidate |
 | `for (init; cond; update)` with multiple vars/updates `for(i=0,j=0;...)` | 0025 | Standard/prelude candidate |

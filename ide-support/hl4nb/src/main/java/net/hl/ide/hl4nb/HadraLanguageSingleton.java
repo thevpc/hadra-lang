@@ -1,34 +1,36 @@
-/*
- * To change this license header, choose License Headers in Project Properties.
- * To change this template file, choose Tools | Templates
- * and open the template in the editor.
- */
 package net.hl.ide.hl4nb;
 
-import net.thevpc.jeep.JIndexStore;
 import net.hl.compiler.core.HadraLanguage;
-import net.hl.ide.hl4nb.project.HLnbJIndexStore;
+import net.hl.ide.hl4nb.project.HLnbProjectState;
+import net.thevpc.jeep.JIndexStore;
 import org.netbeans.api.project.Project;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
- *
- * @author vpc
+ * Process-wide HadraLang language instance and per-project index/completion state.
  */
-public class HadraLanguageSingleton {
+public final class HadraLanguageSingleton {
+
+    private HadraLanguageSingleton() {
+    }
 
     public static final HadraLanguage HADRA_LANGUAGE = HadraLanguage.getSingleton();
-    public static Map<String, JIndexStore> stores = new HashMap<>();
+
+    private static final ConcurrentMap<String, HLnbProjectState> STATES = new ConcurrentHashMap<>();
+
+    public static HLnbProjectState getProjectState(Project project) {
+        String id = project.getProjectDirectory().getPath();
+        return STATES.computeIfAbsent("project:" + id, key -> new HLnbProjectState(id));
+    }
+
+    public static HLnbProjectState getStandaloneState(String documentId) {
+        String id = documentId == null || documentId.isEmpty() ? "<memory>" : documentId;
+        return STATES.computeIfAbsent("standalone:" + id, key -> new HLnbProjectState(id));
+    }
 
     public static JIndexStore getIndexStoreByProject(Project project) {
-        String id = project.getProjectDirectory().getPath();
-        JIndexStore index = stores.get(id);
-        if (index == null) {
-            index = new HLnbJIndexStore(id);
-            stores.put(id, index);
-        }
-        return index;
+        return getProjectState(project).store();
     }
 }

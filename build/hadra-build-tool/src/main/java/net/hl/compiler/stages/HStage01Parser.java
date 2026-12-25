@@ -1,6 +1,9 @@
 package net.hl.compiler.stages;
 
 import net.hl.compiler.HL;
+import net.hl.compiler.parser.HTemplateExpander;
+import java.util.ArrayList;
+import java.util.List;
 import net.hl.compiler.core.types.HLJTypes;
 import net.thevpc.jeep.DefaultJCompilationUnit;
 import net.thevpc.jeep.JTypes;
@@ -41,13 +44,18 @@ public class HStage01Parser extends AbstractHStage {
             }
             project.setRootId(options.getProjectRoot());
 
+            List<JTextSource> items = new ArrayList<>();
             for (JTextSourceRoot input : inputs) {
                 for (JTextSource inputItem : input.iterate(new LogJTextSourceReport(project.log()))) {
-                    foundCompilationUnits++;
-                    DefaultJCompilationUnit c = new DefaultJCompilationUnit(inputItem, project.languageContext());
-                    ((HNBlock.CompilationUnitBlock) c.getAst()).setCompilationUnit(c);
-                    project.addCompilationUnit(c);
+                    items.add(inputItem);
                 }
+            }
+            items = expandTemplates(items, project);
+            for (JTextSource inputItem : items) {
+                foundCompilationUnits++;
+                DefaultJCompilationUnit c = new DefaultJCompilationUnit(inputItem, project.languageContext());
+                ((HNBlock.CompilationUnitBlock) c.getAst()).setCompilationUnit(c);
+                project.addCompilationUnit(c);
             }
         }
         if (foundCompilationUnits == 0 && project.log().isSuccessful()) {
@@ -55,5 +63,26 @@ public class HStage01Parser extends AbstractHStage {
         }
         HLJTypes t = (HLJTypes) project.languageContext().types();
         t.setIndexer(project.indexer());
+    }
+
+    /** templates (`class Vec<T, \\G, int N>`) are expanded on the text, before parsing: see {@link HTemplateExpander} */
+    private List<JTextSource> expandTemplates(List<JTextSource> items, HProject project) {
+        List<String> texts = new ArrayList<>();
+        for (JTextSource item : items) {
+            texts.add(item.text());
+        }
+        List<String> expanded;
+        try {
+            expanded = HTemplateExpander.expand(texts);
+        } catch (IllegalStateException ex) {
+            project.log().jerror("X410", null, null, ex.getMessage());
+            return items;
+        }
+        List<JTextSource> out = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            out.add(expanded.get(i).equals(texts.get(i)) ? items.get(i)
+                    : net.thevpc.jeep.source.JTextSourceFactory.fromString(expanded.get(i), items.get(i).name()));
+        }
+        return out;
     }
 }
