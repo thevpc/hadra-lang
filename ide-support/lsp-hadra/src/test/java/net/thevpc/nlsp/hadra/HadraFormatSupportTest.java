@@ -470,6 +470,71 @@ class HadraFormatSupportTest {
     }
 
     @Test
+    void moduleDependencyAndModuleReferenceDefinitionsResolveInWorkspace(@TempDir Path dir) throws Exception {
+        Path appDir = dir.resolve("app");
+        Path coreDir = dir.resolve("core");
+        Files.createDirectories(appDir);
+        Files.createDirectories(coreDir);
+        Path rootModule = dir.resolve("module.hl");
+        Path coreModule = coreDir.resolve("module.hl");
+        Path appModule = appDir.resolve("module.hl");
+        String rootText = """
+                def module "com.example:shop#1.0" {
+                    modules { "app"  "core"  "web" }
+                }
+                """;
+        String appText = """
+                def module "com.example:app#1.0" {
+                    deps {
+                        "com.example:core#1.0"
+                    }
+                }
+                """;
+        String coreText = """
+                def module "com.example:core#1.0" {
+                }
+                """;
+        Path webDir = dir.resolve("web");
+        Files.createDirectories(webDir);
+        Path webModule = webDir.resolve("module.hl");
+        String webText = """
+                def module "com.example:web#1.0" {
+                    deps {
+                        "com.example:core#1.0"
+                    }
+                }
+                """;
+        Files.writeString(rootModule, rootText);
+        Files.writeString(appModule, appText);
+        Files.writeString(coreModule, coreText);
+        Files.writeString(webModule, webText);
+
+        TextDocument appDoc = new TextDocument(appModule.toUri().toString(), "hl", 1, appText);
+        List<Location> depDef = SUPPORT.definition(appDoc, Position.of(2, 12));
+        assertEquals(1, depDef.size(), "dependency definition: " + depDef);
+        assertEquals(coreModule.toUri().toString(), depDef.get(0).uri());
+        assertEquals(Range.of(0, 11, 0, 33), depDef.get(0).range());
+
+        TextDocument rootDoc = new TextDocument(rootModule.toUri().toString(), "hl", 1, rootText);
+        List<Location> moduleRefDef = SUPPORT.definition(rootDoc, Position.of(1, 23));
+        assertEquals(1, moduleRefDef.size(), "module reference definition: " + moduleRefDef);
+        assertEquals(coreModule.toUri().toString(), moduleRefDef.get(0).uri());
+
+        TextDocument coreDoc = new TextDocument(coreModule.toUri().toString(), "hl", 1, coreText);
+        List<Location> refs = SUPPORT.references(coreDoc, Position.of(0, 15), true);
+        assertTrue(refs.stream().anyMatch(l -> l.uri().equals(coreModule.toUri().toString())),
+                "core declaration: " + refs);
+        assertTrue(refs.stream().anyMatch(l -> l.uri().equals(appModule.toUri().toString())),
+                "app dependency: " + refs);
+        assertTrue(refs.stream().anyMatch(l -> l.uri().equals(webModule.toUri().toString())),
+                "web dependency: " + refs);
+        assertTrue(refs.stream().anyMatch(l -> l.uri().equals(rootModule.toUri().toString())),
+                "root module reference: " + refs);
+        List<Location> refsNoDecl = SUPPORT.references(coreDoc, Position.of(0, 15), false);
+        assertEquals(refs.size() - 1, refsNoDecl.size(), "without declaration: " + refsNoDecl);
+    }
+
+    @Test
     void snapshotCacheInvalidatesWhenDocumentTextChanges() {
         TextDocument valid = doc("cache.hl", "fun int f() -> 1;\nint x = f();\n");
         assertTrue(SUPPORT.diagnose(valid).isEmpty());
@@ -481,6 +546,63 @@ class HadraFormatSupportTest {
         TextDocument semantic = doc("cache.hl", "fun int f() -> 1;\nint x = missing;\n");
         assertFalse(SUPPORT.diagnose(semantic).isEmpty(), "semantic error after edit must be reported");
         assertTrue(SUPPORT.documentSymbols(semantic).stream().anyMatch(s -> s.name().equals("x")));
+    }
+
+    @Test
+    void importTypesResolveToExternalSymbols() {
+        String text = """
+                import java.util.List;
+                import java.util.ArrayList;
+                fun void main() {
+                  List<String> l = ArrayList();
+                }
+                """;
+        TextDocument document = doc("imports.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty(), "diagnostics: " + SUPPORT.diagnose(document));
+
+        Position importList = Position.of(0, 18);
+        Hover hover = SUPPORT.hover(document, importList);
+        assertNotNull(hover);
+        assertTrue(hover.contents().contains("java.util.List"), hover.contents());
+        assertTrue(SUPPORT.definition(document, importList).isEmpty());
+        assertNull(SUPPORT.rename(document, importList, "ArrayList"));
+        List<Location> refs = SUPPORT.references(document, importList, true);
+        assertEquals(2, refs.size(), "import + type usage: " + refs);
+
+        List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("interface")
+                && t.range().equals(Range.of(0, 17, 0, 21))), "import token: " + tokens);
+    }
+
+    @Test
+    void packageDeclarationsAndWildcardImportsResolveAsNamespaces() {
+        String text = """
+                package foo.bar;
+                import java.util.*;
+                fun void main() { }
+                """;
+        TextDocument document = doc("packages.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty(), "diagnostics: " + SUPPORT.diagnose(document));
+
+        Hover packageHover = SUPPORT.hover(document, Position.of(0, 10));
+        assertNotNull(packageHover);
+        assertTrue(packageHover.contents().contains("package foo.bar"), packageHover.contents());
+        Hover importHover = SUPPORT.hover(document, Position.of(1, 9));
+        assertNotNull(importHover);
+        assertTrue(importHover.contents().contains("import package java.util.*"), importHover.contents());
+
+        List<Location> refs = SUPPORT.references(document, Position.of(0, 10), true);
+        assertEquals(2, refs.size(), "package declaration + wildcard import: " + refs);
+
+        List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
+                && t.range().equals(Range.of(0, 8, 0, 11))), "package token: " + tokens);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
+                && t.range().equals(Range.of(0, 12, 0, 15))), "package segment token: " + tokens);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
+                && t.range().equals(Range.of(1, 7, 1, 11))), "wildcard package token: " + tokens);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
+                && t.range().equals(Range.of(1, 12, 1, 16))), "wildcard package segment token: " + tokens);
     }
 
     @Test
@@ -634,6 +756,56 @@ class HadraFormatSupportTest {
         assertEquals(1, propsSection.children().size(), "props: " + propsSection.children());
         assertEquals("app.version", propsSection.children().get(0).name());
         assertEquals(SymbolKind.PROPERTY, propsSection.children().get(0).kind());
+
+        Hover moduleHover = SUPPORT.hover(moduleDoc, Position.of(0, 15));
+        assertNotNull(moduleHover);
+        assertTrue(moduleHover.contents().contains("module com.example:app#1.0"),
+                moduleHover.contents());
+        Hover depHover = SUPPORT.hover(moduleDoc, Position.of(2, 12));
+        assertNotNull(depHover);
+        assertTrue(depHover.contents().contains("dependency com.example:core#1.0"),
+                depHover.contents());
+        Hover propHover = SUPPORT.hover(moduleDoc, Position.of(6, 10));
+        assertNotNull(propHover);
+        assertTrue(propHover.contents().contains("app.version ?= 1.0"), propHover.contents());
+
+        List<SemanticToken> moduleTokens = SUPPORT.semanticTokens(moduleDoc);
+        assertTrue(moduleTokens.stream().anyMatch(t -> t.type().equals("keyword")
+                && t.range().equals(Range.of(1, 4, 1, 8))), "deps section token: " + moduleTokens);
+        assertTrue(moduleTokens.stream().anyMatch(t -> t.type().equals("property")
+                && t.range().equals(Range.of(6, 8, 6, 19))), "property token: " + moduleTokens);
+        assertTrue(moduleTokens.stream().anyMatch(t -> t.type().equals("namespace")
+                && t.range().start().line() == 2), "dependency token: " + moduleTokens);
+
+        String completingModuleText = """
+                def module "com.example:app#1.0" {
+                    de
+                }
+                """;
+        TextDocument completingModule = new TextDocument(module.toUri().toString(), "hl", 4,
+                completingModuleText);
+        List<CompletionItem> sectionItems = SUPPORT.complete(completingModule, Position.of(1, 6));
+        assertTrue(sectionItems.stream().anyMatch(i -> i.label().equals("deps")),
+                "module sections: " + sectionItems);
+
+        String scopeText = """
+                def module "com.example:app#1.0" {
+                    deps {
+                        "org.example:core#1.0" for ru
+                    }
+                }
+                """;
+        TextDocument scopeDoc = new TextDocument(module.toUri().toString(), "hl", 5, scopeText);
+        List<CompletionItem> scopeItems = SUPPORT.complete(scopeDoc, Position.of(2, 37));
+        assertTrue(scopeItems.stream().anyMatch(i -> i.label().equals("runtime")),
+                "dependency scopes: " + scopeItems);
+
+        TextDocument incompleteModule = new TextDocument(module.toUri().toString(), "hl", 3,
+                "def module \"com.example:app#1.0\" {\n    deps {\n");
+        List<Diagnostic> incompleteErrors = SUPPORT.diagnose(incompleteModule);
+        assertEquals(1, incompleteErrors.size(), "incomplete module errors: " + incompleteErrors);
+        assertEquals("HL_MODULE", incompleteErrors.get(0).code());
+        assertEquals(Range.of(1, 9, 1, 10), incompleteErrors.get(0).range());
 
         TextDocument brokenModule = new TextDocument(module.toUri().toString(), "hl", 2, """
                 def module "com.example:app#1.0" {

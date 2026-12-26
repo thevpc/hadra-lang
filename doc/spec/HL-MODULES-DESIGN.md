@@ -103,6 +103,16 @@ Rules:
   **logged** (info level, shown by `hl check` and the IDE), never a warning or an error.
   Nothing is logged for a loose file, nor for a file whose types are in several distinct
   packages, since a mismatch is then inevitable.
+- **One package per file.** A module may hold files that declare different packages. The types
+  of a file live in that file's package (`package lib.model;` → `lib.model.Item`), and the Java
+  output follows. The types of one package see each other without an import, as in Java; a type
+  of another package is imported as in Java (`import lib.model.*;`). A file that declares no
+  package belongs to the module's own package (the one its `def module` coordinates give).
+- **The module class is visible from every file.** Functions and variables declared at the top
+  level of any file of the module belong to the module class and are usable by simple name from
+  every other file of the module — including classes of other packages. A same-file declaration
+  wins; the other files' are the last resort of the lookup, so they never change how an existing
+  call resolves. A top-level variable is a static field of the module class (`App.rate`).
 
 ### Integration with the HL grammar (checked against HL-GRAMMAR.md)
 

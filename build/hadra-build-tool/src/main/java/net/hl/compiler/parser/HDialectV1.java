@@ -260,6 +260,8 @@ public final class HDialectV1 {
         defaultParameters(toks, headerEnd, text, edits);
         methodReferences(toks, headerEnd, text, edits);
         dynamicCalls(toks, headerEnd, text, edits);
+        newExpressions(toks, headerEnd, text, edits);
+        genericConstruction(toks, headerEnd, text, edits);
         rangeModifiers(toks, headerEnd, edits);
         indexPlaceholders(toks, headerEnd, text, edits);
         tupleTypes(toks, headerEnd, text, edits);
@@ -1534,6 +1536,129 @@ public final class HDialectV1 {
     }
 
     /** `recv.#(nameExpr)(args)` is the explicit dynamic call (D7.13): `dynamicCall(recv, nameExpr, args)`, resolved at run time by name and arity. */
+    /**
+     * `new T(args)` is a legacy alias of `T(args)` (HL-GRAMMAR §6.5): the keyword goes, and explicit type arguments move to the declaration
+     * (`var l = new ArrayList<String>()` is `var ArrayList<String> l = ArrayList()`). `new T(args) { members }` is an anonymous class, which the
+     * backend does not have yet: `HL-E-ANON-CLASS` says so instead of a parse error.
+     */
+    private static void newExpressions(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            Tok n = toks.get(i);
+            if (!n.word || !n.text.equals("new") || n.start < headerEnd || i > 0 && toks.get(i - 1).text.equals(".") || !toks.get(i + 1).word) {
+                continue;
+            }
+            // the type: a qualified name with optional type arguments, then `(`
+            int q = i + 1;
+            while (q + 2 < toks.size() && toks.get(q + 1).text.equals(".") && toks.get(q + 2).word) {
+                q += 2;
+            }
+            int typeEnd = q;
+            int close = -1;
+            if (q + 1 < toks.size() && toks.get(q + 1).text.equals("<")) {
+                int depth = 0;
+                for (int k = q + 1; k < toks.size(); k++) {
+                    String x = toks.get(k).text;
+                    if (x.equals("<")) {
+                        depth++;
+                    } else if (x.equals(">")) {
+                        depth--;
+                        if (depth == 0) {
+                            close = k;
+                            break;
+                        }
+                    } else if (!(toks.get(k).word || x.equals(",") || x.equals(".") || x.equals("?") || x.equals("[") || x.equals("]"))) {
+                        break;
+                    }
+                }
+                if (close < 0) {
+                    continue;
+                }
+                typeEnd = close;
+            }
+            if (typeEnd + 1 >= toks.size() || !toks.get(typeEnd + 1).text.equals("(")) {
+                continue;
+            }
+            int argsClose = matching(toks, typeEnd + 1);
+            if (argsClose < 0) {
+                continue;
+            }
+            if (argsClose + 1 < toks.size() && toks.get(argsClose + 1).text.equals("{")) {
+                throw new IllegalStateException("HL-E-ANON-CLASS: `new " + text.substring(toks.get(i + 1).start, toks.get(typeEnd).end)
+                        + "(…) { … }` is an anonymous class, which is not supported yet: use a lambda (for a functional interface) or a named class");
+            }
+            String type = text.substring(toks.get(i + 1).start, toks.get(q).end);
+            if (close > 0 && i >= 3 && toks.get(i - 1).text.equals("=") && toks.get(i - 2).word && toks.get(i - 3).word && toks.get(i - 3).text.equals("var")) {
+                // `var name = new T<A>(…)`: the arguments become the declaration's type
+                edit(edits, toks.get(i - 3).start, toks.get(i - 2).end, type + text.substring(toks.get(q + 1).start, toks.get(close).end) + " " + toks.get(i - 2).text);
+            }
+            edit(edits, n.start, toks.get(i + 1).start, "");
+            if (close > 0) {
+                edit(edits, toks.get(q + 1).start, toks.get(close).end, "");
+            }
+            i = argsClose;
+        }
+    }
+
+    private static void collectGenerics(String text, Set<String> into) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b(?:class|interface|record)\\s+(\\w+)\\s*<([^>]*)>").matcher(text);
+        while (m.find()) {
+            // a template (`@template`, a `\E` or a static parameter) is expanded on the text later: its arguments are not type arguments to drop
+            String before = text.substring(Math.max(0, m.start() - 40), m.start());
+            if (m.group(2).contains("\\") || m.group(2).matches(".*\\b(int|long|boolean|char|static)\\b.*") || before.contains("@template")) {
+                continue;
+            }
+            into.add(m.group(1));
+        }
+    }
+
+    /**
+     * `Repo<Customer>()` builds a generic class with explicit type arguments: the backend infers them from the target, so the arguments move to
+     * the declaration (`var r = Repo<String>()` is `var Repo<String> r = Repo()`) or, in any other position, are left to inference.
+     */
+    private static void genericConstruction(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        Set<String> generics = new HashSet<>();
+        if (GENERICS.get() != null) {
+            generics.addAll(GENERICS.get());
+        }
+        collectGenerics(text, generics);
+        if (generics.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok c = toks.get(i);
+            if (!c.word || c.start < headerEnd || !generics.contains(c.text) || !toks.get(i + 1).text.equals("<")
+                    || i > 0 && (toks.get(i - 1).text.equals(".") || toks.get(i - 1).word && List.of("class", "interface", "record", "new", "extends", "implements").contains(toks.get(i - 1).text))) {
+                continue;
+            }
+            int depth = 0;
+            int close = -1;
+            for (int q = i + 1; q < toks.size(); q++) {
+                String x = toks.get(q).text;
+                if (x.equals("<")) {
+                    depth++;
+                } else if (x.equals(">")) {
+                    depth--;
+                    if (depth == 0) {
+                        close = q;
+                        break;
+                    }
+                } else if (!(toks.get(q).word || x.equals(",") || x.equals(".") || x.equals("?") || x.equals("[") || x.equals("]"))) {
+                    break;
+                }
+            }
+            if (close < 0 || close + 1 >= toks.size() || !toks.get(close + 1).text.equals("(")) {
+                continue;
+            }
+            String args = text.substring(toks.get(i + 1).start, toks.get(close).end);
+            // `var name = Cls<A>(…)`
+            if (i >= 3 && toks.get(i - 1).text.equals("=") && toks.get(i - 2).word && toks.get(i - 3).word && toks.get(i - 3).text.equals("var")) {
+                edit(edits, toks.get(i - 3).start, toks.get(i - 2).end, c.text + args + " " + toks.get(i - 2).text);// the legacy declaration has no `var` before a type
+            }
+            edit(edits, toks.get(i + 1).start, toks.get(close).end, "");
+            i = close;
+        }
+    }
+
     private static void dynamicCalls(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
         for (int k = 1; k + 3 < toks.size(); k++) {
             if (!toks.get(k).text.equals(".") || !toks.get(k + 1).text.equals("#") || !toks.get(k + 2).text.equals("(") || toks.get(k).start < headerEnd) {
@@ -2072,6 +2197,8 @@ public final class HDialectV1 {
     /** called once per project, with the raw texts, before each of them is rewritten: a postfix operator declared in one file is used in another */
     private static final ThreadLocal<List<HModuleBlock.Merged>> MERGED = new ThreadLocal<>();
     private static final ThreadLocal<Map<String, String>> PROJECT_ALIASES = new ThreadLocal<>();
+    /** the generic classes declared in the files of the project (`class Repo<T>`) */
+    private static final ThreadLocal<Set<String>> GENERICS = new ThreadLocal<>();
 
     private static Map<String, String> collectAliases(List<String> rawTexts) {
         Map<String, String> out = new HashMap<>();
@@ -2106,6 +2233,13 @@ public final class HDialectV1 {
         }
         MERGED.set(HModuleBlock.merge(names, blocks));
         PROJECT_ALIASES.set(collectAliases(rawTexts));
+        Set<String> generics = new HashSet<>();
+        for (String raw : rawTexts) {
+            if (raw != null) {
+                collectGenerics(raw, generics);
+            }
+        }
+        GENERICS.set(generics);
         Set<String> found = new HashSet<>();
         for (String raw : rawTexts) {
             if (raw == null || !raw.contains("def op")) {
@@ -2143,6 +2277,7 @@ public final class HDialectV1 {
         POSTFIX.remove();
         MERGED.remove();
         PROJECT_ALIASES.remove();
+        GENERICS.remove();
     }
 
     /** `n!` is `n.postfixBang()`, `|x|` is `(x).aroundBars()`, for the operators the project declares */

@@ -99,6 +99,9 @@ public final class HModuleBlock {
         /** source range of the key/value entry */
         public int start = -1;
         public int end = -1;
+        /** source range of the key string token */
+        public int keyStart = -1;
+        public int keyEnd = -1;
     }
 
     public static final class Repo {
@@ -108,17 +111,24 @@ public final class HModuleBlock {
         /** source range of the repository entry */
         public int start = -1;
         public int end = -1;
+        /** source range of the url string token */
+        public int urlStart = -1;
+        public int urlEnd = -1;
     }
 
     public static final class ModuleEntry {
         public final String name;
         public final int start;
         public final int end;
+        public final int nameStart;
+        public final int nameEnd;
 
-        ModuleEntry(String name, int start, int end) {
+        ModuleEntry(String name, int start, int end, int nameStart, int nameEnd) {
             this.name = name;
             this.start = start;
             this.end = end;
+            this.nameStart = nameStart;
+            this.nameEnd = nameEnd;
         }
     }
 
@@ -128,13 +138,16 @@ public final class HModuleBlock {
         public final boolean defaultOnly;
         public final int start;
         public final int end;
+        /** source range of the property name token(s) */
+        public final int nameEnd;
 
-        PropEntry(String name, String value, boolean defaultOnly, int start, int end) {
+        PropEntry(String name, String value, boolean defaultOnly, int start, int end, int nameEnd) {
             this.name = name;
             this.value = value;
             this.defaultOnly = defaultOnly;
             this.start = start;
             this.end = end;
+            this.nameEnd = nameEnd;
         }
     }
 
@@ -143,12 +156,15 @@ public final class HModuleBlock {
         public final String value;
         public final int start;
         public final int end;
+        /** source range end of the key token */
+        public final int keyEnd;
 
-        InfoEntry(String key, String value, int start, int end) {
+        InfoEntry(String key, String value, int start, int end, int keyEnd) {
             this.key = key;
             this.value = value;
             this.start = start;
             this.end = end;
+            this.keyEnd = keyEnd;
         }
     }
 
@@ -203,6 +219,77 @@ public final class HModuleBlock {
     }
 
     /** the module block that starts the text (after blanks, comments and `@` directives are NOT skipped: it must come first), or null */
+    private static final java.util.List<String> SECTION_WORDS = java.util.Arrays.asList(
+            "deps", "modules", "props", "versions", "repositories", "info", "maven");
+    private static final java.util.List<String> DEP_SCOPES = java.util.Arrays.asList(
+            "test", "provided", "runtime", "compile", "optional");
+
+    /**
+     * Completion candidates for a module descriptor at the given offset,
+     * derived from the same lexer and brace/section structure HModuleBlock
+     * uses to parse it.
+     */
+    public static java.util.List<String> completeWords(String text, int offset) {
+        if (text == null || text.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        int pos = Math.max(0, Math.min(offset, text.length()));
+        int prefixStart = pos;
+        while (prefixStart > 0 && Character.isJavaIdentifierPart(text.charAt(prefixStart - 1))) {
+            prefixStart--;
+        }
+        String prefix = text.substring(prefixStart, pos);
+        List<T> toks = lex(text);
+        java.util.ArrayDeque<String> sections = new java.util.ArrayDeque<>();
+        String pendingSection = null;
+        String lastWord = null;
+        int depth = 0;
+        for (T t : toks) {
+            if (t.end >= pos) {
+                break;
+            }
+            if (t.kind.equals("sym")) {
+                if (t.text.equals("{")) {
+                    depth++;
+                    if (depth == 2) {
+                        sections.push(pendingSection == null ? "" : pendingSection);
+                    }
+                } else if (t.text.equals("}")) {
+                    if (depth == 2) {
+                        sections.poll();
+                    }
+                    depth = Math.max(0, depth - 1);
+                }
+            } else if (t.kind.equals("word")) {
+                lastWord = t.text;
+                if (depth == 1) {
+                    pendingSection = t.text;
+                }
+            }
+        }
+        java.util.List<String> candidates = new java.util.ArrayList<>();
+        if (depth == 1) {
+            candidates.addAll(SECTION_WORDS);
+        } else if (depth >= 2) {
+            String section = sections.peek();
+            if ("deps".equals(section)) {
+                if ("for".equals(lastWord)) {
+                    candidates.addAll(DEP_SCOPES);
+                } else if (!"without".equals(lastWord)) {
+                    candidates.add("for");
+                    candidates.add("without");
+                }
+            }
+        }
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String c : candidates) {
+            if (c.startsWith(prefix) && !out.contains(c)) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
     public static HModuleBlock parseHeader(String text) {
         List<T> toks = lex(text);
         if (toks.size() < 2 || !toks.get(0).text.equals("def") || !toks.get(1).text.equals("module")) {
@@ -227,6 +314,9 @@ public final class HModuleBlock {
         }
 
         T next() {
+            if (i >= t.size()) {
+                throw error("module block: unexpected end of file");
+            }
             last = t.get(i++);
             return last;
         }
@@ -306,11 +396,14 @@ public final class HModuleBlock {
                             if (excl) {
                                 next();
                             }
+                            T moduleToken = peek();
                             String moduleName = (excl ? "!" : "") + string();
                             b.modules.add(moduleName);
                             b.moduleEntries.add(new ModuleEntry(moduleName,
                                     moduleStart == null ? -1 : moduleStart.start,
-                                    last == null ? -1 : last.end));
+                                    last == null ? -1 : last.end,
+                                    moduleToken == null ? -1 : moduleToken.start,
+                                    moduleToken == null ? -1 : moduleToken.end));
                             sep();
                         }
                         break;
@@ -321,6 +414,7 @@ public final class HModuleBlock {
                             while (is(".")) {
                                 name.append(next().text).append(next().text);
                             }
+                            int propNameEnd = last == null ? (propStart == null ? -1 : propStart.end) : last.end;
                             boolean dflt = is("?=");
                             if (!dflt && !is("=")) {
                                 throw error("module block: expected '=' or '?=' after prop " + name);
@@ -330,7 +424,7 @@ public final class HModuleBlock {
                             b.props.put(name.toString(), propValue);
                             b.propEntries.add(new PropEntry(name.toString(), propValue, dflt,
                                     propStart == null ? -1 : propStart.start,
-                                    last == null ? -1 : last.end));
+                                    last == null ? -1 : last.end, propNameEnd));
                             if (dflt) {
                                 b.defaultProps.add(name.toString());
                             }
@@ -342,7 +436,10 @@ public final class HModuleBlock {
                             T versionStart = peek();
                             Version v = new Version();
                             v.start = versionStart == null ? -1 : versionStart.start;
+                            T keyToken = peek();
                             v.key = string();
+                            v.keyStart = keyToken == null ? -1 : keyToken.start;
+                            v.keyEnd = keyToken == null ? -1 : keyToken.end;
                             if (is("=") || is("?=")) {
                                 v.defaultOnly = next().text.equals("?=");
                                 v.value = string();
@@ -376,8 +473,11 @@ public final class HModuleBlock {
                                 }
                                 r.annotations.put(an, av);
                             }
+                            T urlToken = peek();
                             r.url = string();
                             r.end = last == null ? r.start : last.end;
+                            r.urlStart = urlToken == null ? -1 : urlToken.start;
+                            r.urlEnd = urlToken == null ? -1 : urlToken.end;
                             b.repositories.add(r);
                             sep();
                         }
@@ -386,12 +486,13 @@ public final class HModuleBlock {
                         while (!is("}")) {
                             T infoStart = peek();
                             String key = next().text;
+                            int infoKeyEnd = last == null ? (infoStart == null ? -1 : infoStart.end) : last.end;
                             expect("=");
                             String infoValue = string();
                             b.info.put(key, infoValue);
                             b.infoEntries.add(new InfoEntry(key, infoValue,
                                     infoStart == null ? -1 : infoStart.start,
-                                    last == null ? -1 : last.end));
+                                    last == null ? -1 : last.end, infoKeyEnd));
                             sep();
                         }
                         break;

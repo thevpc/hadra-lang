@@ -610,7 +610,14 @@ Generator   ::= '(' 'for' Pattern ':' Expr [ 'if' Expr ] ')' Expr … [open]
 
 ```
 NewExpr     ::= 'new' Type '(' [ Argument // ',' ] ')' [ ClassBody ]
+CtorCall    ::= Identifier [ TypeArgs ] '(' [ Argument // ',' ] ')' [ ClassBody ]   (* call-style construction; TypeArgs only for a generic class *)
 ```
+
+`Repo<Customer>()` builds a generic class with explicit type arguments, like `new Repo<Customer>()`.
+`var r = Repo<String>();` is `var Repo<String> r = Repo();`: the arguments are the declaration's
+type, and in any other position (an argument, a field initializer) they are inferred from the
+target. Template instances (`Repo<Cust>()` of an `@template` class, DECISIONS §8) are a different
+mechanism, expanded before parsing.
 
 - `new T(args)` without a body is a legacy alias of `T(args)`.
 - `new T(args) { members }` is the **anonymous-subclass** form, exactly as in Java.
@@ -720,6 +727,13 @@ ForUpdate   ::= Expr // ','
 ```
 
 Parentheses around a condition are optional (§5.5).
+
+A parameter list may end with a variable-arity parameter, `Type... name` (`fun Int sum(Int... xs)`); inside the body it is an array, a call passes any number of arguments (zero included) or one array.
+
+A typed `ForTarget` (`for (String p : items)`) declares the **element** type: the target takes
+the declared type and the expression after `:` is the collection (or iterator, range, map). It is
+the same loop as `for (p : items)` with the element type written out (and converted to when the
+collection's own element type is wider).
 
 ### 8.2 Switch
 

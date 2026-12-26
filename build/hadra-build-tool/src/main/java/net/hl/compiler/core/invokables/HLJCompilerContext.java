@@ -528,6 +528,17 @@ public class HLJCompilerContext extends JCompilerContextImpl {
 //                }
 //            }
 //        }
+        if (all.isEmpty() && project.getMetaPackageType() != null && getCompilationUnit() != null) {
+            // last resort, as for functions: a variable declared at the top level of another file lives in the module class
+            JType metaClass = getContext().types().forNameOrNull(project.getMetaPackageType().getFullName());
+            if (metaClass != null) {
+                for (JField f : metaClass.getDeclaredFields()) {
+                    if (f.name().equals(name) && isVisible(f)) {
+                        all.add(f);
+                    }
+                }
+            }
+        }
         return all.toArray(new JField[0]);
     }
 
@@ -1341,7 +1352,9 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             if (metaClass != null) {
                 for (String nameAlternative : nameAlternatives) {
                     for (JMethod jMethod : metaClass.getDeclaredMethods(namesWithAliases(nameAlternative, null), callArgumentsCount, true)) {
-                        if (isVisible(jMethod)) {
+                        // a function of this very file is reached by the ordinary lexical lookup (generics included); only another file's needs this
+                        String own = getCompilationUnit() == null ? null : getCompilationUnit().getSource().name();
+                        if (isVisible(jMethod) && own != null && jMethod.getSourceName() != null && !own.equals(jMethod.getSourceName())) {
                             acceptable.add(jMethod);
                         }
                     }
@@ -1368,6 +1381,15 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 for (JMethod jMethod : jMethods) {
                     acceptable.add(jMethod);
                     failInfo.addAvailable(jMethod);
+                }
+                if (jMethods.length == 0 && getOrCreateType(((HNDeclareType) jNode)).isInterface()) {
+                    // an interface has no superclass in the type model, yet its default methods call `getClass()`, `hashCode()`… of Object
+                    for (JMethod jMethod : JTypeUtils.forObject(getContext().types()).getDeclaredMethods(nameAlternatives, callArgumentsCount, true)) {
+                        if (!jMethod.isStatic()) {
+                            acceptable.add(jMethod);
+                            failInfo.addAvailable(jMethod);
+                        }
+                    }
                 }
             }
         }

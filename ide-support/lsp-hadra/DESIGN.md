@@ -246,7 +246,12 @@ read-only external symbols:
 
 - JDK/Nuts `JType`, `JMethod`, `JConstructor` and `JField` elements behind
   identifiers/type tokens become symbols with their compiler signature, owner
-  type and return type;
+  type and return type; external types are keyed by their raw full name so
+  import occurrences (`import java.util.List;`) and parameterized usages
+  (`List<String>`) resolve to the same external symbol; imports are resolved
+  through the compiler language's type lookup and report no local definition,
+  refuse rename, participate in type references and get `class`/`interface`
+  semantic tokens;
 - hover shows the compiler signature/type, semantic tokens highlight library
   methods/types, and in-project references can locate uses of the same
   external symbol;
@@ -284,14 +289,35 @@ read-only external symbols:
   instead the plugin asks the compiler's own `HModuleBlock` parser:
   - `HLSPCompiler.diagnoseModule` reports positioned `HL_MODULE` diagnostics
     (bad coordinates/scopes/sections/duplicate sections/unclosed blocks);
+    truncated buffers while typing report an `HL_MODULE` diagnostic at the last
+    compiler token instead of throwing, and unexpected runtime parser failures
+    are converted to a diagnostic so the LSP request stays healthy;
   - `HLSPCompiler.moduleSymbols` returns the module root (identity artifact +
     `com.example:app#1.0` detail), its top-level sections (`deps`, `modules`,
     `props`, `versions`, `repositories`, `info`, `maven`), and their entries
     (dependencies with scope/optional detail, module references, properties,
     version entries, repositories, info keys, maven fragment) with compiler
     token ranges, so document symbols work at section and entry level;
-  - module-specific completion/hover remains deferred until the module AST
-    exposes a reusable completion/expression view;
+  - module completion uses `HModuleBlock.completeWords` (its own lexer and
+    brace/section stack): top-level section names inside the module block and
+    dependency scope words after `for` in `deps`;
+  - module hover uses `HLSPCompiler.moduleSymbolAt` to show the innermost
+    module root/section/entry detail (identity, dependency coordinate/scope,
+    property, version, repository, info, maven) with its selection range;
+  - module semantic tokens come from `HLSPCompiler.moduleTokens` (module
+    identity/version/repository/maven string ranges, section keywords,
+    dependency/module-reference namespaces, property/info keys from the
+    compiler's `HModuleBlock` token ranges);
+  - module `definition` resolves:
+    - a dependency coordinate `group:artifact` to the sibling workspace
+      module's `module.hl` identity range (workspace root found from the
+      descriptor tree, candidates parsed with `HModuleBlock`);
+    - a `modules { "name" }` entry to `<name>/module.hl`'s identity range;
+  - module `references` resolves a dependency coordinate, module identity or
+    module reference to the workspace module identity and every dependency /
+    aggregator reference to that module (optionally excluding the identity
+    declaration);
+  - other module features can extend that compiler-side view;
 - synthetic compiler nodes (generated enum `valueOf`/`values` helpers and their
   parameters) reuse the enum's declaration token; the model skips declarations
   whose token already belongs to another symbol, skips compiler-internal
@@ -319,10 +345,12 @@ read-only external symbols:
   - resolved library symbols (`Integer.parseInt`, `List`, `ArrayList`,
     `String.length`, `Math.max`) for hover, references, semantic tokens and
     safe rename refusal, plus parameterized local-type resolution/rename;
+  - imported types (`import java.util.List;`) hover, reference, semantic-token
+    and safe-rename behavior;
   - workspace `module.hl` descriptors staying separate from sibling code
     sources, producing no false diagnostics when valid, producing located
-    `HL_MODULE` diagnostics through `HModuleBlock` when malformed, and exposing
-    module/section/entry document symbols with source ranges;
+    `HL_MODULE` diagnostics through `HModuleBlock` when malformed or truncated,
+    and exposing module/section/entry document symbols with source ranges;
   - module code files without their own dialect directive inheriting v1 from
     the sibling `module.hl` descriptor (diagnostics, symbols, definition);
   - enum declarations/constants resolving without synthetic helper symbols or

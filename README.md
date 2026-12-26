@@ -1,196 +1,161 @@
-# hadra-lang
-``HadraLang`` is a new ``GPL`` for ``DSL``, multi paradigm, statically typed, transpiled, programming language that is very inspired from Java, C\#, C++, Scala, Kotlin and Haskell among other programming languages around. HadraLang (or **HL**) compiles mainly to java source code or directly to java bytecode. By ``GPL`` for ``DSL`` we mean a General Purpose Programming language that makes it easy to be used as a Domain Specific Language in a range of domains.
+# Hadra Lang
 
+**A small, extensible JVM language for building domain-specific languages.**
 
-``HadraLang`` is intended to be
+Hadra Lang (**HL**) is a statically typed, multi-paradigm language that compiles to Java source or bytecode and interoperates fully with the Java ecosystem. It keeps a small, stable kernel and builds the rest (operators, control constructs, even `if` and `for`) from the same extension mechanisms it hands to you.
 
-* easy to learn for DSL users
-* more precise semantics
-* with better (not more) checking : compiler should do more work
-* focus conciseness : write less, do more
-* promote readability : meaningful statements
-* enable extensibility : always make room for extensions
+> **Status: experimental.** HL is not production ready. [`doc/STATUS.md`](doc/STATUS.md) records what has been compiled, run and verified, and what has not. Read it before starting a project.
 
-HadraLang also brings features like
+---
 
-* Dependency Management native support: Versioning and dependencies included in the language itself
-* Single file project : In a single file you can declare your classes and even your project dependencies.
-* Embeddable scripting: you can include multiple languages in the the very same file
-* Transpillable to other Languages: Mainly Hadra Lang is transpilled to Java and/or compiled to Java byte code but we can think of other languages too.
-* Preprocessing : The build process executes HadraLang scripts and makes room for dynamic dependencies management for instance
-* Operator overloading with unicode support : Besides traditional operator overloading support, we can redefine `√`, `∛` or even superscripts/subscripts to help writing things like `A⁴` or `B₂` 
-* Extension of existing classes: This is equivalent to Kotlin Extension Functions or C# Extension Methods
-* Extension of control statements (you can redefine the `if`, `for` and `while` constructs, as a matter of fact, you can extend any control statement)
-* `null` safety operators
-* Checked and unchecked calls: this is kind of using reflection (Runtime Resolution and Execution) while writing simply the code as if it was to be compiled
-* Tuples and Range support: tuples and ranges are part of the language SDK to help manipulate bulk data.
+## Why HL
 
-=== Why do we need another Programming Language?
-``HadraLang`` was first designed as a backing scripting language for "Hadrumaths", a java/scala scientific library which is mainly an algebraic calculus library, and was intended to be a replacement of the scripting facilities implemented earlier in scala. Java and Scala are very powerful programming languages however code can get very verbose or very complicated sooner or later.        
-Initially, ``HadraLang`` was implemented as a simple imperative programming language with operator overloading, implicit conversions, and extension functions with support for unicode operators (used in algebraic calculus). There we have seen the potentials of such programming language as a ``GPL``. We tried re-designing the language to make of it a multi-paradigm programming language.
+Java and Scala are powerful, but code gets verbose or complicated sooner or later. HL began as the scripting language of [Hadrumaths](https://github.com/thevpc/hadrumaths), a scientific library for algebraic calculus. That work showed that a language with open operators and extension functions suits any domain whose notation differs from a general-purpose language's.
 
-DISCLAIMER
------------
-HadraLang is not yet production ready, we are still trying things and features to make it helpful.
+HL asks one question: **what if the language bent to the domain, instead of the domain bending to the language?**
 
-EXAMPLES
------------
+## Design principles
 
-A Hello World application is simply a file you can name "hello.hl" containing the following:
+| | Principle | In practice |
+|---|---|---|
+| **D1** | **DSL first** | Building DSLs is a primary use case. |
+| **D2** | **Syntax is extensible at compile time** | Extensions load through the preprocessing layer and are distributed and versioned with [Nuts](https://github.com/thevpc/nuts). |
+| **D3** | **Constructs are not keywords** | `if`, `while`, `for`, `switch` and `try` are constructs that can be overloaded or replaced. |
+| **D4** | **Minimal kernel** | The kernel only bootstraps, parses, binds, type-checks and lowers. Modifiers are annotations. |
+| **D5** | **Open operators** | Operators are declarations, not a closed set, and may be Unicode or mathematical symbols. |
+| **D6** | **Openness and adaptation** | Values and types adapt to other types explicitly, deterministically and at a known cost. |
+| **D7** | **Predictable implementation** | Performance-relevant choices can be declared and verified by the compiler, not guessed. |
+
+Beyond these: more precise semantics, better checking (the compiler does more work, you write no more), conciseness (write less, do more), and readability (meaningful statements).
+
+The full design is in the [language specification](doc/spec/HL-SPEC.md).
+
+## A taste of HL
+
+Everything below is from the Standard Dialect v1, and what the current compiler reads of it is listed in [`doc/STATUS.md`](doc/STATUS.md).
+
+**Hello world** is a one-line file, `hello.hl`:
 
 ```java
-    println("Hello world");  
+println("Hello world");
 ```
 
-Of course, a single file can include all multiple classes, functions and even project declaration with required dependencies.
-Here is a snippet of the one file project in Hadra-lang
+**Domain notation** comes from operator declarations and extension functions:
 
 ```java
-    package my-appcom.com.mycompany:my-app#1.0{
-       import package junit:junit#5.0 for test;
-    }
-  
-    fun void main(String[] args){
-       var a=1î+2;
-       var b=1î+2;
-       println(a+b);
-       (a,b)=(b,a); // using Tuples to swap a and b
-       String[] t=(for i:[1..10] String(i*2));
-       int x=try int(t[0]); //convert first element and catch exception
-    }
-
-    Complex î=Complex(0,1);
-
-    class Complex(double real,double imag){
-      contructor(double)->this(value,0);
-      fun abs -> sqrt(real²+imag²);
-      fun operator this+Complex -> Complex(this.real+value.real,this.imag+value.imag);
-      fun operator this*double -> Complex(this.real*value,this.imag*value);
-      fun operator double*this -> Complex(this.real*value,this.imag*value);
-    }
-```
-
-The following is an example of a simple function declaration:
-
-```java
-var h=m(3);
-fun m(int x) -> x+1;
-```
-
-The following creates an array of 4 elements, each containing the value 3
-
-```java
-fun m(int x)-> x+1;
-int[m(3)] h(3);
-```
-
-The following replaces 'abcd' by 'dcbd'
-
-```java
-StringBuilder s('hello');
-s[0..2]=s[3..1];
-```
-
-
-The following shows constructing and destructing tuples
-
-```java
-package aa.bb:cc#1.0;
-
-fun Tuple<int,int> m() -> (1,2);
-fun Tuple<int,int> n() -> (3,4);
-fun Tuple<int,Tuple<int,int>> p() -> (1,(2,3));
-
-//global
-int a=3;
-int b,c=4;
-int d,e;
-(d,e)=m();
-var (f,g)=n();
-int h,i=a;
-var (v1,(v2,v3))=p();
-
-fun void methodExample(){
-    int a,b;
-    (a,b)=m();
-    var (c,d)=n();
-    var (a1,(a2,a3))=p();
+@value type class Money(Long cents, String currency) {
+    def op Money (this + Money) { require(currency == value.currency, "currency mismatch"); }
+    def op Money (this * Int)   -> Money(cents * value, currency);
+    def op Money (Int * this)   -> this * value;
 }
 
-
-class test.ClassExample{
-    int a=3;
-    int b,c=4;
-    int d,e;
-    (d,e)=m();
-    var (f,g)=n();
-    int h,i=a;
-    var (v1,(v2,v3))=p();
-
-    static int sa=3;
-    static int sb,sc=4;
-    static int sd,se;
-    (sd,se)=m();
-    static var (sf,sg)=n();
-    static int sh,si=sa;
-    static var (sv1,(sv2,sv3))=p();
-}
-
+fun Bool String.isBlank() -> length() == 0;     // extension function
 ```
 
-The following example demonstrates null de-referencing. It shows how we can get the value of the 
-expression 'a.b.c.s' if none is null and falls back to "Hello" if any is null.
+**Tuples, ranges, null safety and pattern switches** are part of the language:
 
- ```java
-    int v=a?.b?.c?.five;
-    String s=a?.b?.c?.s??"Hello";
-    println("s="+s);
+```java
+var (q, r) = divmod(17, 5);                     // destructuring
+(a, b) = (b, a);                                // swap
 
-```
+String s = user?.address?.city ?? "unknown";    // null-safe navigation
 
-This example shows how powerful switch can be to replace multiple if statements!
-
- ```java
-double x=3.0;
-switch(y=x*2){
-    case 2|3+1..6|10:{
-        println("two or four to six or ten");
-    }
-    case 3.0:{
-        println("three");
-    }
-    default:{
-        println(y);
-    }
-}
-int result=switch (x=Math.random) {
-    if x <0.1 : 1;
-    if x in 0.1..<0.2 : 2;
-    if x !in 0.5<..<0.6 : 3;
-    if 0.2<x<0.3 : 4;
-    default: 4;
-};
-
-Class x=String.class;
-int r=switch x{
-    case Integer:1;
-    case CharSequence:2;
-    default:3;
+int kind = switch (x) {
+    case 2, 3+1..6, 10 -> 1;                    // alternatives and ranges
+    case is String v   -> v.length();           // type patterns
+    default            -> 0;
 };
 ```
 
-more examples under [examples folder](build/hadra-build-tool/src/test/resources/net/hl/test/compiler/examples/README.md)
-more documentation under in the [open ebook](doc/ebook/hadra-lang-book.md)
+**Your own control constructs** need no compiler change. Mark a function `@construct`:
 
+```java
+@construct fun void retry(int times, Runnable body, Runnable else_) {
+    for (int k = 0; k < times; k++) { body.run(); }
+    else_.run();
+}
 
-HOW TO TEST HADRA LANG
-----------------------
-The simplest way to test HadraLang is to run the unit tests of the 'build/hadra-build-tool' project.
+retry 3 { work(); } else { giveUp(); }
+```
 
-Alternatively you, you can install `hl` using nuts package manager (https://github.com/thevpc/nuts) 
+**Architecture rules are code.** Roles, contracts and layers are checked at compile time:
+
+```java
+def layers App strict { Web > Service > Repository }
+```
+
+**A project fits in one file.** Coordinates and dependencies are declared in a module header:
+
+```java
+def module "org.example:shopkit#1.0" {
+    deps {
+        "net.thevpc.nuts:nuts#1.2.0";
+        "org.junit.jupiter:junit-jupiter#5.10.2" for test;
+    }
+}
+```
+
+More programs live in [`doc/examples`](doc/examples): `shopkit`, `calc`, `inventory`, `jobs`, `ledger`, `pipeline`, `wordstat` and `workspace`.
+
+## Features
+
+**Language**
+- Multi-paradigm and statically typed, with Java-compatible generics, classes, interfaces and enums
+- Open operators with Unicode support, including prefix, postfix, around and mixfix forms (`n!`, `|x|`, `m[i, j]`)
+- Extension functions and open enums
+- Overridable `if`, `while` and `for`, plus user-defined constructs and quantifiers
+- Compile-time templates (`@template`)
+- `for` and `try` as expressions, with `yield`
+- Tuples, ranges (`a..b step n`), chained comparisons (`0 < r <= 10`) and null-safety operators
+- `@value` classes with structural equality
+
+**Project and tooling**
+- Dependencies and versions declared in the language itself, with Maven POM synchronization
+- A preprocessing step that can run HL scripts, so dependencies can be dynamic
+- Output as Java source or bytecode
+- Editor support in progress: the `*.hl` language-server plugin ([`lsp-hadra`](ide-support/lsp-hadra)) runs on the [NLSP](https://github.com/thevpc/nlsp) host, alongside editor integrations under [`ide-support`](ide-support)
+
+## Direction
+
+The goal is a **Standard Dialect v1** built with the same extension mechanisms it exposes, so the language you use and the language you extend are one.
+
+Today the compiler implements the legacy dialect, and v1 is read by a front end that rewrites v1 source into it before parsing. The examples in `doc/examples` compile and run through that path and are checked by the test suite.
+
+The remaining work is tracked, with the checks and features that are accepted but not yet enforced, in the *Known gaps* of [`doc/STATUS.md`](doc/STATUS.md) and in [`doc/spec/TODO.md`](doc/spec/TODO.md). Both are the authority on what is missing.
+
+## Getting started
+
+HL is distributed through the [Nuts](https://github.com/thevpc/nuts) package manager:
 
 ```shell
-echo 'println("hello world");' > your-file.hl 
+echo 'println("hello world");' > hello.hl
 nuts install hl
-nuts hl your-file.hl
+nuts hl hello.hl
 ```
+
+The sources are a Maven multi-module project (see the root `pom.xml`).
+
+The best way to see what works is to run the unit tests of [`build/hadra-build-tool`](build/hadra-build-tool): `TestEndToEnd` compiles HL programs, runs them and compares their output.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| [`lib/hadra-lang`](lib/hadra-lang) | Runtime library (`net.hl.lang`) |
+| [`build/hadra-build-tool`](build/hadra-build-tool) | The compiler and its test suite |
+| [`build/hl`](build/hl) | The `hl` command-line tool |
+| [`build/hadra-maven-plugin`](build/hadra-maven-plugin) | Maven integration |
+| [`ide-support`](ide-support) | Editor and IDE integrations, and the `lsp-hadra` plugin for the [NLSP](https://github.com/thevpc/nlsp) host |
+| [`doc`](doc) | Specification, grammar, status, examples and the [open ebook](doc/ebook/hadra-lang-book.md) |
+
+## Documentation
+
+- [Status, measured](doc/STATUS.md): what is implemented and verified today
+- [Language specification](doc/spec/HL-SPEC.md): architecture, kernel and extension model
+- [Standard Dialect v1 decisions](doc/spec/HL-DIALECT-V1-DECISIONS.md) and [grammar](doc/spec/HL-GRAMMAR.md)
+- [Modules design](doc/spec/HL-MODULES-DESIGN.md) and [CLI](doc/spec/HL-CLI.md)
+- [Compiler examples](build/hadra-build-tool/src/test/resources/net/hl/test/compiler/examples/README.md)
+
+## Contributing
+
+HL is early and its design is open. Issues, experiments and DSL use cases are welcome, and a DSL you could not express cleanly is the most useful report.

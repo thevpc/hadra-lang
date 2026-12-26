@@ -667,6 +667,85 @@ public final class HLSPCompiler {
         return out;
     }
 
+    /** Innermost module symbol (section/entry/module root) containing the offset. */
+    public static Symbol moduleSymbolAt(Source source, int offset) {
+        Symbol best = null;
+        for (Symbol symbol : moduleSymbols(source)) {
+            if (offset >= symbol.start && offset <= symbol.end) {
+                if (best == null || (symbol.end - symbol.start) < (best.end - best.start)) {
+                    best = symbol;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Semantic token ranges derived from the compiler's module descriptor model. */
+    public static List<Token> moduleTokens(Source source) {
+        if (source == null || source.text == null || source.text.isBlank()) {
+            return Collections.emptyList();
+        }
+        HModuleBlock block;
+        try {
+            block = HModuleBlock.parseHeader(source.text);
+        } catch (RuntimeException ex) {
+            return Collections.emptyList();
+        }
+        if (block == null) {
+            return Collections.emptyList();
+        }
+        List<Token> out = new ArrayList<>();
+        addModuleToken(out, source.text, block.identityStart, block.identityEnd, "string");
+        for (HModuleBlock.Section section : block.sections) {
+            addModuleToken(out, source.text, section.start,
+                    Math.min(section.end, section.start + section.name.length()), "keyword");
+        }
+        for (HModuleBlock.Dep dep : block.deps) {
+            addModuleToken(out, source.text, dep.start, dep.end, "namespace");
+        }
+        for (HModuleBlock.ModuleEntry entry : block.moduleEntries) {
+            addModuleToken(out, source.text, entry.nameStart, entry.nameEnd, "namespace");
+        }
+        for (HModuleBlock.PropEntry prop : block.propEntries) {
+            addModuleToken(out, source.text, prop.start, prop.nameEnd, "property");
+        }
+        for (HModuleBlock.Version version : block.versions) {
+            addModuleToken(out, source.text, version.keyStart, version.keyEnd, "string");
+        }
+        for (HModuleBlock.Repo repo : block.repositories) {
+            addModuleToken(out, source.text, repo.urlStart, repo.urlEnd, "string");
+        }
+        for (HModuleBlock.InfoEntry info : block.infoEntries) {
+            addModuleToken(out, source.text, info.start, info.keyEnd, "property");
+        }
+        addModuleToken(out, source.text, block.mavenStart, block.mavenEnd, "string");
+        return out;
+    }
+
+    private static void addModuleToken(List<Token> out, String text, int start, int end, String kind) {
+        if (start < 0 || end <= start || start >= text.length()) {
+            return;
+        }
+        int e = Math.min(end, text.length());
+        if (e <= start) {
+            return;
+        }
+        out.add(new Token(text.substring(start, e), start, e, kind));
+    }
+
+    /** Compiler lexer/section-based completions for a module descriptor. */
+    public static List<CompletionItem> completeModule(Source source, int offset) {
+        if (source == null || source.text == null) {
+            return Collections.emptyList();
+        }
+        List<CompletionItem> out = new ArrayList<>();
+        for (String word : HModuleBlock.completeWords(source.text, offset)) {
+            String detail = "module keyword";
+            out.add(new CompletionItem(word, word, detail, detail, "keyword"));
+        }
+        return out;
+    }
+
     private static void addModuleEntry(List<Symbol> out, int next, String sourceName, String parentId,
                                        String name, String kind, String detail, int start, int end) {
         if (start < 0 || end <= start) {
@@ -699,6 +778,14 @@ public final class HLSPCompiler {
                     ex.start, ex.end, true));
         } catch (IllegalArgumentException ex) {
             return List.of(new Diagnostic(source.name, "HL_MODULE", ex.getMessage(), 0,
+                    Math.min(1, source.text.length()), true));
+        } catch (RuntimeException ex) {
+            String message = ex.getMessage();
+            if (message == null || message.isBlank()) {
+                message = ex.getClass().getSimpleName();
+            }
+            return List.of(new Diagnostic(source.name, "HL_MODULE",
+                    "module parse failure: " + message, 0,
                     Math.min(1, source.text.length()), true));
         }
     }
@@ -1004,13 +1091,14 @@ public final class HLSPCompiler {
                 return;
             }
             if (node instanceof HNDeclareMetaPackage) {
-                HNDeclareMetaPackage mp = (HNDeclareMetaPackage) node;
-                if (mp.getBody() != null) {
-                    visit(mp.getBody(), sourceName, ctx);
-                }
+                visitMetaPackage((HNDeclareMetaPackage) node, sourceName, ctx);
                 return;
             }
-            if (node instanceof HNImport || node instanceof HNMetaPackageId
+            if (node instanceof HNImport) {
+                visitImport((HNImport) node, sourceName, ctx);
+                return;
+            }
+            if (node instanceof HNMetaPackageId
                     || node instanceof HNMetaPackageGroup || node instanceof HNMetaPackageArtifact
                     || node instanceof HNMetaPackageVersion) {
                 return;
@@ -1498,6 +1586,129 @@ public final class HLSPCompiler {
             }
         }
 
+        void visitMetaPackage(HNDeclareMetaPackage node, String sourceName, Ctx ctx) {
+            if (node == null) {
+                return;
+            }
+            HNMetaPackageId moduleId = node.getModuleId();
+            HNode nameNode = null;
+            String packageName = null;
+            if (moduleId != null) {
+                HNMetaPackageGroup group = moduleId.getGroup();
+                if (group != null && group.getStartToken() != null) {
+                    nameNode = group;
+                    packageName = String.valueOf(group);
+                } else {
+                    nameNode = moduleId;
+                    packageName = String.valueOf(moduleId);
+                }
+            }
+            if (packageName != null && !packageName.isEmpty() && nameNode != null) {
+                JToken startToken = nameNode.getStartToken();
+                JToken endToken = nameNode.getEndToken();
+                if (startToken != null && !isGeneratedToken(sourceName, startToken)) {
+                    int start = tokenStart(sourceName, startToken, 0);
+                    int end = tokenEnd(sourceName, endToken, start + packageName.length());
+                    String original = sourceTexts.get(sourceName);
+                    boolean matches = original == null
+                            || (start >= 0 && end <= original.length()
+                            && original.substring(start, end).equals(packageName));
+                    if (matches) {
+                        Symbol target = external("package|" + packageName, packageName,
+                                "package", "package " + packageName, null, "", -1);
+                        if (target != null) {
+                            occurrences.add(new Occurrence(sourceName, start, end, target.id, false));
+                        }
+                    }
+                }
+            }
+            if (node.getBody() != null) {
+                visit(node.getBody(), sourceName, ctx);
+            }
+        }
+
+        void visitImport(HNImport node, String sourceName, Ctx ctx) {
+            if (node == null) {
+                return;
+            }
+            String value = node.getValue();
+            if (value == null || value.isEmpty() || value.indexOf(':') >= 0) {
+                return;
+            }
+            if (value.endsWith(".*")) {
+                String packageName = value.substring(0, value.length() - 2);
+                if (packageName.isEmpty()) {
+                    return;
+                }
+                Symbol target = external("package|" + packageName, packageName,
+                        "package", "import package " + packageName + ".*", null, "", -1);
+                if (target == null) {
+                    return;
+                }
+                JToken startToken = node.getStartToken();
+                JToken endToken = node.getEndToken();
+                if (startToken == null) {
+                    return;
+                }
+                int from = tokenStart(sourceName, startToken, 0);
+                int to = tokenEnd(sourceName, endToken, from);
+                String original = sourceTexts.get(sourceName);
+                int start = -1;
+                if (original != null && from >= 0 && to <= original.length()) {
+                    int found = original.indexOf(packageName, from);
+                    if (found >= 0 && found + packageName.length() <= to) {
+                        start = found;
+                    }
+                }
+                if (start >= 0) {
+                    occurrences.add(new Occurrence(sourceName, start,
+                            start + packageName.length(), target.id, false));
+                }
+                return;
+            }
+            int dot = value.lastIndexOf('.');
+            String simple = dot >= 0 ? value.substring(dot + 1) : value;
+            if (simple.isEmpty()) {
+                return;
+            }
+            Symbol target = findType(value);
+            if (target == null) {
+                try {
+                    JType importedType = language.types().forName(value);
+                    target = externalTypeSymbol(importedType);
+                } catch (Throwable ignored) {
+                    target = null;
+                }
+            }
+            if (target == null) {
+                return;
+            }
+            JToken startToken = node.getStartToken();
+            JToken endToken = node.getEndToken();
+            if (startToken == null) {
+                return;
+            }
+            int from = tokenStart(sourceName, startToken, 0);
+            int to = tokenEnd(sourceName, endToken, from);
+            String original = sourceTexts.get(sourceName);
+            int start = -1;
+            if (original != null && from >= 0 && to <= original.length() && to > from) {
+                int found = original.lastIndexOf(simple, to - simple.length());
+                if (found >= from && found + simple.length() <= to) {
+                    start = found;
+                }
+            }
+            if (start < 0) {
+                start = tokenStart(sourceName, endToken, from);
+            }
+            if (start < 0 || start >= (original == null ? Integer.MAX_VALUE : original.length())
+                    || isGeneratedToken(sourceName, startToken)) {
+                return;
+            }
+            occurrences.add(new Occurrence(sourceName, start, start + simple.length(),
+                    target.id, false));
+        }
+
         void visitExtends(HNExtends node, String sourceName, Ctx ctx) {
             if (node == null) {
                 return;
@@ -1659,7 +1870,7 @@ public final class HLSPCompiler {
                 }
             }
             String detail = primitive ? "type " + full : "type " + kind + " " + full;
-            return external("type|" + kind + "|" + full, simple, kind, detail,
+            return external("type|" + kind + "|" + rawFull, simple, kind, detail,
                     primitive ? null : rawFull, "", -1);
         }
 

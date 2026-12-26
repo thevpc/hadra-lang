@@ -1330,6 +1330,16 @@ public class HStage05CallResolver extends HStageType2 {
             }
         } else {
             JType identifierType = node.getIdentifierType();
+            if (node.getAssignOperator() != null && node.getAssignOperator().isImage(":") && initValue != null) {
+                // `for (String p : items)`: the declared type is the element's, the initializer is the collection
+                for (HNDeclareTokenIdentifier dti : HNodeUtils.flatten(node.getIdentifierToken())) {
+                    if (dti.getElement() instanceof HNElementLocalVar) {
+                        ((HNElementLocalVar) dti.getElement()).setEffectiveType(identifierType);
+                    }
+                }
+                node.setEffectiveIdentifierType(identifierType);
+                return true;
+            }
             applyDeclareTokenType(node, JTypePattern.of(identifierType), compilerContext);
         }
         if (initValue != null && node.getIdentifierType() != null) {
@@ -1667,7 +1677,10 @@ public class HStage05CallResolver extends HStageType2 {
         }
         JType ret = generic instanceof DefaultJRawMethod ? ((DefaultJRawMethod) generic).getGenericReturnType() : jm.getReturnType();
         HNode[] nodes = em.getArgNodes();
-        JType[] params = !converted ? jm.getSignature().argTypes()
+        JType[] params = !converted
+                ? (generic instanceof DefaultJRawMethod && ((DefaultJRawMethod) generic).getGenericSignature() != null
+                        && ((DefaultJRawMethod) generic).getGenericSignature().argTypes().length == jm.getSignature().argTypes().length
+                        ? ((DefaultJRawMethod) generic).getGenericSignature().argTypes() : jm.getSignature().argTypes())
                 : generic instanceof DefaultJRawMethod && ((DefaultJRawMethod) generic).getGenericSignature() != null
                 ? ((DefaultJRawMethod) generic).getGenericSignature().argTypes()
                 : generic.getSignature().argTypes();
@@ -1949,6 +1962,32 @@ public class HStage05CallResolver extends HStageType2 {
         }
     }
 
+    /** the closest supertype two types share: a common superclass other than Object, else a shared interface, else Object */
+    private static JType commonSuperType(JType a, JType b) {
+        for (JType c = a.getSuperType(); c != null && !c.getName().equals("java.lang.Object"); c = c.getSuperType()) {
+            if (c.isAssignableFrom(b)) {
+                return c;
+            }
+        }
+        java.util.ArrayDeque<JType> queue = new java.util.ArrayDeque<>();
+        for (JType c = a; c != null; c = c.getSuperType()) {
+            queue.addAll(java.util.Arrays.asList(c.getInterfaces()));
+        }
+        while (!queue.isEmpty()) {
+            JType i = queue.poll();
+            if (i.isAssignableFrom(b)) {
+                return i;
+            }
+            queue.addAll(java.util.Arrays.asList(i.getInterfaces()));
+        }
+        for (JType c = a; c != null; c = c.getSuperType()) {
+            if (c.getName().equals("java.lang.Object")) {
+                return c;
+            }
+        }
+        return a;
+    }
+
     private static void bindTypeVariables(JType param, JType arg, JTypeVariable[] vars, Map<String, JType> bound, int depth) {
         if (param == null || arg == null || depth > 8) {
             return;
@@ -1967,6 +2006,13 @@ public class HStage05CallResolver extends HStageType2 {
                 if (v.getName().equals(pv.getName())) {
                     if (!bound.containsKey(v.getName()) && !(arg instanceof JTypeVariable)) {
                         bound.put(v.getName(), arg.isPrimitive() ? arg.boxed() : arg);
+                    } else if (bound.containsKey(v.getName()) && !(arg instanceof JTypeVariable)) {
+                        // `List.of(Circle(), Rect())`: the variable is the types' closest common supertype, not the first one met
+                        JType had = bound.get(v.getName());
+                        JType now = arg.isPrimitive() ? arg.boxed() : arg;
+                        if (!had.isAssignableFrom(now)) {
+                            bound.put(v.getName(), now.isAssignableFrom(had) ? now : commonSuperType(had, now));
+                        }
                     }
                     return;
                 }

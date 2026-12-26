@@ -2635,6 +2635,9 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         );
         h.setAnnotations(HNAnnotationList.toArray(pdic.annotations));
         h.setInitValue(val);
+        if (pdic.tt != null && pdic.tt.type != null && pdic.tt.type.isVarArg()) {
+            h.setVarArg(true);// `Int... xs`: kept on the declaration, the type token is resolved to an array later
+        }
         if (pdic.tt == null || pdic.tt.typeToken == null) {
             h.setIdentifierTypeNode(null);
         } else {
@@ -2836,7 +2839,6 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             //parseParsList failed
             f.setArguments(new ArrayList<>());
         }
-//        System.out.println(f.toString());
         f.setReturnTypeName(type);
         f.setAnnotations(HNAnnotationList.toArray(annotations));
         boolean hasSig = true;

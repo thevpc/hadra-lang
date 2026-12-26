@@ -97,6 +97,9 @@ public class HGenCompilationUnitContext {
                         }
                         String full=ns;
                         String simpleName = sb.toString();
+                        // a nested type (`Map.Entry`) is imported through its outermost class: `import java.util.Map;`
+                        String outer = simpleName.indexOf('.') < 0 ? simpleName : simpleName.substring(0, simpleName.indexOf('.'));
+                        String nestedTail = simpleName.substring(outer.length());
                         if (full.isEmpty()) {
                             full = simpleName;
                         } else {
@@ -125,14 +128,15 @@ public class HGenCompilationUnitContext {
                                 return simpleName;
                             }
                         }else{
-                            if (simpleToFullImport.containsKey(simpleName)) {
-                                if (full.equals(simpleToFullImport.get(simpleName))) {
+                            String fullOuter = full.substring(0, full.length() - nestedTail.length());
+                            if (simpleToFullImport.containsKey(outer)) {
+                                if (fullOuter.equals(simpleToFullImport.get(outer))) {
                                     return simpleName;
                                 } else {
                                     return full;
                                 }
                             } else {
-                                simpleToFullImport.put(simpleName, full);
+                                simpleToFullImport.put(outer, fullOuter);
                                 return simpleName;
                             }
                         }

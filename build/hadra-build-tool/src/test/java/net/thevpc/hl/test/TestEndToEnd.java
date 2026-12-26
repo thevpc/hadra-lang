@@ -752,6 +752,63 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TopLevelVariablesAreVisibleFromOtherFilesAndPackages() {
+        expectSources("21\n",
+                "@dialect prelude;\nvar Int rate = 7;\nprintln(Item(3).total());\n",
+                "@dialect prelude;\ntype class Item(Int qty) { fun Int total() -> qty * rate; }\n");
+        expectSources("21\n",
+                "@dialect prelude;\npackage shop.app;\nimport shop.model.*;\nvar Int rate = 7;\nprintln(Item(3).total());\n",
+                "@dialect prelude;\npackage shop.model;\ntype class Item(Int qty) { fun Int total() -> qty * rate; }\n");
+    }
+
+    @Test
+    public void dialectV1ThreePackageProject() {
+        expectSources("n=2 total=160 fee=16\nHL/BOOK/100\n",
+                "@dialect prelude;\npackage app;\nimport lib.model.*;\nimport lib.store.*;\nvar Int feePct = 10;\nfun Int fee(Int t) -> t * feePct / 100;\nvar s = Store();\ns.add(Book(\"HL\", 50));\ns.add(Book(\"Nuts\", 30));\nprintln(s.report());\nprintln(s.items.get(0).describe());\n",
+                "@dialect prelude;\npackage lib.model;\ntype enum Kind { BOOK, TOY }\ntype interface Priced { fun Int price(); }\n@abstract type class Product(String name, Kind kind) : Priced {\n    fun String describe() -> name + \"/\" + kind + \"/\" + price();\n}\ntype class Book(String name, Int pages) : Product(name, Kind.BOOK) {\n    fun Int price() -> pages * 2;\n}\n",
+                "@dialect prelude;\npackage lib.store;\nimport lib.model.*;\nimport java.util.*;\ntype class Store() {\n    var List<Product> items = ArrayList();\n    fun void add(Product p) { items.add(p); }\n    fun Int total() { var Int t = 0; for (Product p : items) { t += p.price(); } return t; }\n    fun String report() -> \"n=\" + items.size() + \" total=\" + total() + \" fee=\" + fee(total());\n}\n");
+    }
+
+    @Test
+    public void forEachWithADeclaredElementType() {
+        expect("import java.util.*;\nList<String> items = ArrayList();\nitems.add(\"ab\");\nitems.add(\"cde\");\nint t = 0;\nfor (String p : items) { t += p.length(); }\nprintln(t);", "5\n");
+    }
+
+    @Test
+    public void dialectV1ShopProjectWithGenericsLambdasAndPackages() {
+        expectSources("o1 45.00 ok\no2 99.99 refused\nnot found: zz\n[ANA]\ntwo\n",
+                "@dialect prelude;\npackage shop.data;\nimport java.util.*;\ntype class NotFound(String what) : RuntimeException(\"not found: \" + what);\ntype class Repo<T>() {\n    var Map<String, T> byId = HashMap();\n    fun void put(String id, T v) { byId.put(id, v); }\n    fun T get(String id) {\n        var T v = byId.get(id);\n        if (v == null) throw NotFound(id);\n        return v;\n    }\n    fun List<T> all() -> ArrayList(byId.values());\n    fun Int size() -> byId.size();\n}\n",
+                "@dialect prelude;\npackage shop.domain;\nimport shop.data.*;\nimport java.util.*;\n@value type class Money(Int cents) {\n    def op Money (this + Money) -> Money(cents + value.cents);\n    fun String toString() -> cents / 100 + \".\" + (cents % 100 < 10 ? \"0\" : \"\") + cents % 100;\n}\ntype class Customer(String id, String name, Money credit);\ntype class Order(String id, Customer who, List<Money> lines) {\n    fun Money total() { var Money t = Money(0); for (Money m : lines) { t = t + m; } return t; }\n    fun Boolean affordable() -> total().cents <= who.credit.cents;\n}\n",
+                "@dialect prelude;\npackage shop.app;\nimport shop.data.*;\nimport shop.domain.*;\nimport java.util.*;\nvar Repo<Customer> customers = Repo<Customer>();\ncustomers.put(\"c1\", Customer(\"c1\", \"Ana\", Money(5000)));\nvar orders = Repo<Order>();\norders.put(\"o1\", Order(\"o1\", customers.get(\"c1\"), List.of(Money(1999), Money(2501))));\norders.put(\"o2\", Order(\"o2\", customers.get(\"c1\"), List.of(Money(9999))));\nvar all = orders.all();\nall.sort((a, b) -> a.id.compareTo(b.id));\nfor (Order o : all) {\n    println(o.id + \" \" + o.total() + \" \" + (o.affordable() ? \"ok\" : \"refused\"));\n}\ntry { customers.get(\"zz\"); } catch (NotFound e) { println(e.getMessage()); }\nvar names = customers.all().map(c -> c.name.toUpperCase());\nprintln(names);\nswitch (orders.size()) { case 2 -> println(\"two\"); default -> println(\"other\"); }\n");
+    }
+
+    @Test
+    public void listOfIsTypedFromItsElements() {
+        expect("import java.util.*;\nfun int f(List<String> l) -> l.size();\nvar a = List.of(\"a\");\nvar b = List.of(\"a\",\"b\");\nvar c = List.of(1,2,3);\nString s = b.get(1);\nprintln(f(a) + f(b) + f(List.of(\"x\")) + \" \" + s + \" \" + (c.get(0) + 1));", "4 b 2\n");
+    }
+
+    @Test
+    public void dialectV1ExplicitTypeArgumentsOnConstruction() {
+        expect("@dialect prelude;\ntype class Repo<T>() { var T v; fun void set(T x) { v = x; } fun T get() -> v; }\nvar r = Repo<String>();\nr.set(\"a\"); println(r.get());", "a\n");
+    }
+
+    @Test
+    public void dialectV1ProjectWithEnumsInterfacesVarargsAndStreams() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.stream.*;\n\ntype enum Level(Int weight) { LOW(1), MID(5), HIGH(10) }\n\ntype interface Shape {\n    fun Double area();\n    fun String label() -> getClass().getSimpleName() + \"(\" + String.format(\"%.2f\", area()) + \")\";\n}\ntype class Circle(Double r) : Shape { fun Double area() -> 3.14159 * r * r; }\ntype class Rect(Double w, Double h) : Shape { fun Double area() -> w * h; }\n\ntype class Counter() {\n    var Map<String, Int> counts = TreeMap();\n    fun void hit(String k) { counts.merge(k, 1, (a, b) -> a + b); }\n}\n\nfun Int sum(Int... xs) { var Int t = 0; for (Int x : xs) { t += x; } return t; }\n\nfun String grade(Int score) -> switch (score) {\n    case 90..100 -> \"A\";\n    case 70..89 -> \"B\";\n    default -> \"C\";\n};\n\nvar shapes = List.of(Circle(1.0), Rect(2.0, 3.0));\nfor (Shape s : shapes) { println(s.label()); }\nvar c = Counter();\nfor (String w : \"a b a c b a\".split(\" \")) { c.hit(w); }\nprintln(c.counts);\nprintln(sum(1, 2, 3) + \" \" + sum());\nprintln(grade(95) + grade(75) + grade(10));\nprintln(Level.HIGH.weight + Level.valueOf(\"MID\").weight);\nvar total = shapes.stream().mapToDouble(s -> s.area()).sum();\nprintln(String.format(\"%.1f\", total));\nvar evens = IntStream.rangeClosed(1, 10).filter(i -> i % 2 == 0).boxed().collect(Collectors.toList());\nprintln(evens);\nfor (e : c.counts.entrySet()) { println(e.getKey() + \"=\" + e.getValue()); }\nInt i = 0;\nwhile (i < 3) { i++; }\nprintln(i);\n",
+                "Circle(3.14)\nRect(6.00)\n{a:3,b:2,c:1}\n6 0\nABC\n15\n9.1\n[2,4,6,8,10]\na=3\nb=2\nc=1\n3\n");
+    }
+
+    @Test
+    public void userVarargsFunctionsAreCalledWithAnyNumberOfArguments() {
+        expect("fun int count(int... xs) { return xs.length; }\nfun String join(String sep, String... p) { String r = \"\"; for (String x : p) { if (!r.isEmpty()) { r = r + sep; } r = r + x; } return r; }\nprintln(count() + \" \" + count(1) + \" \" + count(1,2,3) + \" \" + join(\"-\", \"a\", \"b\"));", "0 1 3 a-b\n");
+    }
+
+    @Test
+    public void anArrayCanBePassedToAVariableArityParameter() {
+        expect("fun int f(CharSequence... a) -> a.length;\nvar s = \"a b c\".split(\" \");\nprintln(String.join(\"-\", s) + \" \" + f(s) + f(\"x\") + f());", "a-b-c 310\n");
+    }
+
+    @Test
     public void dialectV1TemplateBoundIsChecked() {
         String head = "@dialect prelude;\n@abstract type class Entity(@final String id);\ntype class Cust(String id) : Entity(id);\ntype class Plain(String id);\n"
                 + "@template type class Repo<\\E : Entity> { fun String kind() -> \"repo of \\{E}\"; }\n";

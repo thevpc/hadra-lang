@@ -2344,7 +2344,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 if (i > 0) {
                     sb.append(", ");
                 }
-                if (argument.getIdentifierTypeNode().getTypename().isVarArg()) {
+                if (argument.isVarArg() || argument.getIdentifierTypeNode().getTypename().isVarArg()) {
                     JType identifierType = argument.getIdentifierType();
                     sb.append(cuctx.nameWithImports(identifierType.componentType()));
                     sb.append("...");

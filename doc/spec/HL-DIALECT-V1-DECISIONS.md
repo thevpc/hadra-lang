@@ -541,6 +541,11 @@ the point, provided the extension module depends on the owner).
 | 10.2 | Type patterns are spelled `case is Type [name]` everywhere (switch and destructuring); a bare name is a value pattern. Java-style `case Type name` is rejected with a hint. Reason: it keeps the CST independent of name resolution (INV-2): `case Customer c` and `case DRAFT` look alike otherwise. |
 | 10.3 | A declaration whose last initializer ends in a block (`Order o("x") { … }`) needs no `;`; a `;` is still accepted. |
 | 10.4 | `override` is a prelude modifier alias (`@override`); Java's `@Override` is the same annotation. Optional; if present and nothing is overridden, `HL-E-NOT-OVERRIDE`. |
+| 10.5 | **Tuple patterns bind.** `case (0, Int y) -> { … }` matches a tuple whose first element is `0` and declares `y` (typed, from the element) in the arm; `_` and values/ranges/regexes match without binding. A pattern that binds needs a block arm (`HL-E-PATTERN-BIND` otherwise); the subject is typed `Object` for a statement `switch`. |
+| 10.6 | **`T?` is checked by a textual flow rule under `@nullsafety on`.** A `T? x` declared once and used as `x.member` before any test of `x` (`!= null`, `== null`, `is`, `??`, an assignment) is `HL-E-NULL`; `x?.member` is always allowed. It is an approximation (no branches or loops are followed, a name declared twice is skipped), a first line of defence, not the flow typing of §7.4. |
+| 10.7 | **Explicit type arguments on construction:** `Repo<Customer>()`, see HL-GRAMMAR.md §6.5. |
+| 10.8 | **A typed for-each declares the element type:** `for (String p : items)`. |
+| 10.9 | **Packages are per file; the module's top-level functions and variables are visible from every file** (HL-MODULES-DESIGN.md, Packages). |
 
 
 ---

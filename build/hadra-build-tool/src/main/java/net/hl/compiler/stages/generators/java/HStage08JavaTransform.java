@@ -1296,6 +1296,10 @@ public class HStage08JavaTransform extends AbstractHStage {
 
     private HNode onDeclareInvokable(HNDeclareInvokable node, HLJCompilerContext2 compilerContext) {
         HNDeclareInvokable copy = (HNDeclareInvokable) copy0(node);
+        if (!node.getArguments().isEmpty() && node.getArguments().get(node.getArguments().size() - 1).isVarArg()
+                && copy.getArguments().size() == node.getArguments().size()) {
+            copy.getArguments().get(copy.getArguments().size() - 1).setVarArg(true);// the copy of an argument forgets `T...`
+        }
         prepareJavaModifiers(copy);
         HNode body = copy.getBody();
         if (copy.isImmediateBody() && !JTypeUtils.isVoid(copy.getReturnType())) {
@@ -1374,6 +1378,16 @@ public class HStage08JavaTransform extends AbstractHStage {
     protected HNode onIdentifier(HNIdentifier node, HLJCompilerContext2 compilerContext) {
         if (node.getElement() instanceof HNElementType) {
             return HJavaGenUtils.type(((HNElementType) node.getElement()).getValue());
+        }
+        if (node.getElement() instanceof HNElementField) {
+            // a variable declared at the top level of a file is a static field of the module class: from another class (possibly of another package) it is qualified
+            JType dt = ((HNElementField) node.getElement()).declaringType;
+            HNDeclareType meta = HJavaContextHelper.of(compilerContext.project()).getMetaPackage();
+            HNDeclareType enclosing = lookupEnclosingDeclareTypeNew(compilerContext);
+            if (dt != null && enclosing != meta && meta != null
+                    && dt.getName().equals(HJavaContextHelper.of(compilerContext.project()).getMetaPackage().getFullName())) {
+                return HJavaGenUtils.identifier(dt.getName() + "." + node.getName());
+            }
         }
         HNode n = copy0(node);
         return n;

@@ -1,5 +1,10 @@
 package net.thevpc.nlsp.hadra;
 
+import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -10,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 import net.hl.compiler.lsp.HLSPCompiler;
+import net.hl.compiler.module.HModuleBlock;
 import net.thevpc.nlsp.api.CompletionItem;
 import net.thevpc.nlsp.api.CompletionItemKind;
 import net.thevpc.nlsp.api.CompletionSupport;
@@ -251,8 +257,11 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public List<Location> definition(TextDocument document, Position position) {
-        if (document == null || position == null || isModuleDescriptor(document)) {
+        if (document == null || position == null) {
             return Collections.emptyList();
+        }
+        if (isModuleDescriptor(document)) {
+            return moduleDefinition(document, position);
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);
@@ -272,10 +281,250 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
         }
     }
 
+    private static List<Location> moduleDefinition(TextDocument document, Position position) {
+        try {
+            Path file = pathOfUri(document.uri());
+            if (file == null) {
+                return Collections.emptyList();
+            }
+            Path currentDir = file.getParent();
+            HLSPCompiler.Symbol symbol = HLSPCompiler.moduleSymbolAt(
+                    new HLSPCompiler.Source(document.uri(), document.text()),
+                    document.offsetAt(position));
+            if (symbol == null) {
+                return Collections.emptyList();
+            }
+            if ("moduleReference".equals(symbol.kind)) {
+                String name = symbol.name;
+                if (name == null || name.isEmpty() || name.startsWith("!")) {
+                    return Collections.emptyList();
+                }
+                Path target = currentDir.resolve(name).normalize().resolve("module.hl");
+                return moduleIdentityLocation(target, file);
+            }
+            if ("dependency".equals(symbol.kind) && symbol.name != null) {
+                Path workspace = findWorkspaceRoot(currentDir, file);
+                if (workspace == null) {
+                    return Collections.emptyList();
+                }
+                List<Path> candidates = new ArrayList<>();
+                try (var stream = Files.walk(workspace, 4)) {
+                    stream.filter(Files::isRegularFile)
+                            .filter(p -> p.getFileName().toString().equals("module.hl"))
+                            .limit(200)
+                            .forEach(candidates::add);
+                } catch (IOException ex) {
+                    return Collections.emptyList();
+                }
+                candidates.sort(Comparator.comparing(Path::toString));
+                for (Path candidate : candidates) {
+                    if (candidate.toAbsolutePath().normalize().equals(file.toAbsolutePath().normalize())) {
+                        continue;
+                    }
+                    try {
+                        String text = Files.readString(candidate, StandardCharsets.UTF_8);
+                        HModuleBlock block = HModuleBlock.parseHeader(text);
+                        if (block == null || block.identity == null) {
+                            continue;
+                        }
+                        if (symbol.name.equals(block.identity.ga())) {
+                            List<Location> locations = moduleIdentityLocation(candidate, file);
+                            if (!locations.isEmpty()) {
+                                return locations;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                        // skip unreadable or malformed sibling descriptor
+                    }
+                }
+            }
+            return Collections.emptyList();
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static Path findWorkspaceRoot(Path moduleDir, Path currentFile) {
+        if (moduleDir == null) {
+            return null;
+        }
+        Path cursor = moduleDir;
+        for (int i = 0; i < 4 && cursor != null; i++) {
+            Path descriptor = cursor.resolve("module.hl");
+            if (Files.isRegularFile(descriptor)
+                    && !descriptor.toAbsolutePath().normalize()
+                    .equals(currentFile.toAbsolutePath().normalize())) {
+                return cursor;
+            }
+            cursor = cursor.getParent();
+        }
+        return moduleDir;
+    }
+
+    private static List<Location> moduleIdentityLocation(Path candidate, Path currentFile) {
+        if (candidate == null || !Files.isRegularFile(candidate)
+                || candidate.toAbsolutePath().normalize()
+                .equals(currentFile.toAbsolutePath().normalize())) {
+            return Collections.emptyList();
+        }
+        try {
+            String text = Files.readString(candidate, StandardCharsets.UTF_8);
+            HModuleBlock block = HModuleBlock.parseHeader(text);
+            if (block == null) {
+                return Collections.emptyList();
+            }
+            int start = block.identityStart >= 0 ? block.identityStart : block.start;
+            int end = block.identityEnd > start ? block.identityEnd : Math.min(text.length(), start + 1);
+            String uri = candidate.toUri().toString();
+            TextDocument target = new TextDocument(uri, "hl", 0, text);
+            return List.of(new Location(uri, range(target, start, end)));
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static Path pathOfUri(String uri) {
+        String path = HadraProjectState.pathOfUri(uri);
+        if (path == null) {
+            return null;
+        }
+        try {
+            return Path.of(path);
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    private static List<Location> moduleReferences(TextDocument document, Position position,
+                                                  boolean includeDeclaration) {
+        try {
+            Path file = pathOfUri(document.uri());
+            if (file == null) {
+                return Collections.emptyList();
+            }
+            HLSPCompiler.Source source = new HLSPCompiler.Source(document.uri(), document.text());
+            HLSPCompiler.Symbol symbol = HLSPCompiler.moduleSymbolAt(source, document.offsetAt(position));
+            if (symbol == null) {
+                return Collections.emptyList();
+            }
+            String targetGa = null;
+            if ("dependency".equals(symbol.kind)) {
+                targetGa = symbol.name;
+            } else if ("module".equals(symbol.kind)) {
+                HModuleBlock current = HModuleBlock.parseHeader(document.text());
+                if (current != null && current.identity != null) {
+                    targetGa = current.identity.ga();
+                }
+            } else if ("moduleReference".equals(symbol.kind)) {
+                String name = symbol.name;
+                if (name != null && !name.isEmpty() && !name.startsWith("!")) {
+                    Path target = file.getParent().resolve(name).normalize().resolve("module.hl");
+                    HModuleBlock targetBlock = parseModuleFile(target);
+                    if (targetBlock != null && targetBlock.identity != null) {
+                        targetGa = targetBlock.identity.ga();
+                    }
+                }
+            }
+            if (targetGa == null || targetGa.isEmpty()) {
+                return Collections.emptyList();
+            }
+            Path workspace = findWorkspaceRoot(file.getParent(), file);
+            if (workspace == null) {
+                return Collections.emptyList();
+            }
+            List<Location> result = new ArrayList<>();
+            Set<String> seen = new LinkedHashSet<>();
+            List<Path> candidates = new ArrayList<>();
+            try (var stream = Files.walk(workspace, 4)) {
+                stream.filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName().toString().equals("module.hl"))
+                        .limit(200)
+                        .forEach(candidates::add);
+            } catch (IOException ex) {
+                return Collections.emptyList();
+            }
+            candidates.sort(Comparator.comparing(Path::toString));
+            List<Path> moduleFiles = new ArrayList<>(candidates);
+            for (Path candidate : candidates) {
+                String text;
+                HModuleBlock block;
+                try {
+                    text = Files.readString(candidate, StandardCharsets.UTF_8);
+                    block = HModuleBlock.parseHeader(text);
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (block == null) {
+                    continue;
+                }
+                if (includeDeclaration && block.identity != null
+                        && targetGa.equals(block.identity.ga())) {
+                    int start = block.identityStart >= 0 ? block.identityStart : block.start;
+                    int end = block.identityEnd > start ? block.identityEnd
+                            : Math.min(text.length(), start + 1);
+                    addLocation(result, seen, candidate, text, start, end);
+                }
+                for (HModuleBlock.Dep dep : block.deps) {
+                    if (dep.coordinate != null && targetGa.equals(dep.coordinate.ga())) {
+                        addLocation(result, seen, candidate, text, dep.start, dep.end);
+                    }
+                }
+                for (HModuleBlock.ModuleEntry entry : block.moduleEntries) {
+                    if (entry.name == null || entry.name.isEmpty() || entry.name.startsWith("!")) {
+                        continue;
+                    }
+                    Path target = candidate.getParent().resolve(entry.name).normalize().resolve("module.hl");
+                    HModuleBlock targetBlock = parseModuleFile(target);
+                    if (targetBlock != null && targetBlock.identity != null
+                            && targetGa.equals(targetBlock.identity.ga())) {
+                        addLocation(result, seen, candidate, text, entry.nameStart, entry.nameEnd);
+                    }
+                }
+            }
+            result.sort(Comparator
+                    .comparing(Location::uri)
+                    .thenComparingInt(l -> l.range().start().line())
+                    .thenComparingInt(l -> l.range().start().character()));
+            return result;
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static HModuleBlock parseModuleFile(Path file) {
+        if (file == null || !Files.isRegularFile(file)) {
+            return null;
+        }
+        try {
+            return HModuleBlock.parseHeader(Files.readString(file, StandardCharsets.UTF_8));
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    private static void addLocation(List<Location> out, Set<String> seen, Path file, String text,
+                                    int start, int end) {
+        if (start < 0 || end <= start || start >= text.length()) {
+            return;
+        }
+        int e = Math.min(end, text.length());
+        String uri = file.toUri().toString();
+        TextDocument doc = new TextDocument(uri, "hl", 0, text);
+        Range range = range(doc, start, e);
+        String key = uri + ":" + range.start().line() + ":" + range.start().character()
+                + "-" + range.end().line() + ":" + range.end().character();
+        if (seen.add(key)) {
+            out.add(new Location(uri, range));
+        }
+    }
+
     @Override
     public List<Location> references(TextDocument document, Position position, boolean includeDeclaration) {
-        if (document == null || position == null || isModuleDescriptor(document)) {
+        if (document == null || position == null) {
             return Collections.emptyList();
+        }
+        if (isModuleDescriptor(document)) {
+            return moduleReferences(document, position, includeDeclaration);
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);
@@ -342,8 +591,24 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public Hover hover(TextDocument document, Position position) {
-        if (document == null || position == null || isModuleDescriptor(document)) {
+        if (document == null || position == null) {
             return null;
+        }
+        if (isModuleDescriptor(document)) {
+            try {
+                HLSPCompiler.Source source = new HLSPCompiler.Source(document.uri(), document.text());
+                HLSPCompiler.Symbol symbol = HLSPCompiler.moduleSymbolAt(
+                        source, document.offsetAt(position));
+                if (symbol == null) {
+                    return null;
+                }
+                String detail = symbol.detail == null || symbol.detail.isBlank()
+                        ? symbol.name : symbol.detail;
+                Range hoverRange = range(document, symbol.selectionStart, symbol.selectionEnd);
+                return new Hover("```hadra\n" + detail + "\n```", hoverRange);
+            } catch (Throwable error) {
+                return null;
+            }
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);
@@ -380,8 +645,20 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public List<SemanticToken> semanticTokens(TextDocument document) {
-        if (document == null || isModuleDescriptor(document)) {
+        if (document == null) {
             return Collections.emptyList();
+        }
+        if (isModuleDescriptor(document)) {
+            try {
+                List<SemanticToken> result = new ArrayList<>();
+                for (HLSPCompiler.Token t : HLSPCompiler.moduleTokens(
+                        new HLSPCompiler.Source(document.uri(), document.text()))) {
+                    result.add(new SemanticToken(range(document, t.start, t.end), t.kind));
+                }
+                return result;
+            } catch (Throwable error) {
+                return Collections.emptyList();
+            }
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);
@@ -464,6 +741,8 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 return "decorator";
             case "keyword":
                 return "keyword";
+            case "package":
+                return "namespace";
             case "field":
                 return "property";
             case "enumMember":
@@ -495,8 +774,27 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public List<CompletionItem> complete(TextDocument document, Position position) {
-        if (document == null || position == null || isModuleDescriptor(document)) {
+        if (document == null || position == null) {
             return Collections.emptyList();
+        }
+        if (isModuleDescriptor(document)) {
+            try {
+                HLSPCompiler.Source source = new HLSPCompiler.Source(document.uri(), document.text());
+                Map<String, CompletionItem> result = new LinkedHashMap<>();
+                for (HLSPCompiler.CompletionItem item : HLSPCompiler.completeModule(
+                        source, document.offsetAt(position))) {
+                    CompletionItem converted = new CompletionItem(item.label,
+                            item.detail == null || item.detail.isEmpty() ? null : item.detail,
+                            item.insertText == null || item.insertText.isEmpty() ? item.label : item.insertText,
+                            completionKind(item.kind),
+                            item.documentation == null || item.documentation.isEmpty() ? null : item.documentation);
+                    result.putIfAbsent(converted.kind() + "|" + converted.label()
+                            + "|" + converted.insertText(), converted);
+                }
+                return new ArrayList<>(result.values());
+            } catch (Throwable error) {
+                return Collections.emptyList();
+            }
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);

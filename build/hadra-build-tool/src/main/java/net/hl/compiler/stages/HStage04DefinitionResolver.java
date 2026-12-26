@@ -626,8 +626,18 @@ public class HStage04DefinitionResolver extends HStageType2 {
                 } else {
                     HNTypeToken returnTypeName = method.getReturnTypeName();
                     JType returnType = returnTypeName == null ? null : returnTypeName.getTypeVal();
+                    boolean varArgMethod = method.getArguments().size() > 0
+                            && method.getArguments().get(method.getArguments().size() - 1).getIdentifierTypeNode().getTypename().isVarArg();
                     JMethod jMethod =  ((DefaultJType)jType).addMethod(
-                            compilerContext.signature(JSignature.of(
+                            varArgMethod
+                            // `fun Int sum(Int... xs)`: the signature must stay variable-arity (a resolved array type loses it)
+                            ? compilerContext.signature(JNameSignature.of(
+                                    method.getNameToken().sval,
+                                    method.getArguments().stream()
+                                            .map(x -> x.getIdentifierTypeNode().getTypename())
+                                            .toArray(JTypeName[]::new)
+                            ))
+                            : compilerContext.signature(JSignature.of(
                                     method.getNameToken().sval,
                                     method.getArguments().stream()
                                             .map(x -> x.getIdentifierTypeNode().getTypeVal())
