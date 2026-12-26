@@ -629,15 +629,15 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 all.add("mul");
                 break;
             }
-            case "^":
+            case "^^":
             case "pow": {
-                all.add("^");
+                all.add("^^");
                 all.add("pow");
                 break;
             }
-            case "^^":
+            case "^":
             case "xor": {
-                all.add("^^");
+                all.add("^");
                 all.add("xor");
                 break;
             }
@@ -696,15 +696,15 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 break;
             }
             case "^=":
-            case "powAssign": {
+            case "xorAssign": {
                 all.add("^=");
-                all.add("powAssign");
+                all.add("xorAssign");
                 break;
             }
             case "^^=":
-            case "xorAssign": {
+            case "powAssign": {
                 all.add("^^=");
-                all.add("xorAssign");
+                all.add("powAssign");
                 break;
             }
             case "&=":
@@ -834,7 +834,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                         }
                         case '^': {
                             withOps = true;
-                            sb.append("pow");
+                            sb.append("xor");
                             break;
                         }
                         case '~': {
@@ -1103,6 +1103,10 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             case "<<=":
             case ">>=":
             case ">>>=": {
+                if (binaryOp && name.equals("+=") && args[0].getType().getName().equals("java.lang.String")) {
+                    // `s += x` on a String is Java's own, whatever x is
+                    return new PrimitiveCompoundAssignInvokable(getContext().types(), name, args[0].getType());
+                }
                 if (binaryOp && args[0].getType().isPrimitive()
                         && (args[1].getType().isPrimitive() || isBoxedPrimitive(args[1].getType()))) {
                     // Java unboxes the right side of `int s += Integer`

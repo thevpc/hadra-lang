@@ -536,7 +536,7 @@ value-producing forms (`IfExpr`, `SwitchExpr`). *Decided: lenient (DECISIONS 7.7
 |---|---|---|
 | 1 | postfix: `x.y` `x?.y` `x[i]` `x?[i]` `f(a)` `x++` `x--` `x!` | left |
 | 2 | prefix: `+ - ! ~ ++ --` , cast `(T) x` | right |
-| 3 | `**` power | right |
+| 3 | `^^` power (`**` is reserved for the scalar product) | right |
 | 4 | `* / %` | left |
 | 5 | `+ -` | left |
 | 6 | `<< >> >>>` | left |

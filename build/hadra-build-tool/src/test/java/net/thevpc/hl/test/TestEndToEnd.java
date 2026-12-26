@@ -819,12 +819,6 @@ public class TestEndToEnd {
         expect("@dialect prelude;\nimport java.util.*;\nvar l = new ArrayList<String>();\nl.add(\"ab\");\nvar m = new HashMap<String,Integer>();\nm.put(\"k\", 2);\nprintln(l.get(0).length() + \" \" + m + \" \" + new StringBuilder(\"xy\").reverse());", "2 {k=2} yx\n");
     }
 
-    @Test
-    public void dialectV1AnonymousClassIsRefusedWithAClearError() {
-        RunHelper.Result r = RunHelper.run("@dialect prelude;\nRunnable r = new Runnable() { fun void run() { println(1); } };\n");
-        Assertions.assertFalse(r.ok(), r.toString());
-        Assertions.assertTrue(r.errors.contains("HL-E-ANON-CLASS"), r.errors);
-    }
 
     @Test
     public void dialectV1ParamMarkerMakesAConstructorOnlyParameter() {
@@ -868,6 +862,36 @@ public class TestEndToEnd {
     @Test
     public void dialectV1EighthProjectEventsCachesTextBlocksAndLambdaStatements() {
         expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\nimport java.util.stream.*;\n\ntype interface Event { fun String name(); }\ntype class Click(Int x, Int y) : Event { fun String name() -> \"click\"; }\ntype class Key(Char c) : Event { fun String name() -> \"key\"; }\n\ntype class Bus() {\n    var Map<String, List<Consumer<Event>>> handlers = HashMap();\n    fun void on(String n, Consumer<Event> h) {\n        handlers.computeIfAbsent(n, k -> new ArrayList<Consumer<Event>>()).add(h);\n    }\n    fun Int emit(Event e) {\n        var hs = handlers.getOrDefault(e.name(), List.of());\n        for (h : hs) { h.accept(e); }\n        return hs.size();\n    }\n}\n\ntype class Account(String id, Int cents) {\n    static var Int created = 0;\n    var List<String> log = ArrayList();\n    fun void touch() { created++; }\n    fun Account deposit(Int c) { cents += c; log.add(\"dep \" + c); return this; }\n    fun Account withdraw(Int c) {\n        if (c > cents) { throw IllegalArgumentException(\"no funds\"); }\n        cents -= c; log.add(\"wd \" + c); return this;\n    }\n}\n\ntype class Cache<K, V>(Int cap) {\n    var LinkedHashMap<K, V> m = LinkedHashMap();\n    fun V get(K k) -> m.get(k);\n    fun void put(K k, V v) {\n        if (m.size() >= cap && !m.containsKey(k)) {\n            var first = m.keySet().iterator().next();\n            m.remove(first);\n        }\n        m.put(k, v);\n    }\n    fun String keys() -> m.keySet().toString();\n}\n\nfun String fizz(Int n) -> n % 15 == 0 ? \"FizzBuzz\" : n % 5 == 0 ? \"Buzz\" : n % 3 == 0 ? \"Fizz\" : \"\" + n;\n\nfun Boolean isPrime(Int n) {\n    if (n < 2) return false;\n    for (i : 2..n) { if (i * i > n) break; if (n % i == 0) return false; }\n    return true;\n}\n\nvar bus = Bus();\nvar seen = ArrayList<String>();\nbus.on(\"click\", e -> seen.add(\"c:\" + ((Click) e).x));\nbus.on(\"click\", e -> seen.add(\"c2\"));\nbus.on(\"key\", e -> seen.add(\"k:\" + ((Key) e).c));\nprintln(bus.emit(Click(3, 4)) + \" \" + bus.emit(Key('q')) + \" \" + bus.emit(Click(0, 0)));\nprintln(seen);\nvar a = Account(\"a\", 100);\na.deposit(50).withdraw(30);\nprintln(a.cents + \" \" + a.log);\ntry { a.withdraw(1000); } catch (IllegalArgumentException e) { println(\"err \" + e.getMessage()); }\nvar cache = Cache<String, Int>(2);\ncache.put(\"a\", 1); cache.put(\"b\", 2); cache.put(\"c\", 3);\nprintln(cache.keys() + \" \" + cache.get(\"c\"));\nprintln(IntStream.rangeClosed(1, 15).mapToObj(i -> fizz(i)).collect(Collectors.joining(\" \")));\nprintln(IntStream.rangeClosed(1, 30).filter(i -> isPrime(i)).boxed().collect(Collectors.toList()));\nvar words = Arrays.asList(\"delta\", \"alpha\", \"charlie\", \"bravo\");\nwords.sort(Comparator.comparing((String w) -> w.length()).thenComparing(Comparator.naturalOrder()));\nprintln(words);\nvar nested = List.of(List.of(1, 2), List.of(3), List.of());\nprintln(nested.stream().flatMap(l -> l.stream()).mapToInt(i -> i).sum());\nvar text = \"\"\"\n    hello\n      world\n    \"\"\";\nprintln(text.length() + \" \" + text.strip().lines().count());\nObject o = a;\nif (o is Account) { println(\"acct \" + ((Account) o).id); }\nString s = null;\nprintln(s ?? \"default\");\nprintln(Account.created);\n", "2 1 2\n[c:3,c2,k:q,c:0,c2]\n120 [dep 50, wd 30]\nerr no funds\n[b, c] 3\n1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz\n[2,3,5,7,11,13,17,19,23,29]\n[alpha,bravo,delta,charlie]\n6\n14 2\nacct a\ndefault\n0\n");
+    }
+
+    @Test
+    public void groupingByKeepsTheTypeOfItsKeyLambda() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.stream.*;\nvar names = List.of(\"ann\", \"bob\", \"cy\", \"dave\");\nvar byLen = names.stream().collect(Collectors.groupingBy(s -> s.length()));\nInt n = byLen.get(3).size();\nMap<Int, List<String>> typed = byLen;\nprintln(n + \" \" + typed.get(2));\nvar counts = names.stream().collect(Collectors.groupingBy(s -> s.charAt(0), Collectors.counting()));\nprintln(counts.size());", "2 [cy]\n4\n");
+    }
+
+    @Test
+    public void dialectV1CaretIsXorAndDoubleCaretIsPower() {
+        expect("@dialect prelude;\nprintln((5 ^ 3) + \" \" + (2 ^^ 10) + \" \" + (2.0 ^^ 0.5) + \" \" + (1 + 2 ^^ 3 * 2) + \" \" + (6 ^ 3 & 5) + \" \" + (2 ^^ 3 ^^ 2));\nInt x = 12; x ^= 5; println(x);\nprintln(true ^ false);", "6 1024 1.4142135623730951 17 7 512\n9\ntrue\n");
+    }
+
+    @Test
+    public void dialectV1ForAndIfOutsideTemplatesAreEvaluatedWithoutParameters() {
+        expect("@dialect prelude;\ntype class Point(Int x, Int y);\ntype class Util() {\n    \\for (n : [1, 2, 3]) { static fun Int times\\{n}(Int v) -> v * \\{n}; }\n}\nfun String shape() {\n    var s = \"\";\n    \\for (f : Point.fields) { s += \"\\{f.name}:\\{f.type.base.name} \"; }\n    \\if (1 == 1) { s += \"yes\"; } \\else { s += \"no\"; }\n    return s;\n}\nprintln(Util.times3(5) + \" \" + Util.times2(5));\nprintln(shape());\nprintln(\"interp \\{1 + 1}\");\n", "15 10\nx:int y:int yes\ninterp {1 + 1}\n");
+    }
+
+    @Test
+    public void dialectV1AnonymousClassesCaptureLocalsAndTheEnclosingObject() {
+        expect("@dialect prelude;\nimport java.util.*;\n\n@abstract type class Shape(String name) {\n    fun abstract Double area();\n    fun String describe() -> name + \":\" + area();\n}\n\ntype class Counter() {\n    var Int total = 0;\n    fun Runnable adder(Int step) {\n        return new Runnable() { fun void run() { total += step; } };\n    }\n    fun Comparator<String> byLen() {\n        return new Comparator<String>() {\n            fun Int compare(String a, String b) -> a.length() - b.length();\n        };\n    }\n}\n\nfun Shape square(Double side) {\n    return new Shape(\"sq\") { fun Double area() -> side * side; };\n}\n\nvar c = Counter();\nvar r = c.adder(5);\nr.run(); r.run();\nprintln(c.total);\nvar words = ArrayList<String>(List.of(\"ccc\", \"a\", \"bb\"));\nCollections.sort(words, c.byLen());\nprintln(words);\nprintln(square(3.0).describe());\n", "10\n[a,bb,ccc]\nsq:9.0\n");
+    }
+
+    @Test
+    public void aCapturedLocalThatIsAssignedLivesInACell() {
+        expect("@dialect prelude;\nimport java.util.*;\nfun Runnable counter() {\n    var Int n = 0;\n    return new Runnable() { fun void run() { n++; println(\"n=\" + n); } };\n}\nfun Int sumUp(List<Int> xs) {\n    var Int total = 0;\n    xs.forEach(x -> total += x);\n    return total;\n}\nvar r = counter();\nr.run(); r.run();\nprintln(sumUp(List.of(1, 2, 3)));\n", "n=1\nn=2\n6\n");
+    }
+
+    @Test
+    public void dialectV1AnonymousClassesInFieldsArgumentsAndNested() {
+        expect("@dialect prelude;\nimport java.util.*;\ntype class Widget(String label) {\n    var Runnable click = new Runnable() { fun void run() { println(\"click \" + label); } };\n    var String last = \"\";\n    fun void each(List<String> xs) {\n        xs.forEach(new java.util.function.Consumer<String>() {\n            fun void accept(String s) { last = s; }\n        });\n    }\n}\nvar w = Widget(\"ok\");\nw.click.run();\nw.each(List.of(\"a\", \"b\"));\nprintln(w.last);\nvar outer = new Runnable() { fun void run() {\n    var inner = new Runnable() { fun void run() { println(\"inner\"); } };\n    inner.run();\n} };\nouter.run();\nprintln(new Object() { fun String toString() -> \"anon-str\"; }.toString());\n", "click ok\nb\ninner\nanon-str\n");
     }
 
     @Test

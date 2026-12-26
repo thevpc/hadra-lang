@@ -136,6 +136,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
             HGenCompilationUnitContext cuctx = new HGenCompilationUnitContext(globalContext, program.languageContext().types());
             cuctx.setCurrentType(classDeclaration.getjType());
             cuctx.setModuleClass(metaPackageType);
+            analyzeBoxedLocals(classDeclaration);
             StringPrec s = onDeclareType(classDeclaration, cuctx, new JNodePath());
             StringBuilder fileString = new StringBuilder();
             fileString.append(HJavaHelper.commentsCartridge(Arrays.asList(sources)));
@@ -229,6 +230,8 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 return onSuper((HNSuper) node, cuctx, path);
             case H_OBJECT_NEW:
                 return onObjectNew((HNObjectNew) node, cuctx, path);
+            case H_ANONYMOUS_NEW:
+                return onAnonymousNew((HNAnonymousNew) node, cuctx, path);
             case H_ARRAY_NEW:
                 return onArrayNew((HNArrayNew) node, cuctx, path);
             case H_LAMBDA_EXPR:
@@ -908,12 +911,109 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return expandInline(decl, values, lazy, cuctx, path);
     }
 
+    /** local declarations a lambda or an anonymous class captures and something assigns: they live in a {@link net.hl.lang.Cell} cell */
+    private final java.util.Set<HNode> boxedLocals = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private void analyzeBoxedLocals(HNode root) {
+        java.util.Set<HNode> captured = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        java.util.Set<HNode> assigned = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        java.util.Map<HNode, List<HNode>> uses = new java.util.IdentityHashMap<>();
+        walkForBoxing(root, new ArrayList<>(), captured, assigned, uses);
+        for (HNode d : captured) {
+            if (assigned.contains(d)) {
+                boxedLocals.add(d);
+                boxedUses.addAll(uses.getOrDefault(d, java.util.Collections.emptyList()));
+            }
+        }
+    }
+
+    private final java.util.Set<HNode> boxedUses = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private void walkForBoxing(HNode node, List<HNode> ancestors, java.util.Set<HNode> captured, java.util.Set<HNode> assigned, java.util.Map<HNode, List<HNode>> uses) {
+        if (node instanceof HNIdentifier && node.getElement() instanceof net.hl.compiler.core.elements.HNElementLocalVar) {
+            String name = ((HNIdentifier) node).getName();
+            boolean crossed = false;
+            HNode child = node;
+            for (int i = ancestors.size() - 1; i >= 0; i--) {
+                HNode a = ancestors.get(i);
+                if (a instanceof HNBlock) {
+                    HNDeclareIdentifier found = null;
+                    for (HNode st : ((HNBlock) a).getStatements()) {
+                        if (st == child) {
+                            break;
+                        }
+                        if (st instanceof HNDeclareIdentifier && java.util.Arrays.asList(HNodeUtils.flattenNames(((HNDeclareIdentifier) st).getIdentifierToken())).contains(name)) {
+                            found = (HNDeclareIdentifier) st;
+                        }
+                    }
+                    if (found != null) {
+                        uses.computeIfAbsent(found, k -> new ArrayList<>()).add(node);
+                        if (crossed) {
+                            captured.add(found);
+                        }
+                        HNode parent = ancestors.get(ancestors.size() - 1);
+                        if (isAssignmentTarget(parent, node)) {
+                            assigned.add(found);
+                        }
+                        break;
+                    }
+                } else if (a instanceof HNLambdaExpression || a instanceof HNAnonymousNew) {
+                    if (a instanceof HNLambdaExpression) {
+                        boolean own = false;
+                        for (HNDeclareIdentifier arg : ((HNLambdaExpression) a).getArguments()) {
+                            own |= java.util.Arrays.asList(HNodeUtils.flattenNames(arg.getIdentifierToken())).contains(name);
+                        }
+                        if (own) {
+                            break;
+                        }
+                    }
+                    crossed = true;
+                } else if (a instanceof HNDeclareInvokable && ((HNDeclareInvokable) a).getArguments() != null
+                        && ((HNDeclareInvokable) a).getArguments().stream().anyMatch(x -> java.util.Arrays.asList(HNodeUtils.flattenNames(x.getIdentifierToken())).contains(name))) {
+                    break;// a parameter: not boxed
+                } else if (a instanceof HNFor && ((HNFor) a).getInitExprs().stream().anyMatch(x -> x instanceof HNDeclareIdentifier
+                        && java.util.Arrays.asList(HNodeUtils.flattenNames(((HNDeclareIdentifier) x).getIdentifierToken())).contains(name))) {
+                    break;// a loop variable: not boxed
+                }
+                child = a;
+            }
+        }
+        ancestors.add(node);
+        for (JNode c : node.getChildrenNodes()) {
+            if (c instanceof HNode) {
+                walkForBoxing((HNode) c, ancestors, captured, assigned, uses);
+            }
+        }
+        ancestors.remove(ancestors.size() - 1);
+    }
+
+    private static boolean isAssignmentTarget(HNode parent, HNode node) {
+        if (parent instanceof HNAssign) {
+            return ((HNAssign) parent).getLeft() == node;
+        }
+        if (parent instanceof HNOpBinaryCall) {
+            String op = ((HNOpBinaryCall) parent).getName();
+            return ((HNOpBinaryCall) parent).getLeft() == node && op != null && op.endsWith("=") && !op.equals("==") && !op.equals("!=")
+                    && !op.equals("<=") && !op.equals(">=") && !op.equals("===") && !op.equals("!==");
+        }
+        if (parent instanceof HNOpUnaryCall) {
+            String op = ((HNOpUnaryCall) parent).getName();
+            return "++".equals(op) || "--".equals(op);
+        }
+        return false;
+    }
+
+    private boolean isBoxed(HNode declaration) {
+        return boxedLocals.contains(declaration);
+    }
+
+
     private StringPrec JNodeHIdentifier_ToString(HNIdentifier node, HGenCompilationUnitContext cuctx, JNodePath path) {
         InlineContext ctx = inlineStack.peek();
         if (ctx != null && ctx.values.containsKey(node.getName())) {
             return new StringPrec(ctx.values.get(node.getName()));
         }
-        return new StringPrec(inlName(node.getName()));
+        return new StringPrec(inlName(node.getName()) + (boxedUses.contains(node) ? ".value" : ""));
     }
 
     private StringPrec onReturn(HNReturn node, HGenCompilationUnitContext cuctx, JNodePath path) {
@@ -2184,6 +2284,14 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         }
                         break;
                     }
+                    case "pow": {
+                        if (args.length == 2) {
+                            return new StringPrec(cuctx.nameWithImports(m.getDeclaringType()) + ".pow("
+                                    + JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/) + ", "
+                                    + JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/) + ")");
+                        }
+                        break;
+                    }
                     case "xor": {
                         if (args.length == 2) {
                             return binop("^",
@@ -2556,6 +2664,14 @@ public class HStage09JavaGenerator extends AbstractHStage {
         StringBuilder sb = new StringBuilder();
         sb.append(beforedDeclareIDentifier());
         sb.append(onAnnotationsList(node, cuctx, path));
+        if (isBoxed(node)) {
+            // captured and assigned: the variable is a cell, `n.value` everywhere
+            JType boxedType = node.getIdentifierType().isPrimitive() ? node.getIdentifierType().boxed() : node.getIdentifierType();
+            String cell = "net.hl.lang.Cell<" + cuctx.nameWithImports(boxedType) + ">";
+            HNode init = node.getInitValue();
+            return new StringPrec("final " + cell + " " + inlName(HNodeUtils.flattenNames(node.getIdentifierToken())[0]) + " = new net.hl.lang.Cell<>("
+                    + (init == null ? "null" : valueFor(init, node.getIdentifierType(), cuctx, path.append(node))) + ");");
+        }
         sb.append(cuctx.nameWithImports(node.getIdentifierType()));
         sb.append(" ");
         String[] identifierNames = HNodeUtils.flattenNames(node.getIdentifierToken());
@@ -2860,6 +2976,26 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new StringPrec(sb.toString());
     }
 
+    /** `new T(args) { members }`: printed in place as a Java anonymous class, so that javac does the capturing, `Outer.this` and the naming */
+    private StringPrec onAnonymousNew(HNAnonymousNew node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        HNDeclareType d = node.getDeclaration();
+        HNExtends ex = d.getExtends().get(0);
+        JType parent = HNElementType.get(ex).getValue();
+        StringBuilder sb = new StringBuilder("new ").append(cuctx.nameWithImports(parent)).append(javaTypeArguments(ex.getTypeArguments())).append("(");
+        for (int i = 0; i < ex.getArguments().size(); i++) {
+            sb.append(i > 0 ? ", " : "").append(nodeToString(ex.getArguments().get(i), cuctx, path.append(node)));
+        }
+        sb.append(") {");
+        HNode b = d.getBody();
+        if (b instanceof HNBlock) {
+            for (HNode object : ((HNBlock) b).getStatements()) {
+                sb.append("\n").append(indent(nodeToString(object, cuctx, path.append(node).append(d))));
+            }
+        }
+        sb.append("\n}");
+        return new StringPrec(sb.toString(), 16);
+    }
+
     private StringPrec toCatchChecked(StringPrec s) {
         StringBuilder sb = new StringBuilder("try{\n");
         sb.append(indent(s));
@@ -2987,6 +3123,11 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         JMethod jm = (JMethod) ik;
                         if (jm.getDeclaringType().getName().equals("net.hl.lang.ext.HJavaDefaultOperators")) {
                             //this is a standard operator
+                            if (jm.getName().equals("pow")) {
+                                // power is a call (`^^`), not a Java operator
+                                return new StringPrec(cuctx.nameWithImports(jm.getDeclaringType()) + ".pow(" + nodeToString(node.getLeft(), cuctx, path.append(node))
+                                        + ", " + nodeToString(node.getRight(), cuctx, path.append(node)) + ")", 16);
+                            }
                             return binop(node.getName(), nodeToString(node.getLeft(), cuctx, path.append(node)), nodeToString(node.getRight(), cuctx, path.append(node)));
                         }
                     }

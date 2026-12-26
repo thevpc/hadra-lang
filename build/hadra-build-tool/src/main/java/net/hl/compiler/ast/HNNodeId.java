@@ -26,6 +26,7 @@ public enum HNNodeId {
     H_LITERAL_DEFAULT,
     H_ARRAY_NEW,
     H_OBJECT_NEW,
+    H_ANONYMOUS_NEW,
     H_THIS,
     H_SUPER,
     H_META_IMPORT_PACKAGE,

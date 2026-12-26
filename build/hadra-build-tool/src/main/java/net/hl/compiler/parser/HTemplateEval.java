@@ -392,16 +392,96 @@ final class HTemplateEval {
         }
 
         Object eq() {
-            Object v = unary();
+            Object v = cmp();
             while (true) {
                 if (eat("==")) {
-                    v = same(v, unary());
+                    v = same(v, cmp());
                 } else if (eat("!=")) {
-                    v = !same(v, unary());
+                    v = !same(v, cmp());
                 } else {
                     return v;
                 }
             }
+        }
+
+        Object cmp() {
+            Object v = range();
+            while (true) {
+                ws();
+                if (s.startsWith("<=", pos) || s.startsWith(">=", pos)) {
+                    boolean le = s.charAt(pos) == '<';
+                    pos += 2;
+                    long r = number(range());
+                    v = le ? number(v) <= r : number(v) >= r;
+                } else if (pos < s.length() && (s.charAt(pos) == '<' || s.charAt(pos) == '>') && !s.startsWith("<<", pos) && !s.startsWith(">>", pos)) {
+                    boolean lt = s.charAt(pos) == '<';
+                    pos++;
+                    long r = number(range());
+                    v = lt ? number(v) < r : number(v) > r;
+                } else {
+                    return v;
+                }
+            }
+        }
+
+        /** `1..3` (both ends in) and `0..<n` (the end out) are lists of numbers */
+        Object range() {
+            Object v = add();
+            ws();
+            if (s.startsWith("..<", pos)) {
+                pos += 3;
+                return numbers(number(v), number(add()) - 1);
+            }
+            if (s.startsWith("..", pos) && !s.startsWith("...", pos)) {
+                pos += 2;
+                return numbers(number(v), number(add()));
+            }
+            return v;
+        }
+
+        Object add() {
+            Object v = mul();
+            while (true) {
+                ws();
+                if (pos < s.length() && s.charAt(pos) == '+') {
+                    pos++;
+                    Object r = mul();
+                    v = v instanceof Long && r instanceof Long ? (Object) ((Long) v + (Long) r) : String.valueOf(v) + r;
+                } else if (pos < s.length() && s.charAt(pos) == '-' && !s.startsWith("->", pos)) {
+                    pos++;
+                    v = number(v) - number(mul());
+                } else {
+                    return v;
+                }
+            }
+        }
+
+        Object mul() {
+            Object v = unary();
+            while (true) {
+                ws();
+                if (pos < s.length() && s.charAt(pos) == '*') {
+                    pos++;
+                    v = number(v) * number(unary());
+                } else {
+                    return v;
+                }
+            }
+        }
+
+        long number(Object v) {
+            if (v instanceof Long) {
+                return (Long) v;
+            }
+            throw new Failure("expected a number, got `" + v + "` in template expression `" + s + "`");
+        }
+
+        List<Object> numbers(long from, long to) {
+            List<Object> out = new ArrayList<>();
+            for (long k = from; k <= to; k++) {
+                out.add(k);
+            }
+            return out;
         }
 
         Object unary() {
@@ -468,6 +548,19 @@ final class HTemplateEval {
                 pos++;
                 return v;
             }
+            if (c == '[') {
+                pos++;
+                List<Object> items = new ArrayList<>();
+                if (!eat("]")) {
+                    do {
+                        items.add(or());
+                    } while (eat(","));
+                    if (!eat("]")) {
+                        throw new Failure("expected ] in template expression `" + s + "`");
+                    }
+                }
+                return items;
+            }
             if (c == '(') {
                 pos++;
                 Object v = or();
@@ -491,6 +584,9 @@ final class HTemplateEval {
                 return call(name, args());
             }
             if (!env.containsKey(name)) {
+                if (isClass(name)) {
+                    return name;// a class of the project, as a value: `Point.fields`
+                }
                 throw new Failure("unknown name '" + name + "' in template expression `" + s + "`");
             }
             return env.get(name);

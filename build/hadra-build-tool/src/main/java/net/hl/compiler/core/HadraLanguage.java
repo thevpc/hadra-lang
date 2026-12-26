@@ -154,7 +154,8 @@ public final class HadraLanguage extends DefaultJeep implements HadraContext {
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_3, "||");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_4, "&&");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_5, "|");
-        this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_6, "^", "^^");
+        this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_6, "^");
+        this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_13, "^^");// power: `^` is xor (HL-GRAMMAR §6.1)
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_7, "&");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_8, "==", "!=", "===", "!==", "<>");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_9, "<", ">", "<=", ">=", ".<", ".>", ".<=", ".>=");

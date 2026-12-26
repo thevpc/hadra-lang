@@ -150,16 +150,83 @@ public class HTemplateExpander {
         List<String> current = mergeEnumExtensions(new ArrayList<>(sources));
         HContractChecker.check(current);
         if (findTemplates(current).isEmpty()) {
-            return current;
+            return renderStatic(current);
         }
         for (int round = 0; round < MAX_ROUNDS; round++) {
             List<String> next = expandOnce(current);
             if (next == null) {
-                return stripTemplates(current);
+                return renderStatic(stripTemplates(current));
             }
             current = next;
         }
         throw new IllegalStateException("template expansion does not terminate (a template instantiates itself with ever new arguments)");
+    }
+
+    /**
+     * `\for` and `\if` outside a template (in a plain class body, a function, at the top of a file) are evaluated with no parameters: lists,
+     * ranges and the fields of the project's classes are what they can iterate. Only the constructs themselves are rendered, so `\{x}` of an
+     * ordinary interpolated string elsewhere is left alone.
+     */
+    private static List<String> renderStatic(List<String> sources) {
+        List<String> out = new ArrayList<>();
+        HTemplateEval eval = null;
+        for (String source : sources) {
+            if (!source.contains("\\for") && !source.contains("\\if")) {
+                out.add(source);
+                continue;
+            }
+            if (eval == null) {
+                eval = new HTemplateEval(sources);
+            }
+            String m = mask(source);
+            StringBuilder sb = new StringBuilder();
+            int i = 0;
+            while (i < source.length()) {
+                boolean isFor = m.startsWith("\\for", i) && !Character.isJavaIdentifierPart(i + 4 < m.length() ? m.charAt(i + 4) : ' ');
+                boolean isIf = m.startsWith("\\if", i) && !Character.isJavaIdentifierPart(i + 3 < m.length() ? m.charAt(i + 3) : ' ');
+                if (!isFor && !isIf) {
+                    sb.append(source.charAt(i));
+                    i++;
+                    continue;
+                }
+                int open = m.indexOf('(', i);
+                int close = open < 0 ? -1 : matching(m, open, '(', ')');
+                int brace = close < 0 ? -1 : m.indexOf('{', close);
+                int end = brace < 0 ? -1 : matching(m, brace, '{', '}');
+                if (end < 0) {
+                    throw new IllegalStateException("HL-E-TEMPLATE: malformed " + (isFor ? "\\for" : "\\if"));
+                }
+                int stop = end + 1;
+                if (isIf) {
+                    int k = stop;
+                    while (k < m.length() && Character.isWhitespace(m.charAt(k))) {
+                        k++;
+                    }
+                    if (m.startsWith("\\else", k)) {
+                        int eb = m.indexOf('{', k);
+                        int ee = eb < 0 ? -1 : matching(m, eb, '{', '}');
+                        if (ee >= 0) {
+                            stop = ee + 1;
+                        }
+                    }
+                }
+                String piece = source.substring(i, stop);
+                try {
+                    String rendered = eval.render(piece, new HashMap<>());
+                    // the lines the construct spanned stay, so error positions after it do not move
+                    int lost = piece.split("\n", -1).length - rendered.split("\n", -1).length;
+                    sb.append(rendered);
+                    for (int k = 0; k < lost; k++) {
+                        sb.append('\n');
+                    }
+                } catch (HTemplateEval.Failure f) {
+                    throw new IllegalStateException("HL-E-TEMPLATE: " + f.getMessage());
+                }
+                i = stop;
+            }
+            out.add(sb.toString());
+        }
+        return out;
     }
 
     /** the templates themselves are not code: blanked (line count kept) once every instance exists */

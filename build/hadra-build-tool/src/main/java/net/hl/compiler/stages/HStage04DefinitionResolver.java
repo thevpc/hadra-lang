@@ -105,6 +105,10 @@ public class HStage04DefinitionResolver extends HStageType2 {
             case H_OBJECT_NEW: {
                 return onObjectNew((HNObjectNew) node, compilerContext);
             }
+            case H_ANONYMOUS_NEW: {
+                node.setElement(new HNElementExpr());// typed in stage 5, once the class it declares has a type
+                return true;
+            }
             case H_TUPLE: {
                 return onTuple((HNTuple) node, compilerContext);
             }

@@ -942,7 +942,7 @@ public final class HDialectV1 {
 
     static {
         String[][] m = {{"+", "plus"}, {"-", "minus"}, {"*", "mul"}, {"/", "div"}, {"%", "rem"}, {"<", "lt"}, {">", "gt"},
-            {"<=", "le"}, {">=", "ge"}, {"^", "pow"}, {"&", "amp"}, {"|", "pipe"}};
+            {"<=", "le"}, {">=", "ge"}, {"^", "xor"}, {"^^", "pow"}, {"&", "amp"}, {"|", "pipe"}};
         for (String[] a : m) {
             OPERATOR_METHODS.put(a[0], a[1]);
         }
@@ -1594,8 +1594,8 @@ public final class HDialectV1 {
                 continue;
             }
             if (argsClose + 1 < toks.size() && toks.get(argsClose + 1).text.equals("{")) {
-                throw new IllegalStateException("HL-E-ANON-CLASS: `new " + text.substring(toks.get(i + 1).start, toks.get(typeEnd).end)
-                        + "(…)` followed by a class body is an anonymous class, which is not supported yet: use a lambda (for a functional interface) or a named class");
+                // an anonymous class: `new` stays, the parser reads `new T(args) { members }` as a class and its creation
+                continue;
             }
             String type = text.substring(toks.get(i + 1).start, toks.get(q).end);
             if (close > 0 && i >= 3 && toks.get(i - 1).text.equals("=") && toks.get(i - 2).word && toks.get(i - 3).word && toks.get(i - 3).text.equals("var")) {

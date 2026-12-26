@@ -88,6 +88,16 @@ public class HStage05CallResolver extends HStageType2 {
             case H_OBJECT_NEW: {
                 return onObjectNew((HNObjectNew) node, compilerContext);
             }
+            case H_ANONYMOUS_NEW: {
+                // the value is typed as its parent (`var x = new Runnable() {…}` is a Runnable): the generated class has no name a declaration could use
+                HNDeclareType anonDecl = ((HNAnonymousNew) node).getDeclaration();
+                if (anonDecl.getjType() == null || anonDecl.getExtends().isEmpty() || HNElementType.get(anonDecl.getExtends().get(0)) == null
+                        || HNElementType.get(anonDecl.getExtends().get(0)).getValue() == null) {
+                    return false;
+                }
+                node.setElement(new HNElementExpr(HNElementType.get(anonDecl.getExtends().get(0)).getValue()));
+                return true;
+            }
             case H_TUPLE: {
                 return onTuple((HNTuple) node, compilerContext);
             }
@@ -1871,7 +1881,6 @@ public class HStage05CallResolver extends HStageType2 {
             return;
         }
         HNElementMethod em = (HNElementMethod) ee;
-        if (System.getProperty("hl.dbg") != null) { System.out.println("DBG infer " + g.jm.getName() + " final=" + showFinalErrors + " pending=" + inferPending + " ret=" + g.ret + " nodes=" + (g.nodes == null ? -1 : g.nodes.length)); }
         JMethod jm = g.jm;
         JTypeVariable[] vars = g.vars;
         JType ret = g.ret;
@@ -1940,7 +1949,6 @@ public class HStage05CallResolver extends HStageType2 {
                 } else {
                     p = params[i];
                 }
-                if (System.getProperty("hl.dbg") != null) { System.out.println("DBG   arg " + i + " type=" + at.getType() + " elem=" + System.identityHashCode(nodes[i].getElement()) + " " + nodes[i].getElement().getClass().getSimpleName()); }
                 bindTypeVariables(p, at.getType(), vars, bound, 0);
                 // the argument may itself be a generic call with variables of its own (`Collectors.toList()`: Collector<T,?,List<T>>)
                 // that this parameter pins down (`Collector<? super Job,A,R>`: T = Job)
@@ -1961,7 +1969,6 @@ public class HStage05CallResolver extends HStageType2 {
                 }
             }
         }
-        if (System.getProperty("hl.dbg") != null) { System.out.println("DBG   bound=" + bound + " free=" + freeOfArguments + " exp=" + em.expectedBindings + " pend=" + inferPending); }
         if (bound.isEmpty()) {
             return;
         }
@@ -2377,8 +2384,18 @@ public class HStage05CallResolver extends HStageType2 {
         HNElement ee = compilerContext.lookupElement(JOnError.TRACE, childNodeIdent.getName(), dotBase, arguments, lhs, childNodeIdent.getStartToken(),
                 childNodeIdent.getParentNode(), null);
         if (ee != null) {
+            HNElement previous = parentNodeParsPostfix.getElement();
+            if (previous instanceof HNElementMethod && ee instanceof HNElementMethod && ((HNElementMethod) previous).expectedBindings != null
+                    && ((HNElementMethod) ee).expectedBindings == null) {
+                // a lookup builds a fresh element each pass: what the enclosing call pinned down must survive it
+                ((HNElementMethod) ee).expectedBindings = ((HNElementMethod) previous).expectedBindings;
+            }
             setElement(childNodeIdent, ee);
             setElement(parentNodeParsPostfix, childNodeIdent.getElement());
+            if (parentNodeParsPostfix.getParentNode() instanceof HNOpDot && ((HNOpDot) parentNodeParsPostfix.getParentNode()).getRight() == parentNodeParsPostfix) {
+                // `Collectors.groupingBy(…)`: the dot shares the call's element, and is not looked at again
+                ((HNode) parentNodeParsPostfix.getParentNode()).setElement(ee);
+            }
             inferLambdaArguments(ee, compilerContext);
             propagateExpectedTypes(ee, compilerContext);
             inferGenericReturn(ee, compilerContext);

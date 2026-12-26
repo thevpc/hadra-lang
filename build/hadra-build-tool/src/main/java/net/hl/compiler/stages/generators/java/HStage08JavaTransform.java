@@ -228,6 +228,12 @@ public class HStage08JavaTransform extends AbstractHStage {
                         }
                         break;
                     }
+                    case "pow": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.call(m, HNodeUtils.createTypeToken(t), args);
+                        }
+                        break;
+                    }
                     case "xor": {
                         if (args.length == 2) {
                             return HJavaGenUtils.binop("^", args);
@@ -425,6 +431,9 @@ public class HStage08JavaTransform extends AbstractHStage {
             }
             case H_BRACKETS_POSTFIX: {
                 return onBracketsPostfix((HNBracketsPostfix) node, compilerContext);
+            }
+            case H_ANONYMOUS_NEW: {
+                return copy0(node);
             }
             case H_OBJECT_NEW: {
                 return onObjectNew((HNObjectNew) node, compilerContext);

@@ -154,6 +154,11 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
     }
 
     @Override
+    protected boolean isRightAssociativeOperator(JToken token) {
+        return "^^".equals(token.image);// power (HL-GRAMMAR §6.1)
+    }
+
+    @Override
     protected HNode parseExpressionUnarySuffix(int opPrecedence, HNode middle, HExpressionOptions options, ParseExpressionUnaryContext ucontext) {
         JToken o = peek();
         if (o.id() == HTokenId.SUPERSCRIPT) {
@@ -216,7 +221,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             } catch (Exception any) {
                 log().jerror("X101", null, next, "superscript: invalid superscript characters " + next.image);
             }
-            return new HNOpBinaryCall(HTokenUtils.createToken("^"), middle, new HNLiteral(intv, next), middle.getStartToken(), middle.getEndToken());
+            return new HNOpBinaryCall(HTokenUtils.createToken("^^"), middle, new HNLiteral(intv, next), middle.getStartToken(), middle.getEndToken());
         }
         if (middle instanceof HNLiteral) {
             //support for suffixed numbers
@@ -508,9 +513,35 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         );
     }
 
+    private int anonymousCounter;
+
+    /**
+     * {@code new T(args) { members }}: read as the class {@code Anon$N : T(args) { members }} (the dialect front end keeps {@code new} only
+     * when a body follows), wrapped in the expression that creates it.
+     */
+    private HNode parseAnonymousNewOrNull() {
+        JToken first = peek();
+        if (first == null || first.id() != HTokenId.IDENTIFIER || !"new".equals(first.image)) {
+            return null;
+        }
+        JToken start = next();
+        JToken nameTok = JTokenUtils.createTokenIdPointer(start, "Anon$" + (++anonymousCounter));
+        pushBack(HTokenUtils.createToken(":"));
+        pushBack(nameTok);
+        HNode d = parseDeclareClass(HNAnnotationList.nonNull((HNAnnotationList) null), start);
+        if (!(d instanceof HNDeclareType)) {
+            return null;
+        }
+        return new HNAnonymousNew((HNDeclareType) d, start, d.getEndToken());
+    }
+
     @Override
     public HNode parseExpressionUnaryTerminal(HExpressionOptions options) {
         {
+            HNode anon = parseAnonymousNewOrNull();
+            if (anon != null) {
+                return anon;
+            }
             // a user-defined construct used as a value: x = firstOr 7 { expr }
             JToken first = peek();
             if (first != null && first.id() == HTokenId.IDENTIFIER && !HConstructRegistry.current().isEmpty()

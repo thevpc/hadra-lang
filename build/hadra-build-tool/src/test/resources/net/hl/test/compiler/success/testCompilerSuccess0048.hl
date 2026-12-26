@@ -53,7 +53,7 @@ const class Complex{
     fun Complex operator this+Complex -> Complex(this.real+value.real,this.imag+value.imag);
     fun Complex operator -Complex -> Complex(this.real-value.real,this.imag-value.imag);
     fun Complex operator -this -> Complex(-real,-imag);
-    fun double  this! -> sqrt(real^2+imag^2);
+    fun double  this! -> sqrt(real^^2+imag^^2);
     fun double  operator /Complex {
         double a = real;
         double b = imag;

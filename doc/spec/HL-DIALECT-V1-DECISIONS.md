@@ -780,3 +780,16 @@ visibility would forbid it: the role-scoped friend.
 | 13.5 | Quantifiers | One library-defined syntax `op(v : domain [if c], … ) -> body` with `;` options; ASCII aliases; bodies optionally as expression trees. **DECIDED** (one syntax); details **PROPOSED** |
 | 13.6 | Ranges | A range is a value holding bounds; `by` stepping, default step 1, `n..1` empty; zero step an error. **PROPOSED**; spelling conflict with `step`/`count` (7.x) is **OPEN** (OD-25) |
 | 13.7 | Conditions | `if a b else c` allowed (7.7, lenient split rule); the same rule applies to `for` heads and the other constructs |
+
+
+## 10.11 Caret, power and the compile-time constructs outside templates (2026-12-26, decided)
+
+- `^` is **xor** (integers and booleans), `^^` is **power**, right-associative, binding tighter than `*`. `**` is reserved for a scalar
+  (dot) product and is not an operator yet. `^=` is xor-assign. Power of two integers is exact (`2 ^^ 10` is `1024`), any `double`
+  operand makes it `Math.pow`. Both the v1 dialect and the legacy dialect follow this (the legacy `real^2` meant power: it is `real^^2`
+  now). The superscript form `x²` is `x ^^ 2`.
+- `\for (x : list) { … }` and `\if (cond) { … } \else { … }` are evaluated **everywhere** (plain class bodies, function bodies, top of a
+  file), with no parameters: the lists are literals `[1, 2, 3]`, ranges `1..3` / `0..<n`, and `Cls.fields` of any class in the project;
+  the splice is `\{expr}` inside the block. Outside a `\for`/`\if` an ordinary `\{` is left alone.
+- Decided, not built yet (see HL-SYNTAX-PACKS-DESIGN.md): `def precedence` with relative levels and numeric offsets (`add+1`),
+  `@use syntax` packs from a jar or a local source folder, and anonymous classes.

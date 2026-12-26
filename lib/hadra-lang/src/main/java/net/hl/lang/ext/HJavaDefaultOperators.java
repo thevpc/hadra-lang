@@ -1005,4 +1005,105 @@ public class HJavaDefaultOperators {
     public static long gtgtgt(long a, long b) {
         return a >>> b;
     }
+
+    // power (`^^`): exact for integral operands, Math.pow otherwise
+    public static int pow(int a, int b) {
+        long r = 1;
+        long base = a;
+        long e = b;
+        if (e < 0) {
+            return (int) Math.pow(a, b);
+        }
+        while (e > 0) {
+            if ((e & 1) == 1) {
+                r *= base;
+            }
+            base *= base;
+            e >>= 1;
+        }
+        return (int) r;
+    }
+
+    public static long pow(int a, long b) {
+        long r = 1;
+        long base = a;
+        long e = b;
+        if (e < 0) {
+            return (long) Math.pow(a, b);
+        }
+        while (e > 0) {
+            if ((e & 1) == 1) {
+                r *= base;
+            }
+            base *= base;
+            e >>= 1;
+        }
+        return (long) r;
+    }
+
+    public static double pow(int a, double b) {
+        return Math.pow(a, b);
+    }
+
+    public static long pow(long a, int b) {
+        long r = 1;
+        long base = a;
+        long e = b;
+        if (e < 0) {
+            return (long) Math.pow(a, b);
+        }
+        while (e > 0) {
+            if ((e & 1) == 1) {
+                r *= base;
+            }
+            base *= base;
+            e >>= 1;
+        }
+        return (long) r;
+    }
+
+    public static long pow(long a, long b) {
+        long r = 1;
+        long base = a;
+        long e = b;
+        if (e < 0) {
+            return (long) Math.pow(a, b);
+        }
+        while (e > 0) {
+            if ((e & 1) == 1) {
+                r *= base;
+            }
+            base *= base;
+            e >>= 1;
+        }
+        return (long) r;
+    }
+
+    public static double pow(long a, double b) {
+        return Math.pow(a, b);
+    }
+
+    public static double pow(double a, int b) {
+        return Math.pow(a, b);
+    }
+
+    public static double pow(double a, long b) {
+        return Math.pow(a, b);
+    }
+
+    public static double pow(double a, double b) {
+        return Math.pow(a, b);
+    }
+
+    public static boolean amp(boolean a, boolean b) {
+        return a & b;
+    }
+
+    public static boolean pipe(boolean a, boolean b) {
+        return a | b;
+    }
+
+    public static boolean xor(boolean a, boolean b) {
+        return a ^ b;
+    }
 }
