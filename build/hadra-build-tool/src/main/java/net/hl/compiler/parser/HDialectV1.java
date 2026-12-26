@@ -260,6 +260,8 @@ public final class HDialectV1 {
         defaultParameters(toks, headerEnd, text, edits);
         methodReferences(toks, headerEnd, text, edits);
         dynamicCalls(toks, headerEnd, text, edits);
+        doWhileLoops(toks, headerEnd, text, edits);
+        labeledLoops(toks, headerEnd, edits);
         newExpressions(toks, headerEnd, text, edits);
         genericConstruction(toks, headerEnd, text, edits);
         rangeModifiers(toks, headerEnd, edits);
@@ -1633,8 +1635,8 @@ public final class HDialectV1 {
             Tok c = toks.get(i);
             // a project generic class, or any type-like name (`HashMap<String, Int>()`) whose arguments are themselves type names
             if (!c.word || c.start < headerEnd || !toks.get(i + 1).text.equals("<")
-                    || !generics.contains(c.text) && !generics.contains("!" + c.text) && !(c.text.matches("[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*") && i + 2 < toks.size()
-                            && (toks.get(i + 2).word && Character.isUpperCase(toks.get(i + 2).text.charAt(0)) || toks.get(i + 2).text.equals("?")))
+                    || !generics.contains(c.text) && (generics.contains("!" + c.text) || !(c.text.matches("[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*") && i + 2 < toks.size()
+                            && (toks.get(i + 2).word && Character.isUpperCase(toks.get(i + 2).text.charAt(0)) || toks.get(i + 2).text.equals("?"))))
                     || i > 0 && (toks.get(i - 1).text.equals(".") || toks.get(i - 1).word && List.of("class", "interface", "record", "new", "extends", "implements").contains(toks.get(i - 1).text))) {
                 continue;
             }
@@ -1665,6 +1667,139 @@ public final class HDialectV1 {
             edit(edits, toks.get(i + 1).start, toks.get(close).end, "");
             i = close;
         }
+    }
+
+    /**
+     * `do body while (c);` is `{ boolean __doN = true; while (__doN || (c)) { __doN = false; body } }`: the first pass skips the test, and `continue`
+     * still reaches it. The condition is copied as written, so a rewrite that applies inside it (`Int`, `?.`…) is not applied there.
+     */
+    private static void doWhileLoops(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        int counter = 0;
+        for (int i = 0; i + 1 < toks.size(); i++) {
+            Tok d = toks.get(i);
+            if (!d.word || !d.text.equals("do") || d.start < headerEnd || i > 0 && toks.get(i - 1).text.equals(".")) {
+                continue;
+            }
+            int bodyEnd;
+            boolean braces = toks.get(i + 1).text.equals("{");
+            if (braces) {
+                bodyEnd = matchingBrace(toks, i + 1);
+            } else {
+                int depth = 0;
+                bodyEnd = i + 1;
+                while (bodyEnd < toks.size()) {
+                    String x = toks.get(bodyEnd).text;
+                    if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                        depth++;
+                    } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                        depth--;
+                    } else if (x.equals(";") && depth == 0) {
+                        break;
+                    }
+                    bodyEnd++;
+                }
+            }
+            if (bodyEnd < 0 || bodyEnd + 3 >= toks.size() || !toks.get(bodyEnd + 1).text.equals("while") || !toks.get(bodyEnd + 2).text.equals("(")) {
+                throw new IllegalStateException("HL-E-DO-WHILE: `do` needs a body followed by `while (condition);`");
+            }
+            int condClose = matching(toks, bodyEnd + 2);
+            if (condClose < 0 || condClose + 1 >= toks.size() || !toks.get(condClose + 1).text.equals(";")) {
+                throw new IllegalStateException("HL-E-DO-WHILE: `do … while (condition)` must end with `;`");
+            }
+            String flag = "__do" + (counter++);
+            String cond = text.substring(toks.get(bodyEnd + 2).end, toks.get(condClose).start);
+            edit(edits, d.start, d.end, "{ boolean " + flag + " = true; while (" + flag + " || (" + cond + ")) " + (braces ? "" : "{ " + flag + " = false; "));
+            if (braces) {
+                edit(edits, toks.get(i + 1).end, toks.get(i + 1).end, " " + flag + " = false;");
+            }
+            edit(edits, toks.get(bodyEnd + 1).start, toks.get(condClose + 1).end, braces ? "}" : "} }");
+            if (!braces) {
+                // the single-statement body ends at its own `;`, which stays
+            }
+            i = condClose + 1;
+        }
+    }
+
+    /**
+     * `outer: for (…) { … break outer; … continue outer; }`: the backend counts loops (`break 2`), so a label becomes the number of loops between the
+     * statement and the labeled one. Only `for`/`while` loops can carry a label, and the loops between must have braces.
+     */
+    private static void labeledLoops(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok l = toks.get(i);
+            if (!l.word || l.start < headerEnd || !toks.get(i + 1).text.equals(":") || !(toks.get(i + 2).text.equals("for") || toks.get(i + 2).text.equals("while"))
+                    || toks.get(i + 3).text.equals(":")) {
+                continue;
+            }
+            Tok before = i > 0 ? toks.get(i - 1) : null;
+            if (before != null && !(before.text.equals(";") || before.text.equals("{") || before.text.equals("}") || before.text.equals(")"))) {
+                continue;
+            }
+            int[] range = loopBody(toks, i + 2);
+            if (range == null) {
+                continue;
+            }
+            List<int[]> loops = new ArrayList<>();
+            loops.add(range);
+            for (int k = range[0]; k <= range[1]; k++) {
+                Tok x = toks.get(k);
+                if (x.word && (x.text.equals("for") || x.text.equals("while") || x.text.equals("do")) && !(k > 0 && toks.get(k - 1).text.equals("."))) {
+                    int[] r = x.text.equals("do") ? doBody(toks, k) : loopBody(toks, k);
+                    if (r != null) {
+                        loops.add(r);
+                    }
+                } else if (x.word && (x.text.equals("break") || x.text.equals("continue")) && k + 2 < toks.size() && toks.get(k + 1).text.equals(l.text)
+                        && toks.get(k + 2).text.equals(";")) {
+                    int level = 0;
+                    for (int[] r : loops) {
+                        if (k >= r[0] && k <= r[1]) {
+                            level++;
+                        }
+                    }
+                    edit(edits, toks.get(k + 1).start, toks.get(k + 1).end, String.valueOf(level));
+                }
+            }
+            edit(edits, l.start, toks.get(i + 1).end, "");
+        }
+    }
+
+    /** token range of the body of the `for`/`while` at {@code k}, or null when it has none (`while (c);`) */
+    private static int[] loopBody(List<Tok> toks, int k) {
+        if (k + 1 >= toks.size() || !toks.get(k + 1).text.equals("(")) {
+            return null;
+        }
+        int close = matching(toks, k + 1);
+        if (close < 0 || close + 1 >= toks.size()) {
+            return null;
+        }
+        return statementRange(toks, close + 1);
+    }
+
+    private static int[] doBody(List<Tok> toks, int k) {
+        return k + 1 < toks.size() ? statementRange(toks, k + 1) : null;
+    }
+
+    /** the tokens of the statement starting at {@code from}: a block, or up to its `;` */
+    private static int[] statementRange(List<Tok> toks, int from) {
+        if (toks.get(from).text.equals(";")) {
+            return null;
+        }
+        if (toks.get(from).text.equals("{")) {
+            int e = matchingBrace(toks, from);
+            return e < 0 ? null : new int[]{from, e};
+        }
+        int depth = 0;
+        for (int e = from; e < toks.size(); e++) {
+            String x = toks.get(e).text;
+            if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                depth++;
+            } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                depth--;
+            } else if (x.equals(";") && depth == 0) {
+                return new int[]{from, e};
+            }
+        }
+        return null;
     }
 
     private static void dynamicCalls(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {

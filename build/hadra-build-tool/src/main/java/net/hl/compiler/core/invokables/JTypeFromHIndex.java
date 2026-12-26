@@ -39,10 +39,7 @@ public class JTypeFromHIndex extends DefaultJType {
         addOnPostRegister(new Runnable() {
             @Override
             public void run() {
-                List<JType> superTypes = Arrays.stream(hType.getSuperTypes())
-                        .map(JTypeFromHIndex.this::resolveParent)
-                        .filter(java.util.Objects::nonNull)
-                        .collect(Collectors.toList());
+                List<JType> superTypes = resolveParents();
                 if(!superTypes.isEmpty()){
                     setSuperType(superTypes.get(0));
                 }
@@ -51,10 +48,7 @@ public class JTypeFromHIndex extends DefaultJType {
         interfaces.addSupplier(new Supplier<List<JType>>() {
             @Override
             public List<JType> get() {
-                List<JType> superTypes = Arrays.stream(hType.getSuperTypes())
-                        .map(JTypeFromHIndex.this::resolveParent)
-                        .filter(java.util.Objects::nonNull)
-                        .collect(Collectors.toList());
+                List<JType> superTypes = resolveParents();
                 if(!superTypes.isEmpty()){
                     if(superTypes.get(0).isInterface()){
                         return superTypes;
@@ -166,6 +160,57 @@ public class JTypeFromHIndex extends DefaultJType {
             }
             return out;
         }
+    }
+
+    private List<JType> resolveParents() {
+        String[] names = hType.getSuperTypes();
+        List<JType> out = new ArrayList<>();
+        for (int i = 0; i < names.length; i++) {
+            JType t = resolveParent(names[i]);
+            if (t == null) {
+                continue;
+            }
+            String args = hType.getSuperTypeArguments(i);
+            if (!args.isEmpty()) {
+                // `: Visitor<Integer>`: the supertype keeps its arguments, so a generic method bound through it infers them
+                try {
+                    List<JType> as = new ArrayList<>();
+                    int depth = 0;
+                    int from = 0;
+                    for (int k = 0; k <= args.length(); k++) {
+                        char c = k < args.length() ? args.charAt(k) : ',';
+                        if (c == '<') {
+                            depth++;
+                        } else if (c == '>') {
+                            depth--;
+                        } else if (c == ',' && depth == 0) {
+                            String a = args.substring(from, k).trim();
+                            from = k + 1;
+                            JType at = a.indexOf('<') >= 0 ? null : resolveParent(a);
+                            if (at == null) {
+                                for (net.thevpc.jeep.JTypeVariable v : getTypeParameters()) {
+                                    if (v.getName().equals(a)) {
+                                        at = v;
+                                    }
+                                }
+                            }
+                            if (at == null) {
+                                as = null;
+                                break;
+                            }
+                            as.add(at);
+                        }
+                    }
+                    if (as != null && !as.isEmpty()) {
+                        t = t.parametrize(as.toArray(new JType[0]));
+                    }
+                } catch (RuntimeException ignore) {
+                    // the raw supertype stays
+                }
+            }
+            out.add(t);
+        }
+        return out;
     }
 
     private JType resolveParent(String name) {

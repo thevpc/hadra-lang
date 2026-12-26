@@ -1900,14 +1900,18 @@ public class HStage05CallResolver extends HStageType2 {
             for (Map.Entry<String, JType> b : bound.entrySet()) {
                 JType v = b.getValue();
                 for (Map.Entry<String, JType> fr : freeOfArguments.entrySet()) {
-                    v = v.replaceParameter(fr.getKey(), fr.getValue());
+                    if (v != null && fr.getValue() != null) {
+                        v = v.replaceParameter(fr.getKey(), fr.getValue());
+                    }
                 }
                 b.setValue(v);
             }
         }
         JType result = ret;
         for (Map.Entry<String, JType> b : bound.entrySet()) {
-            result = result.replaceParameter(b.getKey(), b.getValue());
+            if (b.getValue() != null) {// a variable that never got a type stays a variable
+                result = result.replaceParameter(b.getKey(), b.getValue());
+            }
         }
         if (result != ret) {
             em.setInferredReturnType(result);

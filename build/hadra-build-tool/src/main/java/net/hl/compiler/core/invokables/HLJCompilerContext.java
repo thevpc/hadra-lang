@@ -3698,6 +3698,17 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         }
         for (HNExtends extend : type.getExtends()) {
             JType tt = lookupType(extend.getFullName());
+            if (extend.getTypeArguments() != null) {
+                // `: Visitor<Int>`: keep the arguments, a generic method of the supertype is bound through them
+                try {
+                    JType parametrized = lookupType(extend.getFullName() + extend.getTypeArguments());
+                    if (parametrized != null) {
+                        tt = parametrized;
+                    }
+                } catch (RuntimeException ignore) {
+                    // the raw supertype stays
+                }
+            }
             if (tt.isInterface()) {
                 jt.addInterface(tt);
             } else {

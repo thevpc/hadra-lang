@@ -1931,6 +1931,12 @@ public class HStage09JavaGenerator extends AbstractHStage {
         if (v instanceof Character) {
             return new StringPrec("\'" + JToken.escapeString("" + (Character) v) + "\'");
         }
+        if (v instanceof Long) {
+            return new StringPrec(v + "L");// `1L << 40` is a long shift only if the literal stays a long
+        }
+        if (v instanceof Float && !((Float) v).isNaN() && !((Float) v).isInfinite()) {
+            return new StringPrec(v + "f");
+        }
         if (v instanceof Number) {
             return new StringPrec(String.valueOf(v));
         }

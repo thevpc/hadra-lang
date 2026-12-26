@@ -18,6 +18,8 @@ public class HIndexedClass implements HIndexedElement {
     private String declaringType;
     private String packageName;
     private String[] superTypes;
+    /** parallel to {@link #superTypes}: the type arguments as written (`Integer`, `String, Int`), or "" */
+    private String[] superTypeArguments = new String[0];
     private String[] imports;
     private String[] exports;
     private AnnInfo[] annotations;
@@ -86,10 +88,14 @@ public class HIndexedClass implements HIndexedElement {
         this.annotations = Arrays.stream(type.getAnnotations()).map(AnnInfo::new).toArray(AnnInfo[]::new);
         imports = HSharedUtils.getImports(type);
         List<String> superTypesList = new ArrayList<>();
+        List<String> superArgs = new ArrayList<>();
         for (HNExtends extend : type.getExtends()) {
             superTypesList.add(extend.getFullName());
+            String ta = extend.getTypeArguments();
+            superArgs.add(ta == null || ta.length() < 2 ? "" : ta.substring(1, ta.length() - 1));
         }
         this.superTypes = superTypesList.toArray(new String[0]);
+        this.superTypeArguments = superArgs.toArray(new String[0]);
         this.exports = new String[0]; //fix me;
         this.typeParameters = Arrays.stream(type.getTypeParameters()).map(net.thevpc.jeep.JTypeNameOrVariable::name).toArray(String[]::new);
     }
@@ -105,6 +111,10 @@ public class HIndexedClass implements HIndexedElement {
         this.annotations = Arrays.stream(annotations).toArray(AnnInfo[]::new);
         this.source = source;
         this.exports = new String[0]; //fix me;
+    }
+
+    public String getSuperTypeArguments(int index) {
+        return index < superTypeArguments.length ? superTypeArguments[index] : "";
     }
 
     /** names of the class's own type parameters, in declaration order (bounds are not indexed) */
