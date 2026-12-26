@@ -1,13 +1,16 @@
 package net.hl.compiler.parser;
 
+import net.hl.compiler.module.HModuleBlock;
+
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * First slice of Standard Dialect v1 (doc/spec/HL-GRAMMAR.md), read by rewriting the source text into the dialect the compiler
- * implements, before parsing. Opt-in per file with a first statement {@code @dialect v1;}; without it the text is untouched.
+ * implements, before parsing. A file is v1 when it starts with a `def module` block or declares {@code @dialect prelude;} (HL-GRAMMAR §2.1, §2.3); any other text is untouched.
  *
  * <pre>
  * type class A(..) : B { }      =>  class A(..) : B { }          (also type interface, type enum)
@@ -52,29 +55,182 @@ public final class HDialectV1 {
         }
     }
 
+    /**
+     * A file is read as Standard Dialect v1 when it starts with a module block (`def module …`, HL-GRAMMAR §2.3) or declares
+     * `@dialect prelude;` (§2.1). Any other file is the dialect the compiler implemented before.
+     */
     public static boolean isV1(String text) {
         String t = HTemplateExpander.mask(text);
         int i = 0;
         while (i < t.length() && Character.isWhitespace(t.charAt(i))) {
             i++;
         }
-        return t.startsWith("@dialect", i) && t.indexOf("v1", i) > 0 && t.indexOf("v1", i) < t.indexOf(';', i);
+        if (t.startsWith("def", i)) {
+            int j = i + 3;
+            while (j < t.length() && Character.isWhitespace(t.charAt(j))) {
+                j++;
+            }
+            if (t.startsWith("module", j) && (j + 6 >= t.length() || !Character.isJavaIdentifierPart(t.charAt(j + 6)))) {
+                return true;
+            }
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("@dialect\\s+prelude\\s*;").matcher(t);
+        return m.find();
+    }
+
+    /**
+     * The text after the rewrite, with the maps between offsets of the rewritten text and offsets of the original (an editor shows the original).
+     * Rebuilt after an edit of mine removed the first version of this class: {@code rewrittenToOriginal[i]} is the original offset of rewritten
+     * offset {@code i}, {@code originalToRewritten[j]} the rewritten offset of original offset {@code j}; both are clamped.
+     */
+    public static final class MappedText {
+        public final String text;
+        private final int[] rewrittenToOriginal;
+        private final int[] originalToRewritten;
+
+        MappedText(String text, int[] rewrittenToOriginal, int[] originalToRewritten) {
+            this.text = text;
+            this.rewrittenToOriginal = rewrittenToOriginal;
+            this.originalToRewritten = originalToRewritten;
+        }
+
+        public static MappedText identity(String text) {
+            int n = text == null ? 0 : text.length();
+            int[] m = new int[n + 1];
+            for (int i = 0; i <= n; i++) {
+                m[i] = i;
+            }
+            return new MappedText(text == null ? "" : text, m, m.clone());
+        }
+
+        public int toOriginal(int rewrittenOffset) {
+            int i = Math.max(0, Math.min(rewrittenOffset, rewrittenToOriginal.length - 1));
+            return rewrittenToOriginal[i];
+        }
+
+        public int toRewritten(int originalOffset) {
+            int i = Math.max(0, Math.min(originalOffset, originalToRewritten.length - 1));
+            return originalToRewritten[i];
+        }
+    }
+
+    private static final java.util.Set<String> MODIFIERS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "public", "private", "protected", "static", "final", "abstract", "synchronized", "volatile", "transient", "native"));
+
+    private static final String PKG_MARK = "/*v1pkg*/";
+    private static final String MOD_MARK = "/*v1mod*/";
+
+    /**
+     * The files of a package each declare it (`package a.b;`), the backend knows one package header per project: the header written for the module block
+     * is kept (else the first one) and the others are blanked. Applied to all the texts of a project, after each was rewritten.
+     */
+    public static List<String> unifyPackages(List<String> rewritten) {
+        int keeper = -1;
+        for (int i = 0; i < rewritten.size() && keeper < 0; i++) {
+            if (rewritten.get(i).contains(MOD_MARK)) {
+                keeper = i;
+            }
+        }
+        for (int i = 0; i < rewritten.size() && keeper < 0; i++) {
+            if (rewritten.get(i).contains(PKG_MARK)) {
+                keeper = i;
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < rewritten.size(); i++) {
+            String t = rewritten.get(i);
+            if (i != keeper && (t.contains(PKG_MARK) || t.contains(MOD_MARK))) {
+                t = blankHeader(t, PKG_MARK);
+                t = blankHeader(t, MOD_MARK);
+            }
+            out.add(t);
+        }
+        return out;
+    }
+
+    private static String blankHeader(String t, String mark) {
+        int m = t.indexOf(mark);
+        if (m < 0) {
+            return t;
+        }
+        int start = t.lastIndexOf("package ", m);
+        if (start < 0) {
+            return t.replace(mark, "");
+        }
+        StringBuilder sb = new StringBuilder(t.substring(0, start));
+        for (int k = start; k < m + mark.length(); k++) {
+            sb.append(t.charAt(k) == '\n' ? '\n' : ' ');
+        }
+        return sb.append(t.substring(m + mark.length())).toString();
     }
 
     public static String rewrite(String text) {
-        if (!isV1(text)) {
-            return text;
+        return rewriteWithMap(text).text;
+    }
+
+    public static MappedText rewriteWithMap(String text) {
+        return rewriteWithMap(text, false);
+    }
+
+    /**
+     * {@code force}: the project is v1 (one of its files starts with a module block or declares `@dialect prelude;`), so this file is too, whatever
+     * it starts with: the files of a module share a dialect.
+     */
+    public static MappedText rewriteWithMap(String text, boolean force) {
+        if (!force && !isV1(text)) {
+            return MappedText.identity(text);
         }
         List<Tok> toks = lex(text);
+        List<String[]> headerEdits = new ArrayList<>();
+        int headerEnd = moduleHeader(text, toks, headerEdits);
         char[] out = text.toCharArray();
-        List<String[]> edits = new ArrayList<>();// start, end, replacement (as strings)
+        List<String[]> edits = new ArrayList<>(headerEdits);// start, end, replacement (as strings)
         int angle = 0;
+        // `[@export] type alias Name = Type;` : the backend has no alias, so the declaration goes and every use of the name is the target type
+        Map<String, String> aliases = new HashMap<>();
+        List<int[]> aliasRanges = new ArrayList<>();
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (t.start >= headerEnd && t.word && t.text.equals("type") && toks.get(i + 1).text.equals("alias")
+                    && toks.get(i + 2).word && toks.get(i + 3).text.equals("=")) {
+                int semi = i + 4;
+                while (semi < toks.size() && !toks.get(semi).text.equals(";")) {
+                    semi++;
+                }
+                if (semi >= toks.size() || semi == i + 4) {
+                    continue;
+                }
+                int from = t.start;
+                if (i >= 2 && toks.get(i - 1).text.equals("export") && toks.get(i - 2).text.equals("@")) {
+                    from = toks.get(i - 2).start;
+                }
+                aliases.put(toks.get(i + 2).text, text.substring(toks.get(i + 4).start, toks.get(semi - 1).end));
+                aliasRanges.add(new int[]{from, toks.get(semi).end});
+                edit(edits, from, toks.get(semi).end, "");
+                i = semi;
+            }
+        }
+        valueClasses(toks, headerEnd, text, edits);
         for (int i = 0; i < toks.size(); i++) {
             Tok t = toks.get(i);
             Tok prev = i > 0 ? toks.get(i - 1) : null;
             Tok next = i + 1 < toks.size() ? toks.get(i + 1) : null;
+            if (t.start < headerEnd && insideEdit(headerEdits, t.start)) {
+                continue;// the module block and the package statement were rewritten as a whole
+            }
+            boolean inAlias = false;
+            for (int[] r : aliasRanges) {
+                inAlias |= t.start >= r[0] && t.start < r[1];
+            }
+            if (inAlias) {
+                continue;
+            }
+            if (t.word && aliases.containsKey(t.text) && (prev == null || !prev.text.equals("."))) {
+                edit(edits, t.start, t.end, aliases.get(t.text));
+                continue;
+            }
             if (t.text.equals("@") && next != null && next.text.equals("dialect")) {
-                // `@dialect v1;`
+                // `@dialect prelude;`
                 int j = i;
                 while (j < toks.size() && !toks.get(j).text.equals(";")) {
                     j++;
@@ -85,20 +241,27 @@ public final class HDialectV1 {
                 }
                 continue;
             }
-            // header metadata that has no meaning for the compiler yet: `def module "g:a#v" { deps { … } }`, `@use syntax "…";`,
-            // `@nullsafety on;`, `@locale("en");`, `@allow(…)` waivers
-            if (t.word && t.text.equals("def") && next != null && next.text.equals("module")) {
-                int open = i + 2;
-                while (open < toks.size() && !toks.get(open).text.equals("{") && !toks.get(open).text.equals(";")) {
-                    open++;
+            // directives that carry no meaning for the compiler yet: `@use syntax "…";`, `@nullsafety on;`, `@locale("en");`, `@allow(…)` waivers
+            // Java's modifiers exist only as annotations in v1 (`@static fun`, `@abstract type class`, `@(private final) var`): the backend reads them as words
+            if (t.text.equals("@") && next != null && next.word && MODIFIERS.contains(next.text)
+                    && !(i + 2 < toks.size() && toks.get(i + 2).text.equals("("))) {
+                edit(edits, t.start, t.end, "");
+                continue;
+            }
+            if (t.text.equals("@") && next != null && next.text.equals("override") && !(i + 2 < toks.size() && toks.get(i + 2).text.equals("("))) {
+                edit(edits, t.start, next.end, "");// optional in v1: the backend does not check it
+                i++;
+                continue;
+            }
+            if (t.text.equals("@") && next != null && next.text.equals("(")) {
+                int close = matching(toks, i + 1);
+                boolean allModifiers = close > i + 2;
+                for (int k = i + 2; k < close && allModifiers; k++) {
+                    allModifiers = toks.get(k).word && MODIFIERS.contains(toks.get(k).text);
                 }
-                int end = open;
-                if (open < toks.size() && toks.get(open).text.equals("{")) {
-                    end = matchingBrace(toks, open);
-                }
-                if (end >= 0 && end < toks.size()) {
-                    edit(edits, t.start, toks.get(end).end, "");
-                    i = end;
+                if (allModifiers) {
+                    edit(edits, t.start, next.end, "");
+                    edit(edits, toks.get(close).start, toks.get(close).end, "");
                     continue;
                 }
             }
@@ -127,7 +290,14 @@ public final class HDialectV1 {
                     }
                 }
             }
-            if (t.word && t.text.equals("type") && next != null && (next.text.equals("class") || next.text.equals("interface") || next.text.equals("enum"))
+            if (t.word && t.text.equals("type") && next != null && next.text.equals("enum") && (prev == null || !prev.text.equals("."))) {
+                // `enum X` is only a statement-start sugar: after an annotation (`@open type enum`) the explicit form is needed
+                edit(edits, t.start, t.end, "@enum class");
+                edit(edits, next.start, next.end, "");
+                i++;
+                continue;
+            }
+            if (t.word && t.text.equals("type") && next != null && (next.text.equals("class") || next.text.equals("interface"))
                     && (prev == null || !prev.text.equals("."))) {
                 edit(edits, t.start, t.end, "");
                 continue;
@@ -182,7 +352,9 @@ public final class HDialectV1 {
                 angle--;
             }
             if (t.word && PRIMITIVE.containsKey(t.text) && (prev == null || !prev.text.equals("."))) {
-                edit(edits, t.start, t.end, angle > 0 ? BOXED.get(t.text) : PRIMITIVE.get(t.text));
+                // `Double.parseDouble(s)`, `Int.MAX_VALUE`: a type used as a qualifier is the class
+                boolean qualifier = next != null && next.text.equals(".");
+                edit(edits, t.start, t.end, angle > 0 || qualifier ? BOXED.get(t.text) : PRIMITIVE.get(t.text));
                 continue;
             }
             if (t.text.equals("?") && prev != null && prev.end == t.start && (prev.word && Character.isUpperCase(prev.text.charAt(0))
@@ -192,7 +364,82 @@ public final class HDialectV1 {
             }
         }
         ternaries(toks, edits);
-        return apply(text, edits);
+        return applyMapped(text, edits);
+    }
+
+    /**
+     * The module block and the `package a.b;` statement become the single header the backend knows, `package a.b:artifact#version { import package g:a#v for scope; }`:
+     * the Java package is the statement's (else the group), the artifact and version those of the block. Without a block, `package a.b;` is `package a.b:b;`.
+     * Returns the offset up to which the main pass must not touch the text.
+     */
+    private static int moduleHeader(String text, List<Tok> toks, List<String[]> edits) {
+        HModuleBlock block = HModuleBlock.parseHeader(text);
+        // `package a.b;` (not `import package`)
+        int pkgIndex = -1;
+        int pkgEnd = -1;
+        for (int i = 0; i < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (t.word && t.text.equals("package") && (i == 0 || !toks.get(i - 1).text.equals("import"))) {
+                int j = i + 1;
+                while (j < toks.size() && !toks.get(j).text.equals(";") && !toks.get(j).text.equals("{")) {
+                    j++;
+                }
+                if (j < toks.size() && toks.get(j).text.equals(";")) {
+                    pkgIndex = i;
+                    pkgEnd = j;
+                }
+                break;
+            }
+        }
+        String pkg = null;
+        if (pkgIndex >= 0) {
+            pkg = text.substring(toks.get(pkgIndex + 1).start, toks.get(pkgEnd).start).replaceAll("\\s+", "");
+        }
+        if (block == null || block.identity == null) {
+            if (pkg != null) {
+                String last = pkg.substring(pkg.lastIndexOf('.') + 1);
+                edit(edits, toks.get(pkgIndex).start, toks.get(pkgEnd).end, "package " + pkg + ":" + last + ";" + PKG_MARK);
+                return toks.get(pkgEnd).end;
+            }
+            return block == null ? 0 : block.end;
+        }
+        // a dependency whose version comes from the workspace's `versions` is not resolved by the single module the backend sees; with
+        // -Dhl.skipDeps=true (offline builds, tests) none is imported
+        List<HModuleBlock.Dep> imported = new ArrayList<>();
+        if (!Boolean.getBoolean("hl.skipDeps")) {
+            for (HModuleBlock.Dep d : block.deps) {
+                if (d.coordinate.version != null) {
+                    imported.add(d);
+                }
+            }
+        }
+        StringBuilder h = new StringBuilder("package ").append(pkg != null ? pkg : block.identity.group).append(":").append(block.identity.artifact);
+        if (block.identity.version != null) {
+            h.append("#").append(block.identity.version);
+        }
+        h.append(imported.isEmpty() ? ";" : " {");
+        for (HModuleBlock.Dep d : imported) {
+            h.append(" import package ").append(d.coordinate.group).append(":").append(d.coordinate.artifact).append("#").append(d.coordinate.version);
+            if (d.optional || !d.scope.equals("compile")) {
+                h.append(" for ");
+                if (d.optional) {
+                    h.append("optional ");
+                }
+                h.append(d.scope.equals("provided") || d.scope.equals("compile") ? "compile" : d.scope);
+            }
+            h.append(";");
+        }
+        if (!imported.isEmpty()) {
+            h.append(" }");
+        }
+        h.append(MOD_MARK);
+        edit(edits, block.start, block.end, h.toString());
+        int end = block.end;
+        if (pkgIndex >= 0) {
+            edit(edits, toks.get(pkgIndex).start, toks.get(pkgEnd).end, "");
+            end = Math.max(end, toks.get(pkgEnd).end);
+        }
+        return end;
     }
 
     /** a type written in the dialect, in the implemented one: Int => int, List<Int> => List<Integer>, String? => String */
@@ -495,6 +742,29 @@ public final class HDialectV1 {
             if (typeStop < close && toks.get(typeStop).word) {
                 paramName = toks.get(typeStop).text;
             }
+        } else if (p.size() >= 3 && !p.get(0).text.equals("this") && p.get(0).word && p.get(p.size() - 1).text.equals("this")) {
+            // `(Int * this)`: the left operand is another type, so it is the right operand's `_reverse_` method: 3 * m is m._reverse_mul(3)
+            int typeStart = open + 1;
+            int typeStop = typeEnd(toks, typeStart);
+            if (typeStop == typeStart || typeStop >= close) {
+                return from;
+            }
+            int opAt = typeStop;
+            if (toks.get(opAt).word) {
+                paramName = toks.get(opAt).text;// a named left operand
+                opAt++;
+            }
+            StringBuilder op = new StringBuilder();
+            while (opAt < close - 1 && !toks.get(opAt).word) {
+                op.append(toks.get(opAt).text);
+                opAt++;
+            }
+            String base = OPERATOR_METHODS.get(op.toString());
+            if (base == null || opAt != close - 1) {
+                return from;
+            }
+            name = "_reverse_" + base;
+            paramType = typeText(text.substring(toks.get(typeStart).start, toks.get(typeStop - 1).end));
         } else {
             return from;
         }
@@ -613,39 +883,187 @@ public final class HDialectV1 {
         return -1;
     }
 
+    /**
+     * `@value type class N(T a, U b) {…}` has no identity: `==` compares fields (D7.15). The backend gets the generated `equals`/`hashCode`
+     * over the constructor fields, inserted at the start of the body.
+     */
+    private static void valueClasses(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (t.start < headerEnd || !t.text.equals("@") || !toks.get(i + 1).text.equals("value")
+                    || (i + 2 < toks.size() && toks.get(i + 2).text.equals("("))) {
+                continue;
+            }
+            int c = i + 2;
+            while (c < toks.size() && !toks.get(c).text.equals("class") && !toks.get(c).text.equals("{") && !toks.get(c).text.equals(";")) {
+                c++;
+            }
+            if (c + 2 >= toks.size() || !toks.get(c).text.equals("class") || !toks.get(c + 1).word || !toks.get(c + 2).text.equals("(")) {
+                continue;
+            }
+            String name = toks.get(c + 1).text;
+            int close = matching(toks, c + 2);
+            if (close < 0) {
+                continue;
+            }
+            List<String> fields = new ArrayList<>();
+            int angle = 0;
+            String last = null;
+            boolean skip = false;
+            for (int k = c + 3; k <= close; k++) {
+                String x = toks.get(k).text;
+                if (x.equals("<")) {
+                    angle++;
+                } else if (x.equals(">")) {
+                    angle--;
+                } else if ((x.equals(",") && angle == 0) || k == close) {
+                    if (last != null) {
+                        fields.add(last);
+                    }
+                    last = null;
+                    skip = false;
+                } else if (x.equals("=")) {
+                    skip = true;
+                } else if (toks.get(k).word && !skip && angle == 0) {
+                    last = x;
+                }
+            }
+            int b = close + 1;
+            while (b < toks.size() && !toks.get(b).text.equals("{") && !toks.get(b).text.equals(";")) {
+                b++;
+            }
+            if (b >= toks.size() || fields.isEmpty()) {
+                continue;
+            }
+            StringBuilder eq = new StringBuilder("boolean equals(Object o) { if (!(o is " + name + ")) { return false; } " + name + " $o = (" + name + ") o; return true");
+            StringBuilder hc = new StringBuilder("int hashCode() { return java.util.Objects.hash(");
+            for (int k = 0; k < fields.size(); k++) {
+                eq.append(" && java.util.Objects.equals(").append(fields.get(k)).append(", $o.").append(fields.get(k)).append(")");
+                hc.append(k > 0 ? ", " : "").append(fields.get(k));
+            }
+            String code = "fun " + eq + "; } fun " + hc + "); } ";
+            boolean semi = toks.get(b).text.equals(";");
+            edit(edits, toks.get(b).start, toks.get(b).end, "{ " + code + (semi ? "}" : ""));
+        }
+    }
+
+    private static boolean insideEdit(List<String[]> edits, int offset) {
+        for (String[] e : edits) {
+            if (offset >= Integer.parseInt(e[0]) && offset < Integer.parseInt(e[1])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void edit(List<String[]> edits, int start, int end, String replacement) {
         edits.add(new String[]{String.valueOf(start), String.valueOf(end), replacement});
     }
 
     /** applies the edits; a removed span becomes blanks (newlines kept) so columns and lines of the rest do not move more than needed */
-    private static String apply(String text, List<String[]> edits) {
+    private static MappedText applyMapped(String text, List<String[]> edits) {
         edits.sort((a, b) -> Integer.compare(Integer.parseInt(a[0]), Integer.parseInt(b[0])));// rules add them out of order
         StringBuilder sb = new StringBuilder();
+        ArrayList<Integer> r2o = new ArrayList<>();
+        r2o.add(0);
+        int[] o2r = new int[text.length() + 1];
+        Arrays.fill(o2r, -1);
+        o2r[0] = 0;
         int pos = 0;
         for (String[] e : edits) {
             int s = Integer.parseInt(e[0]);
             int en = Integer.parseInt(e[1]);
-            if (s < pos) {
+            if (s < pos || s < 0 || en < s || en > text.length()) {
                 continue;
             }
-            sb.append(text, pos, s);
+            while (pos < s) {
+                char c = text.charAt(pos);
+                sb.append(c);
+                pos++;
+                r2o.add(pos);
+                o2r[pos] = sb.length();
+            }
+            String replacement = e[2];
             String original = text.substring(s, en);
-            if (e[2].isEmpty()) {
+            if (replacement.isEmpty()) {
                 for (int k = 0; k < original.length(); k++) {
                     sb.append(original.charAt(k) == '\n' ? '\n' : ' ');
                 }
+                for (int k = 1; k <= original.length(); k++) {
+                    r2o.add(s + k);
+                    o2r[s + k] = sb.length();
+                }
+                if (o2r[s] < 0) {
+                    o2r[s] = sb.length() - original.length();
+                }
             } else {
-                sb.append(e[2]);
+                int outStart = sb.length();
+                int span = en - s;
+                int relLen = replacement.length();
+                if (span == 0) {
+                    o2r[s] = outStart + relLen;
+                } else if (o2r[s] < 0) {
+                    o2r[s] = outStart;
+                }
+                int interiorBoundary = 0;
+                for (int k = 0; k < relLen; k++) {
+                    sb.append(replacement.charAt(k));
+                    int b = k + 1;
+                    int origBoundary;
+                    if (b == relLen) {
+                        origBoundary = en;
+                    } else if (span == 0) {
+                        origBoundary = s;
+                    } else {
+                        origBoundary = s + (int) Math.round((double) b * span / relLen);
+                    }
+                    r2o.add(origBoundary);
+                    if (span > 0 && b < relLen) {
+                        int origAt = Math.max(s + 1, Math.min(en - 1, origBoundary));
+                        if (origAt > interiorBoundary) {
+                            for (int t = interiorBoundary + 1; t <= origAt; t++) {
+                                if (o2r[t] < 0) {
+                                    o2r[t] = outStart + b;
+                                }
+                            }
+                            interiorBoundary = origAt;
+                        }
+                    }
+                }
+                for (int t = s + 1; t < en; t++) {
+                    if (o2r[t] < 0) {
+                        o2r[t] = outStart + (int) Math.round((double) (t - s) * relLen / span);
+                    }
+                }
+                if (span > 0) {
+                    o2r[en] = sb.length();
+                }
                 for (int k = 0; k < original.length(); k++) {
                     if (original.charAt(k) == '\n') {
                         sb.append('\n');// keep the number of lines of a replaced span
+                        r2o.add(s + k + 1);
                     }
                 }
             }
             pos = en;
         }
-        sb.append(text.substring(pos));
-        return sb.toString();
+        while (pos < text.length()) {
+            char c = text.charAt(pos);
+            sb.append(c);
+            pos++;
+            r2o.add(pos);
+            o2r[pos] = sb.length();
+        }
+        for (int i = 0; i < o2r.length; i++) {
+            if (o2r[i] < 0) {
+                o2r[i] = sb.length();
+            }
+        }
+        int[] rewrittenToOriginal = new int[r2o.size()];
+        for (int i = 0; i < rewrittenToOriginal.length; i++) {
+            rewrittenToOriginal[i] = r2o.get(i);
+        }
+        return new MappedText(sb.toString(), rewrittenToOriginal, o2r);
     }
 
     /** tokens of the source: comments are skipped, a string or char literal is one token (not a word), so ranges of expressions are exact */

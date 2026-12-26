@@ -4250,6 +4250,33 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         return new ArrayList<>(Arrays.asList(n));
     }
 
+    /** the offset of the `->` that ends the labels of a `case`, or -1 when the case uses `:` (looks ahead, consuming nothing) */
+    private long findCaseArrow() {
+        JTokenizerSnapshot scan = tokenizer().snapshot();
+        try {
+            int depth = 0;
+            while (true) {
+                JToken t = super.peek();
+                if (t == null || t.isEOF()) {
+                    return -1;
+                }
+                if (t.id() == HTokenId.LEFT_PARENTHESIS || t.id() == HTokenId.LEFT_SQUARE_BRACKET) {
+                    depth++;
+                } else if (t.id() == HTokenId.RIGHT_PARENTHESIS || t.id() == HTokenId.RIGHT_SQUARE_BRACKET) {
+                    depth--;
+                } else if (depth <= 0 && t.id() == HTokenId.SEQ_MINUS_GT) {
+                    return t.startCharacterNumber;
+                } else if (depth <= 0 && (t.id() == HTokenId.COLON || t.id() == HTokenId.SEMICOLON || t.id() == HTokenId.LEFT_CURLY_BRACKET
+                        || t.id() == HTokenId.RIGHT_CURLY_BRACKET)) {
+                    return -1;
+                }
+                super.skip();
+            }
+        } finally {
+            scan.rollback();
+        }
+    }
+
     protected HNode _parseSwitch_parseCaseBody(ParseSwitchContext psc, String condName) {
         JToken p = peek();
 //        String condName = psc.defaultVisited ? "default" : psc.caseVisited ? "case" : psc.ifVisited ? "if" : psc.isVisited ? "is" : "case";
@@ -4280,6 +4307,32 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
 //            } else if (!psc.functionalSwitch) {
 //                log().jerror("X172", "switch statement", "expected ':' after " + condName, p);
 //            }
+        } else if (p.id() == HTokenId.SEQ_MINUS_GT) {
+            // `case A -> expr;` / `case A -> { … }`: no fall through, and the case is an expression of the switch
+            psc.endToken = next();
+            if (psc.op == null) {
+                psc.op = psc.endToken;
+            }
+            HNode body;
+            if (peek().id() == HTokenId.LEFT_CURLY_BRACKET) {
+                body = parseBraces(false, HNBlock.BlocType.LOCAL_BLOC);
+            } else {
+                body = parseExpression();
+                if (body == null) {
+                    log().jerror("X173", "switch statement", peek(), "expected switch " + condName + " expression");
+                } else {
+                    psc.endToken = body.getEndToken();
+                    if (peek().id() == HTokenId.SEMICOLON) {
+                        psc.endToken = next();
+                    } else {
+                        log().jerror("X173", "switch statement", peek(), "expected ';' after the case expression");
+                    }
+                }
+            }
+            if (body != null) {
+                psc.endToken = body.getEndToken() == null ? psc.endToken : body.getEndToken();
+            }
+            return body;
         } else {
             log().jerror("X172", "switch statement", p, "expected ':' after " + condName);
 //            if (psc.functionalSwitch == null) {
@@ -4723,7 +4776,26 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     }
                     psc.caseVisited = true;
                     psc.endToken = next();
-                    List<HNode> matches = splitByBinaryOperator(parseExpressionSimple(), "|");
+                    long arrowAt = findCaseArrow();
+                    // `case A, B ->` / `case 2, 3+1..6, 10:`: a comma separates the labels (the Java-ish `|` still works); before an arrow the
+                    // labels end where the arrow starts, or it would read as a lambda
+                    List<HNode> matches = new ArrayList<>();
+                    long saved = tokenLimit;
+                    if (arrowAt >= 0) {
+                        tokenLimit = arrowAt;
+                    }
+                    try {
+                        while (true) {
+                            matches.addAll(splitByBinaryOperator(parseExpressionSimple(), "|"));
+                            if (peek().id() == HTokenId.COMMA) {
+                                next();
+                            } else {
+                                break;
+                            }
+                        }
+                    } finally {
+                        tokenLimit = saved;
+                    }
                     if (matches.size() == 0) {
                         log().jerror("X171", "switch statement", peek(), "expected case expression");
                     } else {

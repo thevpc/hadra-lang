@@ -1,47 +1,49 @@
+package calc.core;
+
 import java.util.*;
 
-class Tokens {
-    static fun List<String> split(String text) {
-        List<String> out = ArrayList();
-        StringBuilder num = StringBuilder();
-        for(c : text.toCharArray()) {
-            if(Character.isDigit(c) || c == '.') {
+type class Tokens {
+    @static fun List<String> split(String text) {
+        var List<String> out = ArrayList();
+        var StringBuilder num("");
+        for (c : text.toCharArray()) {
+            if (Character.isDigit(c) || c == '.') {
                 num.append(c);
             } else {
-                if(num.length() > 0) { out.add(num.toString()); num.setLength(0); }
-                if(c != ' ') out.add("" + c);
+                if (num.length() > 0) { out.add(num.toString()); num.setLength(0); }
+                if (c != ' ') out.add("" + c);
             }
         }
-        if(num.length() > 0) out.add(num.toString());
+        if (num.length() > 0) out.add(num.toString());
         return out;
     }
 }
 
-class Evaluator {
-    Stack<Double> values = Stack();
-    Stack<String> ops = Stack();
+type class Evaluator {
+    var Stack<Double> values = Stack();
+    var Stack<String> ops = Stack();
 
-    fun void reduce() {
-        double b = values.pop();
-        double a = values.pop();
+    fun Void reduce() {
+        var Double b = values.pop();
+        var Double a = values.pop();
         values.push(Op.of(ops.pop()).apply(a, b));
     }
 
-    fun double eval(String text) {
-        for(t : Tokens.split(text)) {
-            if(t == "(") {
+    fun Double eval(String text) {
+        for (t : Tokens.split(text)) {
+            if (t == "(") {
                 ops.push(t);
-            } else if(t == ")") {
-                while(ops.peek() != "(") reduce();
+            } else if (t == ")") {
+                while (ops.peek() != "(") reduce();
                 ops.pop();
-            } else if(Op.of(t) != null) {
-                while(!ops.isEmpty() && ops.peek() != "(" && Op.of(ops.peek()).precedence >= Op.of(t).precedence) reduce();
+            } else if (Op.of(t) != null) {
+                while (!ops.isEmpty() && ops.peek() != "(" && Op.of(ops.peek()).precedence >= Op.of(t).precedence) reduce();
                 ops.push(t);
             } else {
                 values.push(Double.parseDouble(t));
             }
         }
-        while(!ops.isEmpty()) reduce();
+        while (!ops.isEmpty()) reduce();
         return values.pop();
     }
 }

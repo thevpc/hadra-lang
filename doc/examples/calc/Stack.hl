@@ -1,35 +1,39 @@
-package calc.core:calc;
+def module "org.example:calc#1.0" {
+    info { description = "A generic linked stack, an enum with behaviour, a tokenizer and a shunting-yard evaluator" }
+}
+
+package calc.core;
 
 import java.util.*;
 
-class Node<T>(T value, Node<T> next) { }
+type class Node<T>(T value, Node<T> next) { }
 
-class Stack<T> {
-    Node<T> head = null;
-    int size = 0;
+type class Stack<T> {
+    var Node<T> head = null;
+    var Int size = 0;
 
-    fun void push(T v) {
+    fun Void push(T v) {
         head = Node(v, head);
         size = size + 1;
     }
 
     fun T pop() {
-        if(head == null) throw IllegalStateException("empty stack");
-        T v = head.value;
+        if (head == null) throw IllegalStateException("empty stack");
+        var T v = head.value;
         head = head.next;
         size = size - 1;
         return v;
     }
 
     fun T peek() -> head.value;
-    fun boolean isEmpty() -> head == null;
+    fun Bool isEmpty() -> head == null;
 }
 
-enum Op(String symbol, int precedence) {
+type enum Op(String symbol, Int precedence) {
     ADD("+", 1), SUB("-", 1), MUL("*", 2), DIV("/", 2);
 
-    fun double apply(double a, double b) {
-        switch(this) {
+    fun Double apply(Double a, Double b) {
+        switch (this) {
             case ADD: return a + b;
             case SUB: return a - b;
             case MUL: return a * b;
@@ -37,8 +41,8 @@ enum Op(String symbol, int precedence) {
         }
     }
 
-    static fun Op of(String s) {
-        for(o : Op.values()) { if(o.symbol == s) return o; }
+    @static fun Op of(String s) {
+        for (o : Op.values()) { if (o.symbol == s) return o; }
         return null;
     }
 }

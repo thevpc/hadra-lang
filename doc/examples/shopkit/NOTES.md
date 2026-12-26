@@ -1,8 +1,9 @@
 # ShopKit — what the example covers and what writing it exposed
 
 `shopkit.hl` is a single-file order-management project written in the Standard Dialect v1 as
-decided (declaration heads `var` / `fun` / `type` / `def`, DECISIONS §11) in `HL-DIALECT-V1-DECISIONS.md` and `HL-GRAMMAR.md`. It has **not** been compiled or parsed:
-no implementation of this syntax exists. Its purpose is to stress the spec; the second half of this
+decided (declaration heads `var` / `fun` / `type` / `def`, DECISIONS §11) in `HL-DIALECT-V1-DECISIONS.md` and `HL-GRAMMAR.md`. Its module block, directives and pom are read and tested by the compiler
+(`TestModuleBlock`, `TestExamplesCompliance`); the body is **not compiled yet** (templates, lexicons, contracts, receiver lambdas and the dynamic call are not
+implemented, see `doc/STATUS.md` §1). Its purpose is to stress the spec; the second half of this
 file lists what the spec could not answer.
 
 ## 1. Feature coverage

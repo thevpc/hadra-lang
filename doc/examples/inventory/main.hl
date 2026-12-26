@@ -1,31 +1,37 @@
+package inv.shop;
+
 import java.util.*;
 import java.util.function.*;
 
-@quantifier fun int count(Iterable<Item> d, Predicate<Item> c, Function<Item,Integer> f){ int n=0; for(x : d){ if(c.test(x)) n=n+f.apply(x); } return n; }
+@quantifier fun Int count(Iterable<Item> d, Predicate<Item> c, Function<Item, Integer> f) {
+    var Int n = 0;
+    for (x : d) { if (c.test(x)) n = n + f.apply(x); }
+    return n;
+}
 
 fun String grade(Store s) {
-    double t = s.total();
+    var Double t = s.total();
     if t > 1000 return "big";
     else if t > 100 return "medium";
     else return "small";
 }
 
-Store store = Store("Main shop");
+var Store store("Main shop");
 store.add(Item("A1", "bolt", 100, 0.5));
 store.add(Item("B2", "nut", 5, 0.25));
 store.add(Item("C3", "gear", 12, 30.0));
 println(store.describe());
 println(grade(store));
 
-List<Item> low = store.lowStock(20);
+var List<Item> low = store.lowStock(20);
 println(low.size());
-var names = for(x : store.items) -> x.name;
+var names = for (x : store.items) -> x.name;
 println(names);
-int units = count(i : store.items if i.qty > 10) -> i.qty;
+var Int units = count(i : store.items if i.qty > 10) -> i.qty;
 println(units);
 
-int missing = try store.find("ZZ").qty catch -1;
+var Int missing = try store.find("ZZ").qty catch -1;
 println(missing);
-try { store.add(Item("A1", "dup", 1, 1.0)); } catch(IllegalArgumentException e) { println(e.getMessage()); }
+try { store.add(Item("A1", "dup", 1, 1.0)); } catch (IllegalArgumentException e) { println(e.getMessage()); }
 var (cheapest, priciest) = (store.find("B2"), store.find("C3"));
 println(cheapest.name + "/" + priciest.name);

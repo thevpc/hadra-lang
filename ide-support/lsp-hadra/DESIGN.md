@@ -18,10 +18,11 @@ LSP compliance (declaration metadata, completion hardening, the `HLSPCompiler`
 snapshot API) belong in `hadra-build-tool` rather than in a parallel parser in
 the plugin.
 
-The implemented language is the compiler's **legacy dialect** (the one in
-`build/hadra-build-tool/src/test/resources/.../success`). The standard dialect
-in `doc/spec/HL-GRAMMAR.md` is not parsed by the current compiler and is not
-invented by the LSP layer.
+The implemented language follows the compiler: its legacy dialect plus the
+Standard Dialect v1 slice that the compiler's `HDialectV1` front end rewrites
+(`@dialect prelude;` / `def module` files). The LSP runs that same front-end
+preprocessing and maps all positions back to the original source, so compiler
+dialect progress is picked up automatically rather than reimplemented here.
 
 Out of scope: hot reload, debugging, a native IntelliJ PSI parser, publishing,
 and Java generation/compilation from the LSP server.
@@ -64,10 +65,12 @@ to stdout; the host keeps stdout exclusively for LSP.
 The LSP is a thin adapter over the Hadra compiler. All language knowledge
 comes from `net.hl.compiler.lsp.HLSPCompiler` in `hadra-build-tool`:
 
-- `HLSPCompiler.compile(...)` runs the real Hadra parser and stages 02–05
-  (`HStage02Preprocessor`, `HStage03Indexer`, `HStage04DefinitionResolver`,
-  `HStage05CallResolver`) with a silent log, then builds a snapshot from the
-  compiler AST, resolved `HNElement`s, tokens and index;
+- `HLSPCompiler.compile(...)` runs the compiler front end (dialect rewrite,
+  template expansion, construct registry) and the real Hadra parser/stages
+  02–05 (`HStage02Preprocessor`, `HStage03Indexer`,
+  `HStage04DefinitionResolver`, `HStage05CallResolver`) with a silent log,
+  then builds a snapshot from the compiler AST, resolved `HNElement`s, tokens
+  and index;
 - the snapshot exposes compiler diagnostics, symbols, identifier occurrences
   (declaration and reference ranges), definition/reference lookup, completion,
   hover data and compiler-tokenized semantic tokens;
@@ -84,6 +87,13 @@ Compiler-side enhancements made for this phase:
 - `HLSPCompiler` / `HLSPCompiler.Snapshot`: IDE model built from the compiler
   parser, stages, AST and element/type index (symbols, occurrences,
   definition, references, rename support, completion, tokens);
+- shared front-end source preparation (`HStage01Parser.preprocessSourceTexts`):
+  Standard Dialect v1 rewrite and template expansion used by both the compiler
+  and the LSP model;
+- `HDialectV1.MappedText` / `rewriteWithMap` and `SourceMapping` in
+  `HLSPCompiler`: bidirectional offsets between the LSP source and compiler
+  text, so diagnostics, symbols, references, rename edits, hover ranges and
+  completion positions stay exact after dialect rewrites;
 - resolved source-field elements now carry their declaration token/source
   (`HStage04DefinitionResolver`);
 - `HCompletion` no longer aborts on synthetic/lambda child token ranges; it
@@ -220,6 +230,28 @@ Both are also derived from the compiler snapshot:
   modifier for declaration occurrences). Keywords, comments, strings, numbers,
   operators and separators come from the compiler token definitions.
 
+### 4.9 Library symbols and generic local types
+
+`HLSPCompiler` also turns resolved compiler elements outside the project into
+read-only external symbols:
+
+- JDK/Nuts `JType`, `JMethod`, `JConstructor` and `JField` elements behind
+  identifiers/type tokens become symbols with their compiler signature, owner
+  type and return type;
+- hover shows the compiler signature/type, semantic tokens highlight library
+  methods/types, and in-project references can locate uses of the same
+  external symbol;
+- external symbols have no source declaration: definition returns no local
+  location and rename refuses to edit them; type variables (`T`) are not
+  misreported as external classes;
+- parameterized local types (for example `Box<String>`) are matched against
+  project declarations by their raw type, so definition/references/rename keep
+  editing only the local type name;
+- `module.hl` workspace/module build descriptors are excluded from compiler
+  source analysis (the code parser cannot validate module coordinates/deps yet),
+  so opening them produces no false compiler diagnostics; module-specific LSP
+  support can later build on `HModuleBlock` without a parallel parser.
+
 ## 5. Testing
 
 - `lsp-hadra` unit tests exercise the compiler-backed path and cover:
@@ -230,6 +262,14 @@ Both are also derived from the compiler snapshot:
   - completion for keywords, locals, members and project types;
   - references and rename edits (declaration + uses, and ignoring comments/
     strings);
+  - Standard Dialect v1 (`@dialect prelude;`) symbols/definition/references/
+    completion and diagnostics with mapped ranges despite compiler rewrites
+    that change token lengths (`Bool` -> `boolean`);
+  - resolved library symbols (`Integer.parseInt`, `List`, `ArrayList`,
+    `String.length`, `Math.max`) for hover, references, semantic tokens and
+    safe rename refusal, plus parameterized local-type resolution/rename;
+  - workspace `module.hl` descriptors staying separate from sibling code
+    sources and producing no false diagnostics;
   - an overridable construct example (`@construct fun ...`) showing
     diagnostics parse it, symbols/completion see the function, and definition/
     references/rename work on the declaration and construct head;
@@ -243,9 +283,10 @@ Both are also derived from the compiler snapshot:
 
 ## 6. Known limitations (intentional for this phase)
 
-- The standard Dialect v1 grammar is not implemented by the compiler and thus
-  not supported by the LSP yet; when the compiler implements it, the LSP gets
-  it automatically through `HLSPCompiler`.
+- Standard Dialect v1 coverage follows the compiler's current `HDialectV1`
+  front end; unsupported v1 constructs (see hadra-lang `doc/STATUS.md`) are
+  diagnosed by the compiler and will appear automatically as the front end
+  grows.
 - Full compiler type resolution for generated/template-expanded code is not
   invoked; templates are left to the compiler diagnostics when it can handle
   them.

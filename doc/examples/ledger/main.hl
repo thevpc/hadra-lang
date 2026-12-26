@@ -1,41 +1,43 @@
+package ledger.core;
+
 import java.util.*;
 
-List<String> lines = ArrayList();
+var List<String> lines = ArrayList();
 lines.add("salary;INCOME;3000");
 lines.add("rent;EXPENSE;1200");
 lines.add("food;EXPENSE;400.5");
 lines.add("savings;TRANSFER;500");
 
-List<Entry> entries = ArrayList();
-for(line : lines) {
-    String[] parts = line.split(";");
+var List<Entry> entries = ArrayList();
+for (line : lines) {
+    var String[] parts = line.split(";");
     entries.add(Entry(parts[0], Kind.valueOf(parts[1]), Double.parseDouble(parts[2])));
 }
 
-Map<Kind,Double> totals = HashMap();
-for(e : entries) {
-    double before = 0;
-    if(totals.containsKey(e.kind)) before = totals.get(e.kind);
+var Map<Kind, Double> totals = HashMap();
+for (e : entries) {
+    var Double before = 0;
+    if (totals.containsKey(e.kind)) before = totals.get(e.kind);
     totals.put(e.kind, before + e.amount);
 }
 println(totals.get(Kind.EXPENSE));
 println(totals.size());
 
-double net = 0;
-for(e : entries) { net += e.signed(); }
+var Double net = 0;
+for (e : entries) { net += e.signed(); }
 println(net);
 
-StringBuilder sb = StringBuilder();
-for(e : entries) { sb.append(e.label.toUpperCase()).append(","); }
+var StringBuilder sb("");
+for (e : entries) { sb.append(e.label.toUpperCase()).append(","); }
 println(sb.toString());
 println(entries.get(0).tax(100));
 println(entries.get(1).tax(100));
 println(entries.get(3).tax(100));
 
-Map<String,List<Entry>> byLabelLength = TreeMap();
-for(e : entries) {
-    String key = "len" + e.label.length();
-    if(!byLabelLength.containsKey(key)) byLabelLength.put(key, ArrayList());
+var Map<String, List<Entry>> byLabelLength = TreeMap();
+for (e : entries) {
+    var String key = "len" + e.label.length();
+    if (!byLabelLength.containsKey(key)) byLabelLength.put(key, ArrayList());
     byLabelLength.get(key).add(e);
 }
 println(byLabelLength.keySet());

@@ -8,6 +8,8 @@ import net.hl.compiler.core.invokables.HLJCompilerContext;
 import net.hl.compiler.core.types.HLJTypes;
 import net.hl.compiler.index.HIndexerImpl;
 import net.hl.compiler.parser.HConstructRegistry;
+import net.hl.compiler.parser.HDialectV1;
+import net.hl.compiler.parser.HTemplateExpander;
 import net.hl.compiler.stages.*;
 import net.hl.compiler.utils.HNodeUtils;
 import net.hl.compiler.utils.HSharedUtils;
@@ -168,12 +170,14 @@ public final class HLSPCompiler {
         private final HadraLanguage language;
         private final HIndexerImpl indexer;
         private final String rootId;
+        private final Map<String, SourceMapping> mappings;
 
         Snapshot(List<Source> sources, Map<String, String> sourceTexts,
                  Map<String, JCompilationUnit> unitsByName, List<Diagnostic> diagnostics,
                  List<Symbol> symbols, Map<String, Symbol> symbolsById, List<Occurrence> occurrences,
                  Map<String, List<Symbol>> symbolsByDeclKey,
-                 HadraLanguage language, HIndexerImpl indexer, String rootId) {
+                 HadraLanguage language, HIndexerImpl indexer, String rootId,
+                 Map<String, SourceMapping> mappings) {
             this.sources = sources;
             this.sourceTexts = sourceTexts;
             this.unitsByName = unitsByName;
@@ -185,6 +189,7 @@ public final class HLSPCompiler {
             this.language = language;
             this.indexer = indexer;
             this.rootId = rootId;
+            this.mappings = mappings;
         }
 
         public List<Source> sources() {
@@ -371,12 +376,14 @@ public final class HLSPCompiler {
         public List<CompletionItem> complete(String sourceName, int offset) {
             Map<String, CompletionItem> result = new LinkedHashMap<>();
             JCompilationUnit unit = unitsByName.get(sourceName);
+            SourceMapping mapping = mappings.get(sourceName);
+            int compiledOffset = mapping == null ? offset : mapping.toCompiled(offset);
             if (unit != null) {
                 try {
                     HCompletion completion = new HCompletion(
                             new DefaultHLProjectContext(language, indexer, rootId));
                     completion.setCompilationUnit(unit);
-                    for (JCompletionProposal p : completion.findProposals(offset, 0)) {
+                    for (JCompletionProposal p : completion.findProposals(compiledOffset, 0)) {
                         if (p == null || p.name() == null || p.name().isEmpty()) {
                             continue;
                         }
@@ -526,6 +533,45 @@ public final class HLSPCompiler {
         }
     }
 
+    /**
+     * Maps positions between the LSP source text and the compiler text after
+     * dialect rewriting (and template expansion). Template expansion appends
+     * generated declarations after the original text, so the original prefix
+     * keeps the dialect map.
+     */
+    static final class SourceMapping {
+        final String name;
+        final String originalText;
+        final String dialectText;
+        final HDialectV1.MappedText dialect;
+
+        SourceMapping(String name, String originalText, HDialectV1.MappedText dialect) {
+            this.name = name;
+            this.originalText = originalText == null ? "" : originalText;
+            this.dialect = dialect == null ? HDialectV1.MappedText.identity(this.originalText) : dialect;
+            this.dialectText = this.dialect.text;
+        }
+
+        int toOriginal(int compiledOffset) {
+            int off = Math.max(0, compiledOffset);
+            if (off <= dialectText.length()) {
+                int mapped = dialect.toOriginal(off);
+                return Math.max(0, Math.min(mapped, originalText.length()));
+            }
+            return originalText.length();
+        }
+
+        int toCompiled(int originalOffset) {
+            int off = Math.max(0, Math.min(originalOffset, originalText.length()));
+            int mapped = dialect.toRewritten(off);
+            return Math.max(0, Math.min(mapped, dialectText.length()));
+        }
+
+        boolean isGenerated(int compiledOffset) {
+            return compiledOffset > dialectText.length();
+        }
+    }
+
     private HLSPCompiler() {
     }
 
@@ -564,15 +610,41 @@ public final class HLSPCompiler {
 
         List<Diagnostic> diagnostics = new ArrayList<>();
         Map<String, JCompilationUnit> unitsByName = new LinkedHashMap<>();
+        Map<String, SourceMapping> mappings = new LinkedHashMap<>();
+        List<String> rawTexts = new ArrayList<>();
+        for (Source source : sources) {
+            rawTexts.add(source.text);
+        }
+        List<HDialectV1.MappedText> dialectMappings = new ArrayList<>();
+        List<String> expandedTexts;
         try {
-            List<String> texts = new ArrayList<>();
-            for (Source s : sources) {
-                texts.add(s.text);
+            expandedTexts = HStage01Parser.preprocessSourceTexts(rawTexts, dialectMappings);
+        } catch (RuntimeException ex) {
+            diagnostics.add(new Diagnostic(null, "X410",
+                    "template expansion failed: " + ex.getMessage(), 0, 1, true));
+            expandedTexts = new ArrayList<>();
+            for (int i = 0; i < rawTexts.size(); i++) {
+                HDialectV1.MappedText mapped = i < dialectMappings.size()
+                        ? dialectMappings.get(i) : HDialectV1.rewriteWithMap(rawTexts.get(i));
+                expandedTexts.add(mapped.text);
             }
-            HConstructRegistry.setCurrent(HConstructRegistry.scan(texts));
-            for (Source source : sources) {
+        }
+        for (int i = 0; i < sources.size(); i++) {
+            Source source = sources.get(i);
+            HDialectV1.MappedText mapped = i < dialectMappings.size()
+                    ? dialectMappings.get(i) : HDialectV1.rewriteWithMap(source.text);
+            mappings.put(source.name, new SourceMapping(source.name, source.text, mapped));
+        }
+        List<String> compiledTexts = new ArrayList<>();
+        try {
+            compiledTexts.addAll(expandedTexts);
+            HConstructRegistry.setCurrent(HConstructRegistry.scan(compiledTexts));
+            for (int i = 0; i < sources.size(); i++) {
+                Source source = sources.get(i);
+                String compiledText = i < compiledTexts.size()
+                        ? compiledTexts.get(i) : mappings.get(source.name).dialectText;
                 DefaultJCompilationUnit unit = new DefaultJCompilationUnit(
-                        JTextSourceFactory.fromString(source.text, source.name), context);
+                        JTextSourceFactory.fromString(compiledText, source.name), context);
                 if (unit.getAst() instanceof HNBlock.CompilationUnitBlock) {
                     ((HNBlock.CompilationUnitBlock) unit.getAst()).setCompilationUnit(unit);
                 }
@@ -612,10 +684,14 @@ public final class HLSPCompiler {
                 JTextSourceToken token = message.getToken();
                 String srcName = token != null && token.getSource() != null
                         ? token.getSource().name() : null;
-                int start = token == null ? 0 : (int) Math.max(0, token.getStartCharacterNumber());
-                int end = token == null ? start : (int) Math.max(start, token.getEndCharacterNumber());
+                int rawStart = token == null ? 0 : (int) Math.max(0, token.getStartCharacterNumber());
+                int rawEnd = token == null ? rawStart : (int) Math.max(rawStart, token.getEndCharacterNumber());
+                SourceMapping mapping = srcName == null ? null : mappings.get(srcName);
+                int start = mapping == null ? rawStart : mapping.toOriginal(rawStart);
+                int end = mapping == null ? rawEnd : mapping.toOriginal(rawEnd);
                 if (end <= start) {
-                    end = start + 1;
+                    int limit = mapping == null ? Integer.MAX_VALUE : mapping.originalText.length();
+                    end = Math.min(limit, start + 1);
                 }
                 String code = message.getId();
                 if (code == null || code.isEmpty()) {
@@ -629,7 +705,7 @@ public final class HLSPCompiler {
         }
 
         ModelBuilder builder = new ModelBuilder(language, indexer, effectiveRoot,
-                sources, sourceTexts, unitsByName, diagnostics);
+                sources, sourceTexts, unitsByName, diagnostics, mappings);
         builder.build();
         return builder.snapshot();
     }
@@ -701,6 +777,7 @@ public final class HLSPCompiler {
         final Map<String, String> sourceTexts;
         final Map<String, JCompilationUnit> unitsByName;
         final List<Diagnostic> diagnostics;
+        final Map<String, SourceMapping> mappings;
         final List<Symbol> symbols = new ArrayList<>();
         final Map<String, Symbol> symbolsById = new LinkedHashMap<>();
         final List<Occurrence> occurrences = new ArrayList<>();
@@ -710,11 +787,13 @@ public final class HLSPCompiler {
         final Map<String, List<Symbol>> methodsByOwnerName = new LinkedHashMap<>();
         final Map<String, List<Symbol>> methodsByName = new LinkedHashMap<>();
         final Map<String, List<Symbol>> fieldsByOwnerName = new LinkedHashMap<>();
+        final Map<String, Symbol> externalSymbolsByKey = new LinkedHashMap<>();
         int nextId = 0;
 
         ModelBuilder(HadraLanguage language, HIndexerImpl indexer, String rootId,
                      List<Source> sources, Map<String, String> sourceTexts,
-                     Map<String, JCompilationUnit> unitsByName, List<Diagnostic> diagnostics) {
+                     Map<String, JCompilationUnit> unitsByName, List<Diagnostic> diagnostics,
+                     Map<String, SourceMapping> mappings) {
             this.language = language;
             this.indexer = indexer;
             this.rootId = rootId;
@@ -722,12 +801,13 @@ public final class HLSPCompiler {
             this.sourceTexts = sourceTexts;
             this.unitsByName = unitsByName;
             this.diagnostics = diagnostics;
+            this.mappings = mappings;
         }
 
         Snapshot snapshot() {
             return new Snapshot(sources, sourceTexts, unitsByName, diagnostics,
                     symbols, symbolsById, occurrences, symbolsByDeclKey,
-                    language, indexer, rootId);
+                    language, indexer, rootId, mappings);
         }
 
         void build() {
@@ -823,12 +903,15 @@ public final class HLSPCompiler {
             if (nameToken == null) {
                 return;
             }
+            if (isGeneratedToken(sourceName, nameToken)) {
+                return;
+            }
             String kind = typeKind(node);
             String name = node.getName();
-            int start = tokenStart(node.getStartToken(), tokenStart(nameToken, 0));
-            int end = tokenEnd(node.getEndToken(), tokenEnd(nameToken, start + name.length()));
-            int selStart = tokenStart(nameToken, start);
-            int selEnd = tokenEnd(nameToken, selStart + name.length());
+            int selStart = tokenStart(sourceName, nameToken, 0);
+            int selEnd = tokenEnd(sourceName, nameToken, selStart + name.length());
+            int start = tokenStart(sourceName, node.getStartToken(), selStart);
+            int end = tokenEnd(sourceName, node.getEndToken(), selEnd);
             String owner = ctx.typeSymbol != null ? ctx.typeSymbol.ownerType : null;
             if (owner == null && node.getFullName() != null) {
                 owner = node.getFullName();
@@ -890,7 +973,14 @@ public final class HLSPCompiler {
             if (nameToken == null) {
                 return;
             }
+            if (isGeneratedToken(sourceName, nameToken)) {
+                return;
+            }
             String name = node.getName();
+            if (isSyntheticToken(name, nameToken)
+                    || hasOtherDeclarationAt(sourceName, nameToken, name)) {
+                return;
+            }
             boolean ctor = node.isConstr() || "constructor".equals(name) || "init".equals(name)
                     || (ctx.typeSymbol != null && ctx.typeSymbol.name.equals(name) && node.getReturnTypeName() == null);
             String kind = ctor ? "constructor" : (ctx.typeSymbol != null ? "method" : "function");
@@ -909,10 +999,10 @@ public final class HLSPCompiler {
                 paramTypes.add(tn);
             }
             String ret = node.getReturnTypeName() == null ? "" : String.valueOf(node.getReturnTypeName());
-            int start = tokenStart(node.getStartToken(), tokenStart(nameToken, 0));
-            int end = tokenEnd(node.getEndToken(), start);
-            int selStart = tokenStart(nameToken, start);
-            int selEnd = tokenEnd(nameToken, selStart + name.length());
+            int selStart = tokenStart(sourceName, nameToken, 0);
+            int selEnd = tokenEnd(sourceName, nameToken, selStart + name.length());
+            int start = tokenStart(sourceName, node.getStartToken(), selStart);
+            int end = tokenEnd(sourceName, node.getEndToken(), start);
             String owner = ctx.typeSymbol == null ? null : ctx.typeSymbol.ownerType;
             Symbol sym = addSymbol(name, kind, kind + " " + name + "(" + params + ")",
                     sourceName, ctx.typeSymbol == null ? null : ctx.typeSymbol.id,
@@ -933,11 +1023,15 @@ public final class HLSPCompiler {
                 HNDeclareTokenIdentifier[] tokens = HNodeUtils.flatten(arg.getIdentifierToken());
                 for (HNDeclareTokenIdentifier tokenNode : tokens) {
                     JToken tok = tokenNode.getToken();
-                    if (tok == null) {
+                    if (tok == null || isGeneratedToken(sourceName, tok)
+                            || isSyntheticToken(tokenNode.getName(), tok)) {
                         continue;
                     }
-                    int ps = tokenStart(tok, 0);
-                    int pe = tokenEnd(tok, ps + tokenNode.getName().length());
+                    if (hasOtherDeclarationAt(sourceName, tok, tokenNode.getName())) {
+                        continue;
+                    }
+                    int ps = tokenStart(sourceName, tok, 0);
+                    int pe = tokenEnd(sourceName, tok, ps + tokenNode.getName().length());
                     Symbol param = addSymbol(tokenNode.getName(), "parameter",
                             "parameter " + arg.getIdentifierName(), sourceName,
                             sym.id, owner, "", ps, pe, ps, pe, -1, false);
@@ -975,9 +1069,16 @@ public final class HLSPCompiler {
                 if (tok == null) {
                     continue;
                 }
+                if (isGeneratedToken(sourceName, tok)) {
+                    continue;
+                }
                 String name = tokenNode.getName();
-                int start = tokenStart(tok, 0);
-                int end = tokenEnd(tok, start + name.length());
+                if (isSyntheticToken(name, tok)
+                        || hasOtherDeclarationAt(sourceName, tok, name)) {
+                    continue;
+                }
+                int start = tokenStart(sourceName, tok, 0);
+                int end = tokenEnd(sourceName, tok, start + name.length());
                 String owner = ctx.typeSymbol == null ? null : ctx.typeSymbol.ownerType;
                 Symbol sym = addSymbol(name, kind,
                         (typeName.isEmpty() ? "" : typeName + " ") + name,
@@ -1006,12 +1107,16 @@ public final class HLSPCompiler {
         void declareTokenVariable(HNDeclareTokenIdentifier tokenNode, String sourceName, Ctx ctx,
                                   String parentId, String kind, boolean inMethod) {
             JToken tok = tokenNode.getToken();
-            if (tok == null) {
+            if (tok == null || isGeneratedToken(sourceName, tok)) {
                 return;
             }
-            int start = tokenStart(tok, 0);
             String name = tokenNode.getName();
-            int end = tokenEnd(tok, start + name.length());
+            if (isSyntheticToken(name, tok)
+                    || hasOtherDeclarationAt(sourceName, tok, name)) {
+                return;
+            }
+            int start = tokenStart(sourceName, tok, 0);
+            int end = tokenEnd(sourceName, tok, start + name.length());
             Symbol sym = addSymbol(name, kind, kind + " " + name, sourceName,
                     parentId, ctx.typeSymbol == null ? null : ctx.typeSymbol.ownerType,
                     "", start, end, start, end, -1, false);
@@ -1030,8 +1135,8 @@ public final class HLSPCompiler {
         }
 
         void addDeclaration(Symbol sym, String sourceName, JToken token) {
-            int start = tokenStart(token, sym.selectionStart);
-            int end = tokenEnd(token, sym.selectionEnd);
+            int start = tokenStart(sourceName, token, sym.selectionStart);
+            int end = tokenEnd(sourceName, token, sym.selectionEnd);
             Occurrence occ = new Occurrence(sourceName, start, end, sym.id, true);
             occurrences.add(occ);
             symbolsByDeclKey.computeIfAbsent(sourceName + ":" + start, k -> new ArrayList<>()).add(sym);
@@ -1044,11 +1149,14 @@ public final class HLSPCompiler {
             JType type = node.getTypeVal();
             String full = type == null ? null : type.getName();
             JToken nameToken = node.getNameToken();
-            if (full != null && nameToken != null) {
+            if (full != null && nameToken != null && !isGeneratedToken(sourceName, nameToken)) {
                 Symbol target = findType(full);
+                if (target == null && type != null && !type.isPrimitive() && !"void".equals(full)) {
+                    target = externalTypeSymbol(type);
+                }
                 if (target != null) {
-                    int start = tokenStart(nameToken, 0);
-                    int end = tokenEnd(nameToken, start + String.valueOf(node).length());
+                    int start = tokenStart(sourceName, nameToken, 0);
+                    int end = tokenEnd(sourceName, nameToken, start + String.valueOf(node).length());
                     occurrences.add(new Occurrence(sourceName, start, end, target.id, false));
                 }
             }
@@ -1075,13 +1183,168 @@ public final class HLSPCompiler {
             if (token == null) {
                 return;
             }
+            if (isGeneratedToken(sourceName, token)) {
+                return;
+            }
             Symbol target = resolveElement(node.getElement(), sourceName);
+            if (target == null) {
+                target = externalSymbol(node.getElement());
+            }
             if (target == null) {
                 return;
             }
-            int start = tokenStart(token, 0);
-            int end = tokenEnd(token, start + token.image.length());
+            int start = tokenStart(sourceName, token, 0);
+            int end = tokenEnd(sourceName, token, start + token.image.length());
             occurrences.add(new Occurrence(sourceName, start, end, target.id, false));
+        }
+
+        /**
+         * Declarations behind a resolved element that live outside the project
+         * sources (JDK/Nuts library types, methods, constructors and fields).
+         * They have no local declaration location, but still drive hover,
+         * semantic tokens and in-project references.
+         */
+        Symbol externalSymbol(HNElement element) {
+            if (element == null) {
+                return null;
+            }
+            if (element instanceof HNElementType || element instanceof HNElementIdentifierDef) {
+                JType type = element instanceof HNElementType
+                        ? ((HNElementType) element).getValue()
+                        : ((HNElementIdentifierDef) element).getValue();
+                return type == null || type.isPrimitive() || "void".equals(type.getName())
+                        ? null : externalTypeSymbol(type);
+            }
+            if (element instanceof HNElementMethod) {
+                HNElementMethod e = (HNElementMethod) element;
+                JInvokable inv = e.getInvokable();
+                if (inv == null) {
+                    return null;
+                }
+                JType declaring = e.getDeclaringType();
+                if (declaring == null && inv instanceof JMethod) {
+                    declaring = ((JMethod) inv).getDeclaringType();
+                }
+                JSignature sig = inv.getSignature();
+                if (declaring == null && inv instanceof JMethod && !((JMethod) inv).isStatic()
+                        && sig != null && sig.argTypes() != null && sig.argTypes().length > 0) {
+                    declaring = sig.argTypes()[0];
+                }
+                String owner = declaring == null ? null : declaring.getName();
+                String signature = signatureText(inv, inv.getName());
+                String ret = inv.getReturnType() == null ? "" : inv.getReturnType().getName();
+                String kind = inv instanceof JMethod && ((JMethod) inv).isStatic() ? "function" : "method";
+                String detail = kind + " " + signature
+                        + (ret.isEmpty() || "void".equals(ret) ? "" : " : " + ret);
+                String key = "inv|" + owner + "|" + signature + "|" + ret;
+                return external(key, inv.getName(), kind, detail, owner, ret,
+                        sig == null ? -1 : sig.argTypes().length);
+            }
+            if (element instanceof HNElementConstructor) {
+                HNElementConstructor e = (HNElementConstructor) element;
+                JInvokable inv = e.getInvokable();
+                JType declaring = e.getDeclaringType();
+                if (declaring == null && inv instanceof JConstructor) {
+                    declaring = ((JConstructor) inv).getDeclaringType();
+                }
+                String owner = declaring == null ? null : declaring.getName();
+                String name = declaring != null && declaring.getSimpleName() != null
+                        && !declaring.getSimpleName().isEmpty()
+                        ? declaring.getSimpleName()
+                        : (inv == null ? (owner == null ? "?" : owner) : inv.getName());
+                String signature = inv == null ? owner + "()" : signatureText(inv, name);
+                String detail = "constructor " + signature;
+                String key = "ctor|" + owner + "|" + signature;
+                return external(key, name, "constructor", detail, owner, "",
+                        inv == null || inv.getSignature() == null
+                                ? -1 : inv.getSignature().argTypes().length);
+            }
+            if (element instanceof HNElementField) {
+                HNElementField e = (HNElementField) element;
+                String owner = e.getDeclaringType() == null ? null : e.getDeclaringType().getName();
+                String name = e.getName();
+                if (name == null && e.getField() != null) {
+                    name = e.getField().name();
+                }
+                if (name == null || name.isEmpty()) {
+                    return null;
+                }
+                JType fieldType = e.getField() != null && e.getField().type() != null
+                        ? e.getField().type() : e.getEffectiveType();
+                String typeName = fieldType == null ? "" : fieldType.getName();
+                String detail = (typeName.isEmpty() ? "" : typeName + " ") + name;
+                String key = "field|" + owner + "|" + name + "|" + typeName;
+                return external(key, name, "field", detail, owner, typeName, -1);
+            }
+            return null;
+        }
+
+        Symbol externalTypeSymbol(JType type) {
+            if (type == null || type instanceof JTypeVariable) {
+                return null;
+            }
+            String full = type.getName();
+            if (full == null || full.isEmpty()) {
+                return null;
+            }
+            JType raw = type.getRawType();
+            String rawFull = raw == null || raw.getName() == null ? stripTypeArguments(full) : raw.getName();
+            String kind;
+            if (type.isInterface()) {
+                kind = "interface";
+            } else if (type.getKind() == JTypeKind.ENUM) {
+                kind = "enum";
+            } else {
+                kind = "class";
+            }
+            String simple = raw == null ? null : raw.getSimpleName();
+            if (simple == null || simple.isEmpty() || simple.indexOf('<') >= 0) {
+                simple = rawFull;
+                int dot = simple.lastIndexOf('.');
+                if (dot >= 0) {
+                    simple = simple.substring(dot + 1);
+                }
+            }
+            String detail = "type " + kind + " " + full;
+            return external("type|" + kind + "|" + full, simple, kind, detail, rawFull, "", -1);
+        }
+
+        static String stripTypeArguments(String name) {
+            if (name == null) {
+                return null;
+            }
+            int lt = name.indexOf('<');
+            return lt >= 0 ? name.substring(0, lt) : name;
+        }
+
+        Symbol external(String key, String name, String kind, String detail, String owner,
+                        String returnType, int arity) {
+            if (name == null || name.isEmpty()) {
+                return null;
+            }
+            Symbol existing = externalSymbolsByKey.get(key);
+            if (existing != null) {
+                return existing;
+            }
+            Symbol sym = addSymbol(name, kind, detail, null, null, owner, returnType,
+                    0, 0, 0, 0, arity, false);
+            externalSymbolsByKey.put(key, sym);
+            return sym;
+        }
+
+        static String signatureText(JInvokable inv, String fallbackName) {
+            String sig = null;
+            try {
+                if (inv.getSignature() != null) {
+                    sig = String.valueOf(inv.getSignature());
+                }
+            } catch (Throwable ignored) {
+                sig = null;
+            }
+            if (sig == null || sig.isEmpty()) {
+                return (fallbackName == null ? "?" : fallbackName) + "()";
+            }
+            return sig;
         }
 
         Symbol resolveElement(HNElement element, String contextSource) {
@@ -1173,13 +1436,14 @@ public final class HLSPCompiler {
                 if (tok != null) {
                     String src = HSharedUtils.getSourceName(inv);
                     if (src != null) {
-                        Symbol s = findByKey(src, tokenStart(tok, 0));
+                        int at = tokenStart(src, tok, 0);
+                        Symbol s = findByKey(src, at);
                         if (s != null) {
                             return s;
                         }
                         for (Occurrence o : occurrences) {
                             if (o.declaration && o.declarationId != null && o.sourceName.equals(src)
-                                    && o.start == tokenStart(tok, 0)) {
+                                    && o.start == at) {
                                 return symbolsById.get(o.declarationId);
                             }
                         }
@@ -1192,7 +1456,7 @@ public final class HLSPCompiler {
                 JToken tok = n.getStartToken();
                 String src = HSharedUtils.getSourceName(n);
                 if (tok != null && src != null) {
-                    Symbol s = findByKey(src, tokenStart(tok, 0));
+                    Symbol s = findByKey(src, tokenStart(src, tok, 0));
                     if (s != null) {
                         return s;
                     }
@@ -1212,14 +1476,14 @@ public final class HLSPCompiler {
             if (src == null) {
                 return null;
             }
-            return findByKey(src, tokenStart(token, 0));
+            return findByKey(src, tokenStart(src, token, 0));
         }
 
         Symbol byLocation(HNElement element) {
             JToken loc = element.getLocation();
             JTextSource src = element.getSource();
             if (loc != null && src != null) {
-                Symbol s = findByKey(src.name(), tokenStart(loc, 0));
+                Symbol s = findByKey(src.name(), tokenStart(src.name(), loc, 0));
                 if (s != null) {
                     return s;
                 }
@@ -1240,8 +1504,15 @@ public final class HLSPCompiler {
             if (s != null) {
                 return s;
             }
-            int dot = name.lastIndexOf('.');
-            String simple = dot >= 0 ? name.substring(dot + 1) : name;
+            String raw = stripTypeArguments(name);
+            if (!raw.equals(name)) {
+                s = typeByFullName.get(raw);
+                if (s != null) {
+                    return s;
+                }
+            }
+            int dot = raw.lastIndexOf('.');
+            String simple = dot >= 0 ? raw.substring(dot + 1) : raw;
             return typeBySimpleName.get(simple);
         }
 
@@ -1307,18 +1578,62 @@ public final class HLSPCompiler {
             }
         }
 
-        static int tokenStart(JToken token, int fallback) {
+        int tokenStart(String sourceName, JToken token, int fallback) {
             if (token == null) {
-                return Math.max(0, fallback);
+                return mapToOriginal(sourceName, fallback);
             }
-            return (int) Math.max(0, token.getStartCharacterNumber());
+            return mapToOriginal(sourceName, (int) Math.max(0, token.getStartCharacterNumber()));
         }
 
-        static int tokenEnd(JToken token, int fallback) {
+        int tokenEnd(String sourceName, JToken token, int fallback) {
             if (token == null) {
-                return Math.max(0, fallback);
+                return mapToOriginal(sourceName, fallback);
             }
-            return (int) Math.max(token.getStartCharacterNumber(), token.getEndCharacterNumber());
+            int end = (int) Math.max(token.getStartCharacterNumber(), token.getEndCharacterNumber());
+            return mapToOriginal(sourceName, end);
+        }
+
+        int mapToOriginal(String sourceName, int compiledOffset) {
+            SourceMapping mapping = sourceName == null ? null : mappings.get(sourceName);
+            if (mapping == null) {
+                return Math.max(0, compiledOffset);
+            }
+            return mapping.toOriginal(compiledOffset);
+        }
+
+        boolean isGeneratedToken(String sourceName, JToken token) {
+            if (token == null || sourceName == null) {
+                return false;
+            }
+            SourceMapping mapping = mappings.get(sourceName);
+            return mapping != null && mapping.isGenerated((int) Math.max(0, token.getStartCharacterNumber()));
+        }
+
+        /** Synthetic compiler nodes (generated enum valueOf/values helpers, their parameters, ...)
+         * reuse another node's token instead of owning a declaration token; skip them so they
+         * cannot shadow the real declaration at the same range. */
+        static boolean isSyntheticToken(String expectedName, JToken token) {
+            if (expectedName == null || token == null || token.image == null) {
+                return false;
+            }
+            return !expectedName.isEmpty() && !expectedName.equals(token.image);
+        }
+
+        boolean hasOtherDeclarationAt(String sourceName, JToken token, String expectedName) {
+            if (sourceName == null || token == null) {
+                return false;
+            }
+            int at = tokenStart(sourceName, token, 0);
+            List<Symbol> existing = symbolsByDeclKey.get(sourceName + ":" + at);
+            if (existing == null) {
+                return false;
+            }
+            for (Symbol s : existing) {
+                if (s.name != null && !s.name.equals(expectedName)) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

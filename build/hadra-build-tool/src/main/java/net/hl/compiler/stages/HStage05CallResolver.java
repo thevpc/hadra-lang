@@ -454,6 +454,14 @@ public class HStage05CallResolver extends HStageType2 {
                 }
                 t = JTypeUtils.firstCommonSuperTypePattern(t, t2, compilerContext.types());
             }
+            if (node.getElseNode() != null) {
+                // `default -> e` is a case of the result too
+                JTypePattern t2 = node.getElseNode().getElement() == null ? null : node.getElseNode().getElement().getTypePattern();
+                if (t2 == null) {
+                    return false;
+                }
+                t = JTypeUtils.firstCommonSuperTypePattern(t, t2, compilerContext.types());
+            }
             if (t == null) {
                 return false;
             }

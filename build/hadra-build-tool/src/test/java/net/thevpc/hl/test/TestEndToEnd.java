@@ -560,7 +560,7 @@ public class TestEndToEnd {
 
     @Test
     public void dialectV1HeadsConstructorsAndVarDeclarations() {
-        expect("@dialect v1;\nimport java.util.*;\ntype interface Priced { fun Int price(); }\n"
+        expect("@dialect prelude;\nimport java.util.*;\ntype interface Priced { fun Int price(); }\n"
                 + "type class Product(String name, Int cents) : Priced {\n    var Int stock = 5;\n    fun this(String name) -> this(name, 100);\n    fun Int price() -> cents;\n    fun Bool inStock(Int qty) -> stock >= qty;\n}\n"
                 + "var Product p(\"pen\");\nvar Int total = p.price() * 3, extra = 2;\nvar List<Int> xs = ArrayList();\nxs.add(7);\n"
                 + "println(p.name + \" \" + total + \" \" + extra + \" \" + p.inStock(2) + \" \" + xs.get(0));", "pen 300 2 true 7\n");
@@ -568,8 +568,20 @@ public class TestEndToEnd {
 
     @Test
     public void dialectV1OperatorDeclarations() {
-        expect("@dialect v1;\n@value type class Money(Long cents) {\n    def op Money (this + Money) { return Money(cents + value.cents); }\n    def op Money (this * Int) -> Money(cents * value);\n"
+        expect("@dialect prelude;\n@value type class Money(Long cents) {\n    def op Money (this + Money) { return Money(cents + value.cents); }\n    def op Money (this * Int) -> Money(cents * value);\n"
                 + "    def op Bool (this < Money other) -> cents < other.cents;\n    def op Money (-this) -> Money(-cents);\n    fun String toString() -> \"\" + cents;\n}\n"
                 + "var Money a = Money(500);\nvar Money b = Money(250);\nprintln(a + b);\nprintln(a * 2);\nprintln(b < a);\nprintln(-a);", "750\n1000\ntrue\n-500\n");
+    }
+
+    @Test
+    public void dialectV1TypeAliasIsTheTargetType() {
+        expect("@dialect prelude;\nimport java.util.*;\n@export type alias Names = List<String>;\ntype alias Count = Int;\n"
+                + "fun Count size(Names xs) -> xs.size();\nvar Names ns = ArrayList();\nns.add(\"a\");\nns.add(\"b\");\nprintln(size(ns));", "2\n");
+    }
+
+    @Test
+    public void dialectV1ValueClassComparesFields() {
+        expect("@dialect prelude;\n@value type class P(Int x, String n) { }\n@value type class Q(Int y);\n"
+                + "var P a = P(1, \"a\");\nvar P b = P(1, \"a\");\nprintln(a.equals(b));\nprintln(a.hashCode() == b.hashCode());\nprintln(a.equals(P(2, \"a\")));\nprintln(Q(3).equals(Q(3)));", "true\ntrue\nfalse\ntrue\n");
     }
 }

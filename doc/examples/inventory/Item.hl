@@ -1,11 +1,15 @@
-package inv.shop:inventory;
+def module "org.example:inventory#1.0" {
+    info { description = "A small stock keeping tool: classes, interfaces, collections, for expressions, quantifiers, try as a value" }
+}
 
-class Item(String sku, String name, int qty, double price) {
-    fun double value() -> qty * price;
-    fun boolean low(int threshold) -> qty < threshold;
+package inv.shop;
+
+type class Item(String sku, String name, Int qty, Double price) {
+    fun Double value() -> qty * price;
+    fun Bool low(Int threshold) -> qty < threshold;
     fun String toString() -> $"${sku} ${name} x${qty} @${price}";
 }
 
-interface Described {
+type interface Described {
     fun String describe();
 }

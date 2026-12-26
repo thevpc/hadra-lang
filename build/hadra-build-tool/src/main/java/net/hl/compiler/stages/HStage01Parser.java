@@ -71,22 +71,50 @@ public class HStage01Parser extends AbstractHStage {
         t.setIndexer(project.indexer());
     }
 
+    /**
+     * Front-end source preparation shared by the compiler and IDE/LSP model:
+     * Standard Dialect v1 rewriting followed by template expansion.
+     *
+     * @param rawTexts raw source texts
+     * @param dialectMappings optional receiver of per-source dialect mappings
+     * @return compiler source texts (same order as input)
+     */
+    public static List<String> preprocessSourceTexts(List<String> rawTexts,
+                                                     List<net.hl.compiler.parser.HDialectV1.MappedText> dialectMappings) {
+        List<String> texts = new ArrayList<>();
+        boolean v1 = false;
+        for (String raw : rawTexts) {
+            v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
+        }
+        for (String raw : rawTexts) {
+            net.hl.compiler.parser.HDialectV1.MappedText mapped =
+                    net.hl.compiler.parser.HDialectV1.rewriteWithMap(raw == null ? "" : raw, v1);
+            if (dialectMappings != null) {
+                dialectMappings.add(mapped);
+            }
+            texts.add(mapped.text);
+        }
+        // one package header per project, whatever the files declare (same lengths: the dialect maps stay valid)
+        texts = net.hl.compiler.parser.HDialectV1.unifyPackages(texts);
+        return HTemplateExpander.expand(texts);
+    }
+
     /** templates (`class Vec<T, \\G, int N>`) are expanded on the text, before parsing: see {@link HTemplateExpander} */
     private List<JTextSource> expandTemplates(List<JTextSource> items, HProject project) {
-        List<String> texts = new ArrayList<>();
+        List<String> rawTexts = new ArrayList<>();
         for (JTextSource item : items) {
-            texts.add(net.hl.compiler.parser.HDialectV1.rewrite(item.text()));
+            rawTexts.add(item.text());
         }
         List<String> expanded;
         try {
-            expanded = HTemplateExpander.expand(texts);
+            expanded = preprocessSourceTexts(rawTexts, null);
         } catch (IllegalStateException ex) {
             project.log().jerror("X410", null, null, ex.getMessage());
             return items;
         }
         List<JTextSource> out = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
-            out.add(expanded.get(i).equals(items.get(i).text()) ? items.get(i)
+            out.add(expanded.get(i).equals(rawTexts.get(i)) ? items.get(i)
                     : net.thevpc.jeep.source.JTextSourceFactory.fromString(expanded.get(i), items.get(i).name()));
         }
         return out;

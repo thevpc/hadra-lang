@@ -133,6 +133,8 @@ public class HNSwitch extends HNode {
             this.elseNode = JNodeUtils.bindCopy(this, copyFactory, o.elseNode);
             this.cases = JNodeUtils.bindCopy(this, copyFactory, o.cases);
             this.caseHooks = o.caseHooks;
+            this.expressionMode = o.expressionMode;
+            this.switchType = o.switchType;
         }
     }
 

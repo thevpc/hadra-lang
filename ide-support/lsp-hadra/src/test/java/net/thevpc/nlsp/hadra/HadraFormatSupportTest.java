@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -42,6 +43,24 @@ class HadraFormatSupportTest {
 
     private static TextDocument doc(String name, String text) {
         return new TextDocument("file:///tmp/hadra-test/" + name, "hl", 1, text);
+    }
+
+    private static Position positionOf(String text, String needle) {
+        int offset = text.indexOf(needle);
+        if (offset < 0) {
+            throw new IllegalArgumentException("not found: " + needle);
+        }
+        int line = 0;
+        int column = 0;
+        for (int i = 0; i < offset; i++) {
+            if (text.charAt(i) == '\n') {
+                line++;
+                column = 0;
+            } else {
+                column++;
+            }
+        }
+        return Position.of(line, column);
     }
 
     private static Diagnostic diagnosticWithCode(List<Diagnostic> diagnostics, String code) {
@@ -227,6 +246,166 @@ class HadraFormatSupportTest {
     }
 
     @Test
+    void dialectV1IsRewrittenByCompilerFrontEndAndMappedBack() {
+        String text = """
+                @dialect prelude;
+                type class Box(Int value) {
+                  fun Bool positive() -> value > 0;
+                  fun Int twice(Int v) -> v * 2;
+                }
+                Box b = Box(5);
+                Bool ok = b.positive();
+                Int r = b.twice(3);
+                """;
+        TextDocument document = doc("v1.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty());
+
+        List<DocumentSymbol> symbols = SUPPORT.documentSymbols(document);
+        DocumentSymbol box = symbols.stream().filter(s -> s.name().equals("Box")).findFirst().orElseThrow();
+        assertEquals(SymbolKind.CLASS, box.kind());
+        assertEquals(Range.of(1, 11, 1, 14), box.selectionRange());
+        DocumentSymbol positive = box.children().stream()
+                .filter(s -> s.name().equals("positive")).findFirst().orElseThrow();
+        assertEquals(Range.of(2, 11, 2, 19), positive.selectionRange());
+        DocumentSymbol twice = box.children().stream()
+                .filter(s -> s.name().equals("twice")).findFirst().orElseThrow();
+        assertEquals(Range.of(3, 10, 3, 15), twice.selectionRange());
+
+        List<Location> positiveDef = SUPPORT.definition(document, Position.of(6, 12));
+        assertEquals(1, positiveDef.size());
+        assertEquals(Range.of(2, 11, 2, 19), positiveDef.get(0).range());
+        List<Location> twiceDef = SUPPORT.definition(document, Position.of(7, 10));
+        assertEquals(1, twiceDef.size());
+        assertEquals(Range.of(3, 10, 3, 15), twiceDef.get(0).range());
+
+        List<Location> positiveRefs = SUPPORT.references(document, Position.of(2, 11), true);
+        assertEquals(2, positiveRefs.size(), "refs: " + positiveRefs);
+
+        List<CompletionItem> member = SUPPORT.complete(document, Position.of(6, 10));
+        assertTrue(member.stream().anyMatch(i -> i.label().equals("positive")), "member: " + member);
+        assertTrue(member.stream().anyMatch(i -> i.label().equals("twice")), "member: " + member);
+
+        List<Diagnostic> bad = SUPPORT.diagnose(doc("v1-error.hl",
+                "@dialect prelude;\ntype class Box(Int value) { }\nBox b = Box(5);\nInt z = b.missing();\n"));
+        Diagnostic diag = diagnosticWithCode(bad, "S044");
+        assertEquals(Range.of(3, 10, 3, 17), diag.range());
+    }
+
+    @Test
+    void enumDeclarationAndConstantsResolveWithoutSyntheticHelpers() {
+        String text = """
+                @dialect prelude;
+                type enum Kind { INCOME, EXPENSE, TRANSFER }
+                Kind k = Kind.INCOME;
+                """;
+        TextDocument document = doc("enum.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty());
+
+        List<DocumentSymbol> symbols = SUPPORT.documentSymbols(document);
+        DocumentSymbol kind = symbols.stream().filter(s -> s.name().equals("Kind")).findFirst().orElseThrow();
+        assertEquals(SymbolKind.ENUM, kind.kind());
+        assertEquals(Range.of(1, 10, 1, 14), kind.selectionRange());
+        assertEquals(List.of("INCOME", "EXPENSE", "TRANSFER"),
+                kind.children().stream().map(DocumentSymbol::name).toList());
+        assertFalse(symbols.stream().anyMatch(s -> s.name().equals("valueOf") || s.name().equals("values")),
+                "synthetic enum helpers: " + symbols);
+
+        List<Location> def = SUPPORT.definition(document, Position.of(2, 10));
+        assertEquals(1, def.size());
+        assertEquals(Range.of(1, 10, 1, 14), def.get(0).range());
+
+        WorkspaceEdit rename = SUPPORT.rename(document, Position.of(2, 10), "Type");
+        assertNotNull(rename);
+        assertEquals(2, rename.changes().get(document.uri()).size());
+
+        List<Location> constantDef = SUPPORT.definition(document, Position.of(2, 15));
+        assertEquals(1, constantDef.size());
+        assertEquals(Range.of(1, 17, 1, 23), constantDef.get(0).range());
+    }
+
+    @Test
+    void externalLibrarySymbolsDriveHoverReferencesAndSemanticTokens() {
+        String text = """
+                import java.util.*;
+                fun void main() {
+                  int x = Integer.parseInt("42");
+                  println(x);
+                  List<String> l = ArrayList();
+                  l.add("a");
+                  String s = "hi";
+                  s.length();
+                  Math.max(1, 2);
+                }
+                """;
+        TextDocument document = doc("external.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty());
+
+        Position parsePos = positionOf(text, "parseInt");
+        Hover parseHover = SUPPORT.hover(document, parsePos);
+        assertNotNull(parseHover);
+        assertTrue(parseHover.contents().contains("parseInt(java.lang.String)"), parseHover.contents());
+        assertTrue(parseHover.contents().contains("Type: `int`"), parseHover.contents());
+        assertTrue(SUPPORT.definition(document, parsePos).isEmpty(), "library method has no workspace declaration");
+        assertEquals(1, SUPPORT.references(document, parsePos, true).size());
+        assertNull(SUPPORT.rename(document, parsePos, "parse"), "library symbols must not be renamed");
+
+        Position integerPos = positionOf(text, "Integer");
+        Hover typeHover = SUPPORT.hover(document, integerPos);
+        assertNotNull(typeHover);
+        assertTrue(typeHover.contents().contains("java.lang.Integer"), typeHover.contents());
+
+        Position listPos = positionOf(text, "List<String>");
+        Hover listHover = SUPPORT.hover(document, listPos);
+        assertNotNull(listHover);
+        assertTrue(listHover.contents().contains("type interface java.util.List"), listHover.contents());
+        assertNull(SUPPORT.rename(document, listPos, "ArrayList"), "external types must not be renamed");
+
+        Position addPos = positionOf(text, "add");
+        Hover addHover = SUPPORT.hover(document, addPos);
+        assertNotNull(addHover);
+        assertTrue(addHover.contents().contains("add(java.util.List<java.lang.String>"), addHover.contents());
+
+        List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("class")
+                && t.range().start().equals(integerPos)), "Integer token: " + tokens);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("function")
+                && t.range().start().equals(parsePos)), "parseInt token: " + tokens);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("interface")
+                && t.range().start().equals(listPos)), "List token: " + tokens);
+    }
+
+    @Test
+    void genericLocalTypesResolveAndRenameAsLocalSymbols() {
+        String text = """
+                import java.util.*;
+                class Box<T> { T x; }
+                fun void main() {
+                  Box<String> b = Box();
+                  List<String> l = ArrayList();
+                }
+                """;
+        TextDocument document = doc("generic-local.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty());
+
+        Position typeUse = positionOf(text, "Box<String>");
+        List<Location> def = SUPPORT.definition(document, typeUse);
+        assertEquals(1, def.size());
+        assertEquals(Range.of(1, 6, 1, 9), def.get(0).range());
+
+        List<Location> refs = SUPPORT.references(document, Position.of(1, 6), true);
+        assertEquals(3, refs.size(), "declaration + parameterized type + constructor: " + refs);
+
+        WorkspaceEdit rename = SUPPORT.rename(document, typeUse, "Crate");
+        assertNotNull(rename);
+        assertEquals(3, rename.changes().get(document.uri()).size());
+
+        Position listPos = positionOf(text, "List<String>");
+        assertTrue(SUPPORT.hover(document, listPos).contents().contains("java.util.List"));
+        assertTrue(SUPPORT.definition(document, listPos).isEmpty());
+        assertNull(SUPPORT.rename(document, listPos, "ArrayList"));
+    }
+
+    @Test
     void hoverAndSemanticTokensComeFromCompilerModel() {
         String text = """
                 fun int add(int a, int b) -> a + b;
@@ -249,6 +428,38 @@ class HadraFormatSupportTest {
                 && t.range().equals(Range.of(1, 4, 1, 5))), "variable: " + tokens);
         assertTrue(tokens.stream().anyMatch(t -> t.type().equals("number")
                 && t.range().equals(Range.of(1, 12, 1, 13))), "number: " + tokens);
+    }
+
+    @Test
+    void workspaceModuleDescriptorIsNotMixedWithSiblingCodeSources(@TempDir Path dir) throws Exception {
+        Path module = dir.resolve("module.hl");
+        Path main = dir.resolve("src/main/hl/com/example/app/Main.hl");
+        Files.createDirectories(main.getParent());
+        String moduleText = """
+                def module "com.example:app#1.0" {
+                    deps {
+                        "com.example:core#1.0"
+                        "org.slf4j:slf4j-api" for runtime
+                    }
+                }
+                """;
+        String mainText = """
+                package com.example.app;
+                fun Void main(String[] args) { println("ok"); }
+                """;
+        Files.writeString(module, moduleText);
+        Files.writeString(main, mainText);
+
+        TextDocument moduleDoc = new TextDocument(module.toUri().toString(), "hl", 1, moduleText);
+        assertTrue(SUPPORT.diagnose(moduleDoc).isEmpty(),
+                "module diagnostics: " + SUPPORT.diagnose(moduleDoc));
+        assertEquals(Collections.emptyList(), SUPPORT.documentSymbols(moduleDoc));
+
+        TextDocument mainDoc = new TextDocument(main.toUri().toString(), "hl", 1, mainText);
+        assertTrue(SUPPORT.diagnose(mainDoc).isEmpty(),
+                "code diagnostics: " + SUPPORT.diagnose(mainDoc));
+        assertTrue(SUPPORT.documentSymbols(mainDoc).stream()
+                .anyMatch(s -> s.name().equals("main")), "symbols for sibling code remain available");
     }
 
     @Test

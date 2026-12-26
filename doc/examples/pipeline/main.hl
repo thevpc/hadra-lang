@@ -1,21 +1,27 @@
+package pipe.core;
+
 import java.util.*;
 import java.util.function.*;
 
-@construct fun void retry(int times, Runnable body, Runnable else_){
-    boolean done = false;
-    for(int k=0; k<times && !done; k++){ body.run(); done = true; }
-    if(!done) else_.run();
+@construct fun Void retry(Int times, Runnable body, Runnable else_) {
+    var Bool done = false;
+    for (var Int k = 0; k < times && !done; k++) { body.run(); done = true; }
+    if (!done) else_.run();
 }
 
-class Counter { static int made = 0; int id; init() { Counter.made = Counter.made + 1; id = Counter.made; } }
+type class Counter {
+    @static var Int made = 0;
+    var Int id;
+    fun this() { Counter.made = Counter.made + 1; id = Counter.made; }
+}
 
-fun int runAll(List<Stage> stages, int x) {
-    int v = x;
-    for(s : stages) { v = s.run(v); }
+fun Int runAll(List<Stage> stages, Int x) {
+    var Int v = x;
+    for (s : stages) { v = s.run(v); }
     return v;
 }
 
-List<Stage> stages = ArrayList();
+var List<Stage> stages = ArrayList();
 stages.add(Doubler());
 stages.add(Adder(3));
 stages.add(Doubler());
@@ -23,18 +29,18 @@ println(runAll(stages, 5));
 println(stages.get(1).runs);
 println(stages.get(0).name);
 
-Result<Integer> good = Result.ok(21);
-Result<String> shown = good.map(v -> "v=" + v);
+var Result<Int> good = Result.ok(21);
+var Result<String> shown = good.map(v -> "v=" + v);
 println(shown.value);
-Result<Integer> bad = Result.fail("boom");
+var Result<Int> bad = Result.fail("boom");
 println(bad.isOk());
 println(bad.map(v -> v + 1).error);
 
-Counter a = Counter();
-Counter b = Counter();
+var Counter a = Counter();
+var Counter b = Counter();
 println(Counter.made);
 println(b.id);
 
-int attempts = 0;
+var Int attempts = 0;
 retry 3 { attempts = attempts + 1; } else { println("never"); }
 println(attempts);

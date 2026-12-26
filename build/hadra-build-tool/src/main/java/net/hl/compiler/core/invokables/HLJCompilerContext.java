@@ -1807,7 +1807,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                         throw new HMissingLinkageException();
                     }
                     // the same method reached twice (own class and implicit `this`) is one candidate, not an ambiguity
-                    String key = (invokable instanceof JMethod ? ((JMethod) invokable).getDeclaringType().getName() : "") + "#" + invokable.getSignature();
+                    String key = (invokable instanceof JMethod && ((JMethod) invokable).getDeclaringType() != null ? ((JMethod) invokable).getDeclaringType().getName() : "") + "#" + invokable.getSignature();
                     if (seenMethods.add(key)) {
                         possibleMethods.add(invokable);
                     }

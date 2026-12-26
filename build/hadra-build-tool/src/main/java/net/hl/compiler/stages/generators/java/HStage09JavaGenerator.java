@@ -618,6 +618,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 && !JTypeUtils.isVoid(value.getElement().getType())) {
             return forExpansion((HNFor) value, targetJavaType, cuctx, path);
         }
+        if (value instanceof HNSwitch && ((HNSwitch) value).isExpressionMode() && ((HNSwitch) value).getCaseHooks() == null
+                && value.getElement() != null && value.getElement().getType() != null && !JTypeUtils.isVoid(value.getElement().getType())) {
+            return switchValue((HNSwitch) value, targetJavaType, cuctx, path);
+        }
         if (value instanceof HNTryCatch && ((HNTryCatch) value).isExpressionMode()
                 && !JTypeUtils.isVoid(value.getElement().getType())) {
             return tryExpansion((HNTryCatch) value, targetJavaType, cuctx, path);
@@ -679,6 +683,55 @@ public class HStage09JavaGenerator extends AbstractHStage {
             return null;
         }
         return new String[]{targetJavaType + " " + resultVar + " = " + defaultValueOf(targetJavaType) + ";\n" + expanded, resultVar};
+    }
+
+    /**
+     * `switch s { case A -> x; case 0..<10, 20 -> y; default -> z }` used as a value: the subject is evaluated once into a variable and each case is
+     * tested in order (`==` for a constant, `contains` for a range, `equals` for an object), setting the result variable.
+     */
+    private String[] switchValue(HNSwitch sw, String targetJavaType, HGenCompilationUnitContext cuctx, JNodePath path) {
+        String resultVar = "$r" + (++inlineCounter);
+        String subject = "$s" + inlineCounter;
+        JType subjectType = sw.getExpr().getElement().getType();
+        StringBuilder sb = new StringBuilder();
+        sb.append(targetJavaType).append(" ").append(resultVar).append(" = ").append(defaultValueOf(targetJavaType)).append(";\n");
+        sb.append(cuctx.nameWithImports(subjectType)).append(" ").append(subject).append(" = ").append(nodeToString(sw.getExpr(), cuctx, path)).append(";\n");
+        boolean first = true;
+        for (HNSwitch.SwitchBranch branch : sw.getCases()) {
+            if (!(branch instanceof HNSwitch.SwitchCase)) {
+                throw new JShouldNeverHappenException("only `case v ->` is available in a switch expression");
+            }
+            HNSwitch.SwitchCase c = (HNSwitch.SwitchCase) branch;
+            StringBuilder cond = new StringBuilder();
+            for (int k = 0; k < c.getWhenNodes().size(); k++) {
+                cond.append(k > 0 ? " || " : "").append(caseMatches(subject, subjectType, c.getWhenNodes().get(k), cuctx, path));
+            }
+            String[] v = valueParts(c.getDoNode(), cuctx, path);
+            sb.append(first ? "if(" : " else if(").append(cond).append("){\n").append(v[0]).append(resultVar).append(" = ").append(v[1]).append(";\n}");
+            first = false;
+        }
+        if (sw.getElseNode() != null) {
+            String[] v = valueParts(sw.getElseNode(), cuctx, path);
+            sb.append(first ? "{" : " else {").append("\n").append(v[0]).append(resultVar).append(" = ").append(v[1]).append(";\n}");
+        }
+        sb.append("\n");
+        return new String[]{sb.toString(), resultVar};
+    }
+
+    private String caseMatches(String subject, JType subjectType, HNode label, HGenCompilationUnitContext cuctx, JNodePath path) {
+        JType lt = label.getElement() == null ? null : label.getElement().getType();
+        if (lt != null && cuctx.types().forName("net.hl.lang.IntRange").isAssignableFrom(lt)) {
+            return "(" + nodeToString(label, cuctx, path) + ").contains(" + subject + ")";
+        }
+        if (label.getElement() instanceof HNElementField && ((HNElementField) label.getElement()).getField() != null
+                && cuctx.types().forName("java.lang.Enum").isAssignableFrom(((HNElementField) label.getElement()).getField().getDeclaringType())) {
+            return subject + " == " + cuctx.nameWithImports(((HNElementField) label.getElement()).getField().getDeclaringType()) + "."
+                    + ((HNElementField) label.getElement()).getField().name();
+        }
+        if (subjectType != null && subjectType.isPrimitive()) {
+            return subject + " == " + nodeToString(label, cuctx, path);
+        }
+        return "java.util.Objects.equals(" + subject + ", " + nodeToString(label, cuctx, path) + ")";
     }
 
     /** the statements before the value, then the value of a branch: `{ a; b }` is `a;` then the value `b` */
@@ -819,7 +872,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                     : "{ Object $unused = " + nodeToString(node.getExpr(), cuctx, path) + "; break " + ctx.label + "; }");
         }
         HNode rv = node.getExpr();
-        if (rv != null && (rv instanceof HNFor || rv instanceof HNTryCatch) && rv.getElement() != null
+        if (rv != null && (rv instanceof HNFor || rv instanceof HNTryCatch || rv instanceof HNSwitch && ((HNSwitch) rv).isExpressionMode()) && rv.getElement() != null
                 && rv.getElement().getType() != null && !JTypeUtils.isVoid(rv.getElement().getType())) {
             // `return for(…) -> e` / `return try e catch x`: expanded before the return, like a declaration's value
             String[] expansion = valueExpansion(rv, cuctx.nameWithImports(rv.getElement().getType()), cuctx, path.append(node));

@@ -8,23 +8,37 @@ The compiler in `build/hadra-build-tool` implements the **legacy dialect** (the 
 `src/test/resources/net/hl/test/compiler/success`): `fun`, `init(...)` constructors,
 `class A : B`, `$"…"` interpolation, `int[10] a(2)`, `@(private static)`, … .
 
-**Standard Dialect v1** (`spec/HL-DIALECT-V1-DECISIONS.md`, `spec/HL-GRAMMAR.md`) is being brought in **as a front end that rewrites the source text into the
-legacy dialect before parsing** (`HDialectV1`, opt-in per file with a first statement `@dialect v1;`; a file without it is not touched). What is read today:
+**Standard Dialect v1** (`spec/HL-DIALECT-V1-DECISIONS.md`, `spec/HL-GRAMMAR.md`, `spec/HL-MODULES-DESIGN.md`) is being brought in **as a front end that rewrites the source text into the
+legacy dialect before parsing** (`HDialectV1`). A project is v1 when any of its files starts with a module block (`def module …`, §2.3) or declares `@dialect prelude;` (§2.1);
+then all its files are (a module shares a dialect), otherwise nothing is touched. **All the examples in `doc/examples` are v1** and are checked by `TestExamplesCompliance`
+(module block first, poms in sync, none of the replaced syntax left). What is read today:
 
 | v1 | read as |
 |---|---|
-| `type class A(..) : B {…}`, `type interface`, `type enum` | `class` / `interface` / `enum` |
+| `def module "g:a#v" { deps {…} props {…} versions {…} repositories {…} info {…} modules {…} maven {…} }` | parsed completely (`HModuleBlock`: scopes `for test/runtime/provided/optional`, `without`, classifiers, `?packaging=pom`, `?=` defaults, `!` exclusions, text blocks, `\${`); a bad coordinate or a repeated section is an error. The backend gets `package <pkg>:<artifact>#<v> { import package g:a#v for scope; … }` (the `package a.b;` statement, else the group, is the Java package; a dependency with no version, i.e. managed by `versions`, is not imported; `-Dhl.skipDeps=true` imports none, for offline builds) |
+| `hl sync-maven` / `hl check-maven` | `HSyncMaven sync|check <dir>` (`java -cp … net.hl.compiler.module.HSyncMaven`): a standalone `pom.xml` beside every file whose module block has coordinates: GAV, `jar`/`pom` packaging (`pom` + `<modules>` for an aggregator), props, BOM imports and managed versions in `dependencyManagement`, repositories (`@id`, `@releases(false)`), `info`, `hadra-maven-plugin`, and the raw `maven { … }` fragment merged (its plugins join the generated ones); `check` lists the poms that drifted. The examples' poms are committed. Not done: `hl deps` (merged list with the file of each entry), version conflict errors across files, `${…}` expansion, the CLI subcommands themselves |
+| `type class A(..) : B {…}`, `type interface`, `type enum` | `class` / `interface` / `@enum class` |
 | `fun this(Int x) -> this(x, 0);` and `fun this(…) {…}` | `init(int x) { this(x, 0); }` |
-| `var Int b = 4, c = 5;`, `var Customer ana("c1");`, `var List<Int> xs = …` | `int b = 4; int c = 5;`, `Customer ana("c1");`, … (`var` then a type then a name; `var x = …` and `var (a,b) = …` are unchanged) |
-| `Int Long Bool Double Float Char Byte Short Void` | the primitives (`Integer`, `Boolean`… as a type argument) |
+| `var Int b = 4, c = 5;`, `var Customer ana("c1");`, `var List<Int> xs = …`, `var (a, b) = …` | one declaration per variable; `var x = …` unchanged |
+| `Int Long Bool Double Float Char Byte Short Void` | the primitives (`Integer`, `Boolean`… as a type argument or a qualifier: `Double.parseDouble`) |
 | `String? s` | `String s` (nullability is not checked) |
-| `def op Money (this + Money other) body`, `(this * Int)`, `(this < Money)`, `(-this)` | `fun Money plus(Money other) body`, `mul`, `lt`, `minus()` (an unnamed operand is `value`) |
-| `@value @const @readonly @immutable @open @export` | accepted and dropped (the checks they promise are **not** done) |
+| `def op Money (this + Money other) body`, `(this * Int)`, `(this < Money)`, `(-this)`, `(Int * this)` | `fun Money plus(Money other)`, `mul`, `lt`, `minus()`, `_reverse_mul(int)` (an unnamed operand is `value`) |
+| `fun Bool String.isBlank() -> length() == 0;` | an **extension function**: the module function `isBlank(String $this)`; `s.isBlank()` finds it, `this` is the receiver and what is not found in scope (`length()`) is looked up on it |
+| `c ? a : b` (nested too) | `(if (c) a else b)` |
+| `switch (x) { case A, B -> e; case 0..<10 -> f; default -> g }`, as a value or a statement; `case 2, 3:` | arrow cases never fall through; a value switch tests each case in order (`==`, `contains` for a range, `equals`) |
+| `@static @abstract @final @private @public…`, `@(private final)`, `@override` | the modifier words; `@override` is dropped (not checked) |
+| `@value @const @readonly @immutable @open @export`, `@use syntax`, `@nullsafety`, `@locale`, `@allow` | accepted and dropped (the checks they promise are **not** done) |
 
-**Not read yet** (they fail to parse or are ignored): `type alias`, `type enum X += {…}`, `def lexicon`, `def precedence`, `def role/contract/layers`, operators with the
-left operand of another type / postfix / around / mixfix patterns, `@project`/`@deps`/`@use syntax` directives, patterns in `is`/`case`, `case … ->`,
-`?:` and `??` forms, `val`-free immutability checks, `@value` semantics (field-wise `==`, `===`, generated `hashCode`), contracts, lexicons, the unparenthesised-`for i:a`
-spelling, `\for`/`\if` member generation. `examples/shopkit/shopkit.hl` still cannot be compiled. A first project today is a legacy-dialect project, or a v1 file using only the table above.
+**`@value type class N(…)`** gets generated `equals`/`hashCode` over the constructor fields (so `.equals` is field-wise); `==`/`===` operator semantics are not changed.
+
+**`type alias`** (`[@export] type alias N = T;`) is read: the declaration is dropped and each use of `N` becomes `T` (same file only; a cross-file alias is not seen yet).
+
+**Not read yet** (they fail to parse or are ignored): `type enum X += {…}`, `def lexicon`, `def precedence`, `def role/contract/layers`, postfix / around / mixfix operator patterns,
+patterns in `is`/`case` (type patterns, guards), contracts, lexicons, templates in v1 spelling (`\for`/`\if`
+member generation), receiver lambdas and trailing blocks, the prefixed literal `d"…"`, the dynamic call `.#`, `?.`/`??` on nullable types as a checked feature, a `package` per file with
+different packages in one module (the backend has one package per project; the files of a package repeat `package a.b;` and the extra headers are blanked).
+`examples/shopkit/shopkit.hl` is spec-compliant (parenthesised `for`/`switch` subjects, module block first) and its module block and pom are tested, but its body **cannot be compiled yet** (it needs
+the items above). A first project today is a v1 file using only the table, or a legacy-dialect one.
 
 ## 2. What is verified: programs compiled, run, and their output compared
 
@@ -194,7 +208,7 @@ spelling, `\for`/`\if` member generation. `examples/shopkit/shopkit.hl` still ca
 * **`continue` was compiled to `break`** (every `continue` ended its loop): fixed, regression test `continueSkipsToTheNextIteration`.
 * `switch`: only the `case n:` form; `case n ->` does not parse. Cases do not fall through (a `break` is added).
 * Field modifiers: `static int K` works; `@static int K` is accepted too; `@(static) int K` does not parse.
-* **The suite is green: 215 tests, 0 failures, 7 skipped, each `@Disabled` with its reason.** Skipped: `0019`/`0020` (plain, jar, and `TestSimple 0019`),
+* **The suite is green: 225 tests, 0 failures, 7 skipped, each `@Disabled` with its reason.** Skipped: `0019`/`0020` (plain, jar, and `TestSimple 0019`),
   which use `import package $"commons-lang:commons-lang#${commonVersion}"` and need the Nuts dependency resolver and the network; `0038`
   (`try int(str) catch 0`), which is not a valid program (undefined `str`, an int assigned a string, implicit loggers); and
   `TestGenerateJava 0047`, whose resource does not exist. `TestGenerateJava` now asks for `JAVA` + `COMPILE` (the generator is only enabled

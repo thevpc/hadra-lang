@@ -58,7 +58,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     private static HLSPCompiler.Snapshot compile(TextDocument document, HadraProjectState state) {
         List<HLSPCompiler.Source> sources = new ArrayList<>();
-        if (state != null) {
+        if (state != null && !isModuleDescriptor(document)) {
             for (HadraProjectState.ProjectFile pf : state.projectFiles(document)) {
                 if (pf.uri != null && !pf.uri.equals(document.uri())) {
                     sources.add(new HLSPCompiler.Source(pf.uri, pf.document.text()));
@@ -70,10 +70,31 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 state == null ? document.uri() : state.rootId());
     }
 
+    /**
+     * Workspace/module build descriptors (`module.hl` with a `def module`
+     * block) are build metadata, not compilable Hadra source units. The code
+     * stages cannot validate them yet (dependencies/coordinates are not code),
+     * so they are excluded from compiler analysis instead of producing false
+     * diagnostics at descriptor offsets. Module LSP support can be added on
+     * top of {@code HModuleBlock} later without changing this boundary.
+     */
+    private static boolean isModuleDescriptor(TextDocument document) {
+        if (document == null || document.uri() == null) {
+            return false;
+        }
+        String uri = document.uri();
+        int slash = Math.max(uri.lastIndexOf('/'), uri.lastIndexOf('\\'));
+        String name = slash >= 0 ? uri.substring(slash + 1) : uri;
+        if (name.equalsIgnoreCase("module.hl")) {
+            return true;
+        }
+        return false;
+    }
+
     @Override
     public List<Diagnostic> diagnose(TextDocument document) {
         String text = document == null ? "" : document.text();
-        if (text == null || text.isBlank()) {
+        if (text == null || text.isBlank() || isModuleDescriptor(document)) {
             return Collections.emptyList();
         }
         try {
@@ -110,7 +131,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
     @Override
     public List<DocumentSymbol> documentSymbols(TextDocument document) {
         String text = document == null ? "" : document.text();
-        if (text == null || text.isBlank()) {
+        if (text == null || text.isBlank() || isModuleDescriptor(document)) {
             return Collections.emptyList();
         }
         try {
@@ -187,7 +208,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public List<Location> definition(TextDocument document, Position position) {
-        if (document == null || position == null) {
+        if (document == null || position == null || isModuleDescriptor(document)) {
             return Collections.emptyList();
         }
         try {
@@ -210,7 +231,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public List<Location> references(TextDocument document, Position position, boolean includeDeclaration) {
-        if (document == null || position == null) {
+        if (document == null || position == null || isModuleDescriptor(document)) {
             return Collections.emptyList();
         }
         try {
@@ -247,14 +268,15 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public WorkspaceEdit rename(TextDocument document, Position position, String newName) {
-        if (document == null || position == null || !isValidIdentifier(newName)) {
+        if (document == null || position == null || isModuleDescriptor(document)
+                || !isValidIdentifier(newName)) {
             return null;
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);
             HLSPCompiler.Snapshot snapshot = compile(document, state);
             HLSPCompiler.Symbol target = snapshot.symbolAt(document.uri(), document.offsetAt(position));
-            if (target == null) {
+            if (target == null || target.sourceName == null) {
                 return null;
             }
             Map<String, List<TextEdit>> changes = new LinkedHashMap<>();
@@ -277,7 +299,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public Hover hover(TextDocument document, Position position) {
-        if (document == null || position == null) {
+        if (document == null || position == null || isModuleDescriptor(document)) {
             return null;
         }
         try {
@@ -315,7 +337,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public List<SemanticToken> semanticTokens(TextDocument document) {
-        if (document == null) {
+        if (document == null || isModuleDescriptor(document)) {
             return Collections.emptyList();
         }
         try {
@@ -381,6 +403,8 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 return "method";
             case "function":
                 return "function";
+            case "type":
+                return "type";
             case "field":
                 return "property";
             case "parameter":
@@ -408,7 +432,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
 
     @Override
     public List<CompletionItem> complete(TextDocument document, Position position) {
-        if (document == null || position == null) {
+        if (document == null || position == null || isModuleDescriptor(document)) {
             return Collections.emptyList();
         }
         try {

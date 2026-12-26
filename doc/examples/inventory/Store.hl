@@ -1,32 +1,33 @@
+package inv.shop;
 
 import java.util.*;
 import java.util.function.*;
 
-class Store : Described {
-    List<Item> items = ArrayList();
-    String title;
+type class Store : Described {
+    var List<Item> items = ArrayList();
+    var String title;
 
-    init(String title) { this.title = title; }
+    fun this(String title) { this.title = title; }
 
-    fun void add(Item item) {
-        for(x : items) {
-            if(x.sku == item.sku) throw IllegalArgumentException($"duplicate sku ${item.sku}");
+    fun Void add(Item item) {
+        for (x : items) {
+            if (x.sku == item.sku) throw IllegalArgumentException($"duplicate sku ${item.sku}");
         }
         items.add(item);
     }
 
     fun Item find(String sku) {
-        for(x : items) { if(x.sku == sku) return x; }
+        for (x : items) { if (x.sku == sku) return x; }
         throw NoSuchElementException(sku);
     }
 
-    fun double total() {
-        double t = 0;
-        for(x : items) { t += x.value(); }
+    fun Double total() {
+        var Double t = 0;
+        for (x : items) { t += x.value(); }
         return t;
     }
 
-    fun List<Item> lowStock(int threshold) -> for(x : items; x.low(threshold)) -> x;
+    fun List<Item> lowStock(Int threshold) -> for (x : items; x.low(threshold)) -> x;
 
     fun String describe() -> $"${title}: ${items.size()} items worth ${total()}";
 }

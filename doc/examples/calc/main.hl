@@ -1,11 +1,13 @@
-Evaluator e = Evaluator();
+package calc.core;
+
+var Evaluator e = Evaluator();
 println(e.eval("1 + 2 * 3"));
 println(Evaluator().eval("(1 + 2) * 3"));
 println(Evaluator().eval("10 / 4 - 1"));
 println(Evaluator().eval("2 * (3 + 4) * 5"));
-Stack<String> s = Stack();
+var Stack<String> s = Stack();
 s.push("a");
 s.push("b");
 println(s.pop() + s.pop());
-try { s.pop(); } catch(IllegalStateException ex) { println(ex.getMessage()); }
+try { s.pop(); } catch (IllegalStateException ex) { println(ex.getMessage()); }
 println(Op.of("*").precedence);

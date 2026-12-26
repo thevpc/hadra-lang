@@ -1,6 +1,8 @@
 // ShopKit — a single-file HL project written in the Standard Dialect v1 as currently
-// decided (declaration heads: var, fun, type, def). It is a design probe, not tested code:
-// no compiler exists for this syntax yet.
+// decided (declaration heads: var, fun, type, def). It is a design probe: the module block, its
+// pom (`hl sync-maven`) and the directives are checked by tests (TestModuleBlock, TestExamplesCompliance);
+// the body uses features the compiler does not read yet (templates, lexicons, contracts, receiver
+// lambdas, the dynamic call): see doc/STATUS.md §1.
 // Tags: [D8.9] = HL-DIALECT-V1-DECISIONS.md section, [G6.5] = HL-GRAMMAR.md section.
 // Everything this file needed that the spec does not yet define is listed in NOTES.md.
 
@@ -53,7 +55,7 @@ fun String String.capitalized() -> length() == 0 ? this : substring(0, 1).toUppe
 @open type enum OrderStatus(String label) {
     DRAFT("Draft"), CONFIRMED("Confirmed"), SHIPPED("Shipped"), CANCELLED("Cancelled");
 
-    fun Set<OrderStatus> next() -> switch this {
+    fun Set<OrderStatus> next() -> switch (this) {
         case DRAFT -> Set.of(CONFIRMED, CANCELLED);
         case CONFIRMED -> Set.of(SHIPPED, CANCELLED);
         default -> Set.of();                             // mandatory: an open enum is never exhaustive
@@ -108,7 +110,7 @@ type class Order(String id, @final Customer customer) : Entity(id) {
     fun Money total() -> lines.stream().map(OrderLine::total).reduce(eur(0), (a, b) -> a + b);
 
     fun Money discounted() {
-        var (tier, rate) = switch total().cents / 100 {  // tuple result, destructured
+        var (tier, rate) = switch (total().cents / 100) {  // tuple result, destructured
             case 0..<100 -> ("none", 0);
             case 100..<1000 -> ("silver", 5);
             default -> ("gold", 10);
@@ -247,14 +249,14 @@ fun void main(String[] args) {
     });
 
     o1.status = OrderStatus.CONFIRMED;
-    for s : o1.status.next() { println($"can go to ${s.label}"); }
+    for (s : o1.status.next()) { println($"can go to ${s.label}"); }
 
     var Cache<String, Money, 128> priceCache();
     priceCache.put(laptop.id, laptop.price());
     println(priceCache.get("p1") ?? eur(0));
 
     var Window<Long, 5> recent();
-    for c : [100L, 250L, 40L, 900L, 15L, 700L] { recent.push(c); }
+    for (c : [100L, 250L, 40L, 900L, 15L, 700L]) { recent.push(c); }
     println(recent.snapshot().sum());
 
     var Long[12] monthly((i) -> (i + 1) * 100L);          // generator form

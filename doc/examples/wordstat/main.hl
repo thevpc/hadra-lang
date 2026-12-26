@@ -1,3 +1,5 @@
+package wordstat;
+
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
@@ -5,30 +7,30 @@ import java.util.*;
 fun List<String> readLines(String path) {
     try {
         return Files.readAllLines(Paths.get(path));
-    } catch(IOException e) {
+    } catch (IOException e) {
         throw UsageError("cannot read " + path);
     }
 }
 
-fun void report(String path) {
-    List<String> all = ArrayList();
-    for(line : readLines(path)) { all.addAll(Text.words(line)); }
-    Map<String,Integer> counts = Text.count(all);
+fun Void report(String path) {
+    var List<String> all = ArrayList();
+    for (line : readLines(path)) { all.addAll(Text.words(line)); }
+    var Map<String, Integer> counts = Text.count(all);
     println(all.size() + " words, " + counts.size() + " distinct");
     println("top: " + Text.top(counts));
-    for(e : counts.entrySet()) {
-        if(e.getValue() > 1) println(e.getKey() + "=" + e.getValue());
+    for (e : counts.entrySet()) {
+        if (e.getValue() > 1) println(e.getKey() + "=" + e.getValue());
     }
 }
 
-fun void main(String[] args) {
-    Path tmp = Files.createTempFile("wordstat", ".txt");
+fun Void main(String[] args) {
+    var Path tmp = Files.createTempFile("wordstat", ".txt");
     Files.write(tmp, Arrays.asList("the cat and the hat", "The dog; and THE cat!"));
     report(tmp.toString());
     Files.delete(tmp);
     try {
         report("/no/such/file.txt");
-    } catch(UsageError e) {
+    } catch (UsageError e) {
         println("error: " + e.getMessage());
     } finally {
         println("done");

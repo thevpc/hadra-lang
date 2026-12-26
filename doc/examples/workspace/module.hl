@@ -1,0 +1,31 @@
+// A workspace: an aggregator module with shared props, managed versions, repositories and a raw Maven fragment (HL-MODULES-DESIGN.md §3-§8).
+def module "com.example:shop#1.0" {
+    modules { "core"  "app"  !"scratch" }
+    props {
+        java.release = "25"
+        junit.version ?= "5.10.2"
+    }
+    versions {
+        "org.springframework.boot:spring-boot-dependencies#3.3.0"        // a BOM import
+        "org.slf4j:slf4j-api" = "2.0.13"                                  // a managed version
+    }
+    repositories {
+        @id("company") "https://repo.example.com/maven"
+        !"https://old.example.com/maven"
+    }
+    info {
+        description = "The shop, as a workspace"
+        organization = "Example Inc."
+        license = "Apache-2.0"
+        url = "https://example.com/shop"
+    }
+    maven {
+        """
+        <build>
+          <plugins>
+            <plugin><artifactId>maven-source-plugin</artifactId></plugin>
+          </plugins>
+        </build>
+        """
+    }
+}

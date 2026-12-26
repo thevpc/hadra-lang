@@ -23,8 +23,11 @@ public class TestShowJava {
         for (int i = 0; i < fs.length; i++) {
             src[i] = new String(Files.readAllBytes(Paths.get(fs[i])));
         }
+        if (System.getProperty("show.rewrite") != null) {
+            System.out.println("REWRITE-BEGIN\n" + net.hl.compiler.parser.HDialectV1.rewrite(src[0]) + "\nREWRITE-END");
+        }
         RunHelper.Result r = RunHelper.runSources(src);
-        System.out.println("SHOW-BEGIN\nhlErrors=" + r.hlErrors + " javac=" + r.javaDiagnostics + " thrown=" + r.thrown + "\nstdout=" + r.stdout + "\n" + r.generatedJava + "\nSHOW-END");
+        System.out.println("SHOW-BEGIN\nhlErrors=" + r.hlErrors + " javac=" + r.javaDiagnostics + " thrown=" + r.thrown + "\nERRORS:\n" + r.errors + "\nstdout=" + r.stdout + "\n" + r.generatedJava + "\nSHOW-END");
         if (r.thrown != null) {
             r.thrown.printStackTrace(System.out);
         }

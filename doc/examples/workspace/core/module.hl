@@ -1,0 +1,7 @@
+def module "com.example:shop-core#1.0" {
+    deps {
+        "org.slf4j:slf4j-api"                              // the version comes from `versions` of the workspace
+        "org.junit.jupiter:junit-jupiter#5.10.2" for test
+        "org.example:annotations#1.0" for provided
+    }
+}

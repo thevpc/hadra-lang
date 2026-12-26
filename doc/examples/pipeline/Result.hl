@@ -1,34 +1,38 @@
-package pipe.core:pipeline;
+def module "org.example:pipeline#1.0" {
+    info { description = "Generics with static factories, abstract classes and super calls, statics, a user construct" }
+}
+
+package pipe.core;
 
 import java.util.*;
 import java.util.function.*;
 
-class Result<T>(T value, String error) {
-    static fun <U> Result<U> ok(U v) -> Result(v, null);
-    static fun <U> Result<U> fail(String message) -> Result(null, message);
-    fun boolean isOk() -> error == null;
-    fun <R> Result<R> map(Function<T,R> f) {
-        if(isOk()) return Result.ok(f.apply(value));
+type class Result<T>(T value, String error) {
+    @static fun <U> Result<U> ok(U v) -> Result(v, null);
+    @static fun <U> Result<U> fail(String message) -> Result(null, message);
+    fun Bool isOk() -> error == null;
+    fun <R> Result<R> map(Function<T, R> f) {
+        if (isOk()) return Result.ok(f.apply(value));
         return Result.fail(error);
     }
     fun T orElse(T other) -> if isOk() value else other;
 }
 
-abstract class Stage {
-    String name;
-    int runs = 0;
-    init(String name) { this.name = name; }
-    abstract fun int apply(int x);
-    fun int run(int x) { runs = runs + 1; return apply(x); }
+@abstract type class Stage {
+    var String name;
+    var Int runs = 0;
+    fun this(String name) { this.name = name; }
+    @abstract fun Int apply(Int x);
+    fun Int run(Int x) { runs = runs + 1; return apply(x); }
 }
 
-class Doubler : Stage {
-    init() { super("double"); }
-    fun int apply(int x) -> x * 2;
+type class Doubler : Stage {
+    fun this() { super("double"); }
+    fun Int apply(Int x) -> x * 2;
 }
 
-class Adder : Stage {
-    int by;
-    init(int by) { super("add"); this.by = by; }
-    fun int apply(int x) -> x + by;
+type class Adder : Stage {
+    var Int by;
+    fun this(Int by) { super("add"); this.by = by; }
+    fun Int apply(Int x) -> x + by;
 }

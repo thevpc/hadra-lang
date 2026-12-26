@@ -27,6 +27,7 @@ public class RunHelper {
         public String stdout = "";
         public Throwable thrown;
         public String generatedJava = "";
+        public String errors = "";
 
         public boolean ok() {
             return hlErrors == 0 && javaDiagnostics.isEmpty() && thrown == null;
@@ -61,6 +62,11 @@ public class RunHelper {
             HProject p = hl
                     .setJavaFolder(java.toString()).addTask(HTask.JAVA).addTask(HTask.COMPILE).compile();
             r.hlErrors = p.getErrorCount();
+            StringBuilder em = new StringBuilder();
+            for (Object m : p.log().toList()) {
+                em.append(m).append('\n');
+            }
+            r.errors = em.toString();
             List<Path> files = new ArrayList<>();
             if (Files.exists(java)) {
                 try (Stream<Path> s = Files.walk(java)) {

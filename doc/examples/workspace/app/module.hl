@@ -1,0 +1,8 @@
+def module "com.example:shop-app#1.0" {
+    deps {
+        "com.example:shop-core#1.0"                        // a workspace sibling: built from source
+        "org.slf4j:slf4j-simple#2.0.13" for runtime
+        "org.example:big#4.0" without "commons-logging:commons-logging"
+        "org.example:platform#5?packaging=pom"
+    }
+}
