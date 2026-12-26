@@ -1335,6 +1335,19 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 acceptable.add(HSharedUtils.resolveToMethod(function));
             }
         }
+        if (acceptable.isEmpty() && project.getMetaPackageType() != null) {
+            // last resort: the functions declared at the top level of any file of the project (the module class) are visible from every file
+            JType metaClass = getContext().types().forNameOrNull(project.getMetaPackageType().getFullName());
+            if (metaClass != null) {
+                for (String nameAlternative : nameAlternatives) {
+                    for (JMethod jMethod : metaClass.getDeclaredMethods(namesWithAliases(nameAlternative, null), callArgumentsCount, true)) {
+                        if (isVisible(jMethod)) {
+                            acceptable.add(jMethod);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private JInvokableCost[] fillAcceptableLocalSourceMethodMatches(String[] nameAlternatives, JTypePattern[] args, Set<JInvokable> acceptable, boolean bestOnly, List<JInvokableCost> finalResultNonBestOnly, FindMatchFailInfo failInfo) {

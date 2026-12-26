@@ -141,11 +141,20 @@ lightweight per-project source cache keyed by an inferred project root:
   declarations and the compiler index/stages see sibling types, functions and
   methods. Compiler diagnostics are filtered back to the current document and
   occurrences keep the source name for cross-file definition/references/rename.
+- A module/source root with a sibling `module.hl` descriptor is detected by
+  `HadraProjectState.v1Module()` and passed to `HLSPCompiler.compile(...,
+  forceV1)`; each code file inherits Standard Dialect v1 from its module even
+  when the file itself has no `def module`/`@dialect prelude;` line, so
+  module sources do not get false legacy-parser diagnostics.
 - Indexing stays serialized per source cache and never blocks other languages
   with global host locks. The compiler snapshot itself builds its in-memory
-  `HIndexerImpl`/SDK index; moving that cache into a long-lived incremental
-  compiler index is a compiler-side evolution point (the LSP call surface does
-  not change).
+  `HIndexerImpl`/SDK index. Repeated requests on unchanged project content
+  (diagnostics, symbols, hover, semantic tokens, completion, references,
+  rename) reuse a small bounded LRU snapshot cache
+  (`HadraSnapshotCache`, SHA-256 key over root id + all source names/texts);
+  changing any text invalidates immediately. A persistent/incremental compiler
+  index remains a compiler-side evolution point (the LSP call surface does not
+  change).
 
 ### 4.4 Overridable control structures
 
@@ -266,13 +275,23 @@ read-only external symbols:
   original source range really matches the annotation token (dialect-generated
   annotations such as `@enum` do not paint the original `type` keyword), and
   annotation argument expressions are still visited normally;
+- parser keywords that the base lexer does not mark as keywords (notably
+  `throw`, which the parser recognizes by image) get keyword occurrences from
+  the compiler `HNThrow` node, so hover/semantic highlighting still produces
+  `keyword` tokens;
 - `module.hl` workspace/module build descriptors are excluded from code
   source analysis (code stages cannot validate module coordinates/deps);
-  instead the plugin asks `HLSPCompiler.diagnoseModule` which runs the
-  compiler's own `HModuleBlock` parser and reports positioned
-  `HL_MODULE` diagnostics (bad coordinates/scopes/sections/duplicate sections/
-  unclosed blocks) directly. Other features (symbols/completion/hover) remain
-  intentionally empty until the module AST carries member positions;
+  instead the plugin asks the compiler's own `HModuleBlock` parser:
+  - `HLSPCompiler.diagnoseModule` reports positioned `HL_MODULE` diagnostics
+    (bad coordinates/scopes/sections/duplicate sections/unclosed blocks);
+  - `HLSPCompiler.moduleSymbols` returns the module root (identity artifact +
+    `com.example:app#1.0` detail), its top-level sections (`deps`, `modules`,
+    `props`, `versions`, `repositories`, `info`, `maven`), and their entries
+    (dependencies with scope/optional detail, module references, properties,
+    version entries, repositories, info keys, maven fragment) with compiler
+    token ranges, so document symbols work at section and entry level;
+  - module-specific completion/hover remains deferred until the module AST
+    exposes a reusable completion/expression view;
 - synthetic compiler nodes (generated enum `valueOf`/`values` helpers and their
   parameters) reuse the enum's declaration token; the model skips declarations
   whose token already belongs to another symbol, skips compiler-internal
@@ -301,14 +320,21 @@ read-only external symbols:
     `String.length`, `Math.max`) for hover, references, semantic tokens and
     safe rename refusal, plus parameterized local-type resolution/rename;
   - workspace `module.hl` descriptors staying separate from sibling code
-    sources, producing no false diagnostics when valid, and producing located
-    `HL_MODULE` diagnostics through `HModuleBlock` when malformed;
+    sources, producing no false diagnostics when valid, producing located
+    `HL_MODULE` diagnostics through `HModuleBlock` when malformed, and exposing
+    module/section/entry document symbols with source ranges;
+  - module code files without their own dialect directive inheriting v1 from
+    the sibling `module.hl` descriptor (diagnostics, symbols, definition);
   - enum declarations/constants resolving without synthetic helper symbols or
     duplicate rename edits;
   - class/method type-parameter resolution, rename, completion and semantic
     tokens, plus extends-clause type resolution and primitive type-token
     highlighting;
   - annotation names resolving as hoverable highlightable decorators;
+  - parser-only keywords such as `throw` highlighted as keywords from the
+    compiler AST;
+  - snapshot cache invalidation when the same URI text changes (syntax/semantic
+    errors and symbols update immediately);
   - an overridable construct example (`@construct fun ...`) showing
     diagnostics parse it, symbols/completion see the function, and definition/
     references/rename work on the declaration and construct head;
@@ -332,9 +358,10 @@ read-only external symbols:
 - Construct alias string literals in `@construct("...")` are not part of
   rename; keyword-to-hook syntax linking awaits exposing compiler construct
   nodes.
-- Each analysis builds a fresh in-memory compiler snapshot over the project
-  source set; a persistent/incremental compiler index is the next compiler-side
-  optimization (the LSP API does not need to change).
+- Each distinct project revision builds a fresh in-memory compiler snapshot
+  over the project source set (the plugin caches a few recent snapshots by
+  full content hash); a persistent/incremental compiler index is the next
+  compiler-side optimization (the LSP API does not need to change).
 - Top-level functions in one file are not visible in another file in the
   current compiler dialect; class methods/types are. This follows the compiler
   and will improve with it.

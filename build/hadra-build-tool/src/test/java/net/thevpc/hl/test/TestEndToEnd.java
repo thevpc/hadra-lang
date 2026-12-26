@@ -742,6 +742,16 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TopLevelFunctionsAreVisibleFromOtherFilesAndPackages() {
+        expectSources("<q3>\n",
+                "@dialect prelude;\nfun String tag(String s) -> \"<\" + s + \">\";\nprintln(Item(3).label());\n",
+                "@dialect prelude;\ntype class Item(Int qty) { fun String label() -> tag(\"q\" + qty); }\n");
+        expectSources("<q3>\n",
+                "@dialect prelude;\npackage shop.app;\nimport shop.model.*;\nfun String tag(String s) -> \"<\" + s + \">\";\nprintln(Item(3).label());\n",
+                "@dialect prelude;\npackage shop.model;\ntype class Item(Int qty) { fun String label() -> tag(\"q\" + qty); }\n");
+    }
+
+    @Test
     public void dialectV1TemplateBoundIsChecked() {
         String head = "@dialect prelude;\n@abstract type class Entity(@final String id);\ntype class Cust(String id) : Entity(id);\ntype class Plain(String id);\n"
                 + "@template type class Repo<\\E : Entity> { fun String kind() -> \"repo of \\{E}\"; }\n";

@@ -299,6 +299,19 @@ class HadraFormatSupportTest {
     }
 
     @Test
+    void parserKeywordsMissingFromLexerAreHighlighted() {
+        String text = "fun void main() { throw RuntimeException(\"x\"); }";
+        TextDocument document = doc("throw.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty(), "diagnostics: " + SUPPORT.diagnose(document));
+        Hover hover = SUPPORT.hover(document, Position.of(0, 20));
+        assertNotNull(hover);
+        assertTrue(hover.contents().contains("keyword throw"), hover.contents());
+        List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("keyword")
+                && t.range().equals(Range.of(0, 18, 0, 23))), "throw token: " + tokens);
+    }
+
+    @Test
     void annotationNamesAreHighlightedAsDecorators() {
         String text = """
                 @construct fun void retry(int times, Runnable body, Runnable else_) {
@@ -424,6 +437,53 @@ class HadraFormatSupportTest {
     }
 
     @Test
+    void workspaceModuleCodeInheritsV1DialectFromModuleDescriptor(@TempDir Path dir) throws Exception {
+        Path module = dir.resolve("module.hl");
+        Path money = dir.resolve("src/main/hl/com/example/core/Money.hl");
+        Files.createDirectories(money.getParent());
+        Files.writeString(module, """
+                def module "com.example:core#1.0" {
+                }
+                """);
+        String moneyText = """
+                package com.example.core;
+
+                type class Money(Int cents, String currency) {
+                    fun Int amount() -> cents;
+                }
+                *******************************************************************************
+                """.replace("*******************************************************************************", "");
+        Files.writeString(money, moneyText);
+
+        TextDocument moneyDoc = new TextDocument(money.toUri().toString(), "hl", 1, moneyText);
+        List<Diagnostic> diagnostics = SUPPORT.diagnose(moneyDoc);
+        assertTrue(diagnostics.isEmpty(), "v1 module diagnostics: " + diagnostics);
+        List<DocumentSymbol> symbols = SUPPORT.documentSymbols(moneyDoc);
+        DocumentSymbol moneySymbol = symbols.stream()
+                .filter(s -> s.name().equals("Money")).findFirst().orElseThrow();
+        assertEquals(SymbolKind.CLASS, moneySymbol.kind());
+        assertTrue(moneySymbol.children().stream().anyMatch(s -> s.name().equals("amount")),
+                "methods: " + moneySymbol.children());
+        List<Location> def = SUPPORT.definition(moneyDoc, Position.of(3, 25));
+        assertEquals(1, def.size());
+        assertEquals(Range.of(2, 21, 2, 26), def.get(0).range());
+    }
+
+    @Test
+    void snapshotCacheInvalidatesWhenDocumentTextChanges() {
+        TextDocument valid = doc("cache.hl", "fun int f() -> 1;\nint x = f();\n");
+        assertTrue(SUPPORT.diagnose(valid).isEmpty());
+        assertTrue(SUPPORT.documentSymbols(valid).stream().anyMatch(s -> s.name().equals("f")));
+
+        TextDocument broken = doc("cache.hl", "fun int f() -> ;\n");
+        assertFalse(SUPPORT.diagnose(broken).isEmpty(), "changed text must not reuse cached diagnostics");
+
+        TextDocument semantic = doc("cache.hl", "fun int f() -> 1;\nint x = missing;\n");
+        assertFalse(SUPPORT.diagnose(semantic).isEmpty(), "semantic error after edit must be reported");
+        assertTrue(SUPPORT.documentSymbols(semantic).stream().anyMatch(s -> s.name().equals("x")));
+    }
+
+    @Test
     void externalLibrarySymbolsDriveHoverReferencesAndSemanticTokens() {
         String text = """
                 import java.util.*;
@@ -541,6 +601,9 @@ class HadraFormatSupportTest {
                         "com.example:core#1.0"
                         "org.slf4j:slf4j-api" for runtime
                     }
+                    props {
+                        app.version ?= "1.0"
+                    }
                 }
                 """;
         String mainText = """
@@ -553,7 +616,24 @@ class HadraFormatSupportTest {
         TextDocument moduleDoc = new TextDocument(module.toUri().toString(), "hl", 1, moduleText);
         assertTrue(SUPPORT.diagnose(moduleDoc).isEmpty(),
                 "module diagnostics: " + SUPPORT.diagnose(moduleDoc));
-        assertEquals(Collections.emptyList(), SUPPORT.documentSymbols(moduleDoc));
+        List<DocumentSymbol> moduleSymbols = SUPPORT.documentSymbols(moduleDoc);
+        assertEquals(1, moduleSymbols.size(), "module symbols: " + moduleSymbols);
+        assertEquals("app", moduleSymbols.get(0).name());
+        assertEquals(SymbolKind.MODULE, moduleSymbols.get(0).kind());
+        assertTrue(moduleSymbols.get(0).detail().contains("com.example:app#1.0"),
+                moduleSymbols.get(0).detail());
+        DocumentSymbol depsSection = moduleSymbols.get(0).children().stream()
+                .filter(s -> s.name().equals("deps")).findFirst().orElseThrow();
+        assertEquals(2, depsSection.children().size(), "deps: " + depsSection.children());
+        assertTrue(depsSection.children().stream()
+                .anyMatch(s -> s.name().equals("com.example:core")), "deps: " + depsSection.children());
+        assertTrue(depsSection.children().stream()
+                .anyMatch(s -> s.detail().contains("for runtime")), "deps: " + depsSection.children());
+        DocumentSymbol propsSection = moduleSymbols.get(0).children().stream()
+                .filter(s -> s.name().equals("props")).findFirst().orElseThrow();
+        assertEquals(1, propsSection.children().size(), "props: " + propsSection.children());
+        assertEquals("app.version", propsSection.children().get(0).name());
+        assertEquals(SymbolKind.PROPERTY, propsSection.children().get(0).kind());
 
         TextDocument brokenModule = new TextDocument(module.toUri().toString(), "hl", 2, """
                 def module "com.example:app#1.0" {

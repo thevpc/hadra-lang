@@ -140,12 +140,23 @@ public final class HDialectV1 {
                 keeper = i;
             }
         }
+        // a package is importable only when some file of it declares a type (an import of an empty package is an error)
+        java.util.Set<String> withTypes = new java.util.HashSet<>();
+        for (int i = 0; i < rewritten.size(); i++) {
+            String t = rewritten.get(i);
+            int start = t.indexOf(PKG_MARK);
+            if (i != keeper && start >= 0 && java.util.regex.Pattern.compile("(?m)^\\s*(@\\w+\\s+)*(public\\s+|abstract\\s+|final\\s+)*(class|interface|enum|record)\\s").matcher(t).find()) {
+                int ps = t.lastIndexOf("package ", start);
+                String header = ps < 0 ? "" : t.substring(ps + 8, start);
+                withTypes.add(header.contains(":") ? header.substring(0, header.indexOf(':')).trim() : header.trim());
+            }
+        }
         List<String> out = new ArrayList<>();
         for (int i = 0; i < rewritten.size(); i++) {
             String t = rewritten.get(i);
             if (i != keeper && (t.contains(PKG_MARK) || t.contains(MOD_MARK))) {
-                t = blankHeader(t, PKG_MARK, true);
-                t = blankHeader(t, MOD_MARK, false);
+                t = blankHeader(t, PKG_MARK, true, withTypes);
+                t = blankHeader(t, MOD_MARK, false, withTypes);
             }
             out.add(t);
         }
@@ -165,7 +176,7 @@ public final class HDialectV1 {
         return b < 0 ? null : text.substring(a + PKG_TAG.length(), b).trim();
     }
 
-    private static String blankHeader(String t, String mark, boolean keepPackage) {
+    private static String blankHeader(String t, String mark, boolean keepPackage, java.util.Set<String> withTypes) {
         int m = t.indexOf(mark);
         if (m < 0) {
             return t;
@@ -186,6 +197,9 @@ public final class HDialectV1 {
             String tag = PKG_TAG + pkg + "*/";
             if (!pkg.isEmpty() && tag.length() <= blank.length() && blank.substring(0, tag.length()).indexOf("\n") < 0) {
                 blank.replace(0, tag.length(), tag);
+                // the types of a package see each other without an import (as in Java); the declarations of the file live in the module class,
+                // which is in another package, so the file imports its own (same line: the line numbers stay valid)
+                return t.substring(0, start) + blank + (withTypes.contains(pkg) ? " import " + pkg + ".*;" : "") + t.substring(m + mark.length());
             }
         }
         return t.substring(0, start) + blank + t.substring(m + mark.length());

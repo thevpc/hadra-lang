@@ -252,7 +252,7 @@ public final class HLSPCompiler {
             return best == null ? null : symbolsById.get(best.declarationId);
         }
 
-        public List<Token> tokens(String sourceName) {
+        public synchronized List<Token> tokens(String sourceName) {
             String text = sourceTexts.get(sourceName);
             List<Token> out = new ArrayList<>();
             if (text == null || text.isEmpty()) {
@@ -374,7 +374,7 @@ public final class HLSPCompiler {
             return out;
         }
 
-        public List<CompletionItem> complete(String sourceName, int offset) {
+        public synchronized List<CompletionItem> complete(String sourceName, int offset) {
             Map<String, CompletionItem> result = new LinkedHashMap<>();
             JCompilationUnit unit = unitsByName.get(sourceName);
             SourceMapping mapping = mappings.get(sourceName);
@@ -584,6 +584,99 @@ public final class HLSPCompiler {
      * returning compiler-positioned diagnostics without running the code
      * compiler stages (dependencies are build metadata, not code).
      */
+    /**
+     * Compiler-backed outline for a `module.hl` descriptor: the module root
+     * (identity) and its top-level sections, with ranges from HModuleBlock.
+     */
+    public static List<Symbol> moduleSymbols(Source source) {
+        if (source == null || source.text == null || source.text.isBlank()) {
+            return Collections.emptyList();
+        }
+        HModuleBlock block;
+        try {
+            block = HModuleBlock.parseHeader(source.text);
+        } catch (RuntimeException ex) {
+            return Collections.emptyList();
+        }
+        if (block == null) {
+            return Collections.emptyList();
+        }
+        List<Symbol> out = new ArrayList<>();
+        String name = block.identity == null || block.identity.artifact == null
+                || block.identity.artifact.isEmpty() ? "module" : block.identity.artifact;
+        String detail = block.identity == null ? "module descriptor"
+                : "module " + block.identity;
+        int start = block.start < 0 ? 0 : block.start;
+        int end = block.end < start ? start : block.end;
+        int selStart = block.identityStart >= start ? block.identityStart : start;
+        int selEnd = block.identityEnd > selStart ? block.identityEnd
+                : Math.min(end, selStart + name.length());
+        out.add(new Symbol("m1", name, "module", detail, source.name, null, null, "",
+                start, end, selStart, selEnd, -1, true));
+        int next = 1;
+        Map<String, String> sectionIds = new LinkedHashMap<>();
+        for (HModuleBlock.Section section : block.sections) {
+            String id = "m" + (++next);
+            int sectionStart = Math.max(0, section.start);
+            int sectionEnd = Math.max(sectionStart, section.end);
+            int sectionSelEnd = Math.min(sectionEnd, sectionStart + section.name.length());
+            out.add(new Symbol(id, section.name, "section", section.name, source.name,
+                    "m1", null, "", sectionStart, sectionEnd,
+                    sectionStart, sectionSelEnd, -1, true));
+            sectionIds.put(section.name, id);
+        }
+        for (HModuleBlock.Dep dep : block.deps) {
+            if (dep.coordinate == null) {
+                continue;
+            }
+            String depDetail = "dependency " + dep.coordinate
+                    + (dep.optional ? " (optional)" : "")
+                    + ("compile".equals(dep.scope) ? "" : " for " + dep.scope);
+            addModuleEntry(out, next++, source.name, sectionIds.get("deps"),
+                    dep.coordinate.ga(), "dependency", depDetail, dep.start, dep.end);
+        }
+        for (HModuleBlock.ModuleEntry entry : block.moduleEntries) {
+            addModuleEntry(out, next++, source.name, sectionIds.get("modules"),
+                    entry.name, "moduleReference", "module " + entry.name, entry.start, entry.end);
+        }
+        for (HModuleBlock.PropEntry prop : block.propEntries) {
+            addModuleEntry(out, next++, source.name, sectionIds.get("props"),
+                    prop.name, "property",
+                    prop.name + (prop.defaultOnly ? " ?= " : " = ") + prop.value,
+                    prop.start, prop.end);
+        }
+        for (HModuleBlock.Version version : block.versions) {
+            String versionDetail = version.value == null ? "BOM import " + version.key
+                    : version.key + (version.defaultOnly ? " ?= " : " = ") + version.value;
+            addModuleEntry(out, next++, source.name, sectionIds.get("versions"),
+                    version.key, "version", versionDetail, version.start, version.end);
+        }
+        for (HModuleBlock.Repo repo : block.repositories) {
+            String repoDetail = (repo.excluded ? "excluded repository " : "repository ") + repo.url;
+            addModuleEntry(out, next++, source.name, sectionIds.get("repositories"),
+                    repo.url, "repository", repoDetail, repo.start, repo.end);
+        }
+        for (HModuleBlock.InfoEntry info : block.infoEntries) {
+            addModuleEntry(out, next++, source.name, sectionIds.get("info"),
+                    info.key, "info", info.key + " = " + info.value, info.start, info.end);
+        }
+        if (block.maven != null) {
+            addModuleEntry(out, next++, source.name, sectionIds.get("maven"),
+                    "maven", "maven", "maven fragment", block.mavenStart, block.mavenEnd);
+        }
+        return out;
+    }
+
+    private static void addModuleEntry(List<Symbol> out, int next, String sourceName, String parentId,
+                                       String name, String kind, String detail, int start, int end) {
+        if (start < 0 || end <= start) {
+            return;
+        }
+        int selEnd = Math.min(end, start + Math.max(1, name == null ? 1 : name.length()));
+        out.add(new Symbol("m" + next, name == null ? "" : name, kind, detail, sourceName,
+                parentId, null, "", start, end, start, selEnd, -1, true));
+    }
+
     public static List<Diagnostic> diagnoseModule(Source source) {
         if (source == null || source.text == null || source.text.isBlank()) {
             return Collections.emptyList();
@@ -611,16 +704,22 @@ public final class HLSPCompiler {
     }
 
     public static Snapshot compile(HadraLanguage language, List<Source> inputSources, String rootId) {
+        return compile(language, inputSources, rootId, false);
+    }
+
+    public static Snapshot compile(HadraLanguage language, List<Source> inputSources, String rootId,
+                                   boolean forceV1) {
         ClassLoader previousLoader = Thread.currentThread().getContextClassLoader();
         Thread.currentThread().setContextClassLoader(HLSPCompiler.class.getClassLoader());
         try {
-            return compile0(language, inputSources, rootId);
+            return compile0(language, inputSources, rootId, forceV1);
         } finally {
             Thread.currentThread().setContextClassLoader(previousLoader);
         }
     }
 
-    private static Snapshot compile0(HadraLanguage language, List<Source> inputSources, String rootId) {
+    private static Snapshot compile0(HadraLanguage language, List<Source> inputSources, String rootId,
+                                     boolean forceV1) {
         List<Source> sources = new ArrayList<>();
         Map<String, String> sourceTexts = new LinkedHashMap<>();
         if (inputSources != null) {
@@ -653,21 +752,21 @@ public final class HLSPCompiler {
         List<HDialectV1.MappedText> dialectMappings = new ArrayList<>();
         List<String> expandedTexts;
         try {
-            expandedTexts = HStage01Parser.preprocessSourceTexts(rawTexts, dialectMappings);
+            expandedTexts = HStage01Parser.preprocessSourceTexts(rawTexts, dialectMappings, forceV1);
         } catch (RuntimeException ex) {
             diagnostics.add(new Diagnostic(null, "X410",
                     "template expansion failed: " + ex.getMessage(), 0, 1, true));
             expandedTexts = new ArrayList<>();
             for (int i = 0; i < rawTexts.size(); i++) {
                 HDialectV1.MappedText mapped = i < dialectMappings.size()
-                        ? dialectMappings.get(i) : HDialectV1.rewriteWithMap(rawTexts.get(i));
+                        ? dialectMappings.get(i) : HDialectV1.rewriteWithMap(rawTexts.get(i), forceV1);
                 expandedTexts.add(mapped.text);
             }
         }
         for (int i = 0; i < sources.size(); i++) {
             Source source = sources.get(i);
             HDialectV1.MappedText mapped = i < dialectMappings.size()
-                    ? dialectMappings.get(i) : HDialectV1.rewriteWithMap(source.text);
+                    ? dialectMappings.get(i) : HDialectV1.rewriteWithMap(source.text, forceV1);
             mappings.put(source.name, new SourceMapping(source.name, source.text, mapped));
         }
         List<String> compiledTexts = new ArrayList<>();
@@ -881,6 +980,10 @@ public final class HLSPCompiler {
             }
             if (node instanceof HNode) {
                 visitAnnotations((HNode) node, sourceName, ctx);
+            }
+            if (node instanceof HNThrow) {
+                visitThrow((HNThrow) node, sourceName, ctx);
+                return;
             }
             if (node instanceof HNDeclareType) {
                 declareType((HNDeclareType) node, sourceName, ctx);
@@ -1270,6 +1373,29 @@ public final class HLSPCompiler {
             Occurrence occ = new Occurrence(sourceName, start, end, sym.id, true);
             occurrences.add(occ);
             symbolsByDeclKey.computeIfAbsent(sourceName + ":" + start, k -> new ArrayList<>()).add(sym);
+        }
+
+        void visitThrow(HNThrow node, String sourceName, Ctx ctx) {
+            if (node == null) {
+                return;
+            }
+            JToken token = node.getStartToken();
+            if (token != null && !isGeneratedToken(sourceName, token)) {
+                String keyword = node.isYield() ? "yield" : "throw";
+                if (token.image != null && !token.image.isEmpty()) {
+                    keyword = token.image;
+                }
+                Symbol target = external("keyword|" + keyword, keyword, "keyword",
+                        "keyword " + keyword, null, "", -1);
+                if (target != null) {
+                    int start = tokenStart(sourceName, token, 0);
+                    int end = tokenEnd(sourceName, token, start + keyword.length());
+                    occurrences.add(new Occurrence(sourceName, start, end, target.id, false));
+                }
+            }
+            if (node.getExceptionInstance() != null) {
+                visit(node.getExceptionInstance(), sourceName, ctx);
+            }
         }
 
         void visitAnnotations(HNode node, String sourceName, Ctx ctx) {

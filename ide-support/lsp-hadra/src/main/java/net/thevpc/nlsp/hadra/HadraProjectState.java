@@ -74,6 +74,15 @@ public final class HadraProjectState {
     }
 
     /**
+     * A module/source root with a sibling {@code module.hl} descriptor is a
+     * Standard Dialect v1 module: each source file inherits v1 from the module
+     * header even though it has no {@code def module} block itself.
+     */
+    public boolean v1Module() {
+        return rootDir != null && Files.isRegularFile(rootDir.resolve("module.hl"));
+    }
+
+    /**
      * Returns sibling project files for the current document. The current
      * document itself is excluded; callers pass its live text to the compiler.
      */

@@ -81,8 +81,20 @@ public class HStage01Parser extends AbstractHStage {
      */
     public static List<String> preprocessSourceTexts(List<String> rawTexts,
                                                      List<net.hl.compiler.parser.HDialectV1.MappedText> dialectMappings) {
+        return preprocessSourceTexts(rawTexts, dialectMappings, false);
+    }
+
+    /**
+     * @param forceV1 treat every source as Standard Dialect v1 even when no
+     *                source itself starts with a module block or dialect
+     *                directive (workspace modules mark the dialect in
+     *                {@code module.hl}, outside the code source set)
+     */
+    public static List<String> preprocessSourceTexts(List<String> rawTexts,
+                                                     List<net.hl.compiler.parser.HDialectV1.MappedText> dialectMappings,
+                                                     boolean forceV1) {
         List<String> texts = new ArrayList<>();
-        boolean v1 = false;
+        boolean v1 = forceV1;
         for (String raw : rawTexts) {
             v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
         }

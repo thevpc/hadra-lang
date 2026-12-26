@@ -86,6 +86,9 @@ public final class HModuleBlock {
         public String scope = "compile";
         public boolean optional;
         public final List<String> without = new ArrayList<>();
+        /** source range of the coordinate token */
+        public int start = -1;
+        public int end = -1;
     }
 
     public static final class Version {
@@ -93,23 +96,94 @@ public final class HModuleBlock {
         /** null: a BOM import (the key carries the version) */
         public String value;
         public boolean defaultOnly;
+        /** source range of the key/value entry */
+        public int start = -1;
+        public int end = -1;
     }
 
     public static final class Repo {
         public String url;
         public boolean excluded;
         public final Map<String, String> annotations = new LinkedHashMap<>();
+        /** source range of the repository entry */
+        public int start = -1;
+        public int end = -1;
+    }
+
+    public static final class ModuleEntry {
+        public final String name;
+        public final int start;
+        public final int end;
+
+        ModuleEntry(String name, int start, int end) {
+            this.name = name;
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    public static final class PropEntry {
+        public final String name;
+        public final String value;
+        public final boolean defaultOnly;
+        public final int start;
+        public final int end;
+
+        PropEntry(String name, String value, boolean defaultOnly, int start, int end) {
+            this.name = name;
+            this.value = value;
+            this.defaultOnly = defaultOnly;
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    public static final class InfoEntry {
+        public final String key;
+        public final String value;
+        public final int start;
+        public final int end;
+
+        InfoEntry(String key, String value, int start, int end) {
+            this.key = key;
+            this.value = value;
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    public static final class Section {
+        public final String name;
+        /** source range [start, end) covering the section name and its braces */
+        public final int start;
+        public final int end;
+
+        Section(String name, int start, int end) {
+            this.name = name;
+            this.start = start;
+            this.end = end;
+        }
     }
 
     public Coordinate identity;
+    /** the source range of the identity string token, when present */
+    public int identityStart = -1;
+    public int identityEnd = -1;
+    /** top-level sections in source order, with their ranges */
+    public final List<Section> sections = new ArrayList<>();
     public final List<Dep> deps = new ArrayList<>();
     public final List<String> modules = new ArrayList<>();
+    public final List<ModuleEntry> moduleEntries = new ArrayList<>();
     public final Map<String, String> props = new LinkedHashMap<>();
     public final List<String> defaultProps = new ArrayList<>();
+    public final List<PropEntry> propEntries = new ArrayList<>();
     public final List<Version> versions = new ArrayList<>();
     public final List<Repo> repositories = new ArrayList<>();
     public final Map<String, String> info = new LinkedHashMap<>();
+    public final List<InfoEntry> infoEntries = new ArrayList<>();
     public String maven;
+    public int mavenStart = -1;
+    public int mavenEnd = -1;
     /** the offsets of the block in the source text: [start, end) */
     public int start = -1;
     public int end = -1;
@@ -207,7 +281,10 @@ public final class HModuleBlock {
             next();
             next();
             if (peek() != null && peek().kind.equals("str")) {
+                T identityToken = peek();
                 b.identity = coordinate();
+                b.identityStart = identityToken.start;
+                b.identityEnd = identityToken.end;
             }
             expect("{");
             java.util.Set<String> seen = new java.util.HashSet<>();
@@ -217,22 +294,29 @@ public final class HModuleBlock {
                     throw errorAt(section, "module block: section '" + section.text + "' appears twice");
                 }
                 expect("{");
+                int sectionStart = section.start;
                 switch (section.text) {
                     case "deps":
                         deps(b);
                         break;
                     case "modules":
                         while (!is("}")) {
+                            T moduleStart = peek();
                             boolean excl = is("!");
                             if (excl) {
                                 next();
                             }
-                            b.modules.add((excl ? "!" : "") + string());
+                            String moduleName = (excl ? "!" : "") + string();
+                            b.modules.add(moduleName);
+                            b.moduleEntries.add(new ModuleEntry(moduleName,
+                                    moduleStart == null ? -1 : moduleStart.start,
+                                    last == null ? -1 : last.end));
                             sep();
                         }
                         break;
                     case "props":
                         while (!is("}")) {
+                            T propStart = peek();
                             StringBuilder name = new StringBuilder(next().text);
                             while (is(".")) {
                                 name.append(next().text).append(next().text);
@@ -242,7 +326,11 @@ public final class HModuleBlock {
                                 throw error("module block: expected '=' or '?=' after prop " + name);
                             }
                             next();
-                            b.props.put(name.toString(), string());
+                            String propValue = string();
+                            b.props.put(name.toString(), propValue);
+                            b.propEntries.add(new PropEntry(name.toString(), propValue, dflt,
+                                    propStart == null ? -1 : propStart.start,
+                                    last == null ? -1 : last.end));
                             if (dflt) {
                                 b.defaultProps.add(name.toString());
                             }
@@ -251,19 +339,24 @@ public final class HModuleBlock {
                         break;
                     case "versions":
                         while (!is("}")) {
+                            T versionStart = peek();
                             Version v = new Version();
+                            v.start = versionStart == null ? -1 : versionStart.start;
                             v.key = string();
                             if (is("=") || is("?=")) {
                                 v.defaultOnly = next().text.equals("?=");
                                 v.value = string();
                             }
+                            v.end = last == null ? v.start : last.end;
                             b.versions.add(v);
                             sep();
                         }
                         break;
                     case "repositories":
                         while (!is("}")) {
+                            T repoStart = peek();
                             Repo r = new Repo();
+                            r.start = repoStart == null ? -1 : repoStart.start;
                             if (is("!")) {
                                 next();
                                 r.excluded = true;
@@ -284,25 +377,36 @@ public final class HModuleBlock {
                                 r.annotations.put(an, av);
                             }
                             r.url = string();
+                            r.end = last == null ? r.start : last.end;
                             b.repositories.add(r);
                             sep();
                         }
                         break;
                     case "info":
                         while (!is("}")) {
+                            T infoStart = peek();
                             String key = next().text;
                             expect("=");
-                            b.info.put(key, string());
+                            String infoValue = string();
+                            b.info.put(key, infoValue);
+                            b.infoEntries.add(new InfoEntry(key, infoValue,
+                                    infoStart == null ? -1 : infoStart.start,
+                                    last == null ? -1 : last.end));
                             sep();
                         }
                         break;
                     case "maven":
+                        T mavenStartToken = peek();
+                        b.mavenStart = mavenStartToken == null ? -1 : mavenStartToken.start;
                         b.maven = string();
+                        b.mavenEnd = last == null ? b.mavenStart : last.end;
                         break;
                     default:
                         throw errorAt(section, "module block: unknown section '" + section.text + "'");
                 }
                 expect("}");
+                int sectionEnd = last == null ? sectionStart : last.end;
+                b.sections.add(new Section(section.text, sectionStart, sectionEnd));
             }
             b.end = next().end;
             return b;
@@ -311,7 +415,10 @@ public final class HModuleBlock {
         void deps(HModuleBlock b) {
             while (!is("}")) {
                 Dep d = new Dep();
+                T coordToken = peek();
+                d.start = coordToken == null ? -1 : coordToken.start;
                 d.coordinate = coordinate();
+                d.end = last == null ? d.start : last.end;
                 if (is("for")) {
                     next();
                     while (peek() != null && peek().kind.equals("word") && !is("without")) {

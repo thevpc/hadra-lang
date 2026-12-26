@@ -66,8 +66,9 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
             }
         }
         sources.add(new HLSPCompiler.Source(document.uri(), document.text()));
-        return HLSPCompiler.compile(HadraLanguageHolder.get(), sources,
-                state == null ? document.uri() : state.rootId());
+        String rootId = state == null ? document.uri() : state.rootId();
+        boolean forceV1 = state != null && state.v1Module();
+        return HadraSnapshotCache.getOrCompile(rootId, sources, forceV1);
     }
 
     /**
@@ -141,13 +142,25 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
     @Override
     public List<DocumentSymbol> documentSymbols(TextDocument document) {
         String text = document == null ? "" : document.text();
-        if (text == null || text.isBlank() || isModuleDescriptor(document)) {
+        if (text == null || text.isBlank()) {
             return Collections.emptyList();
+        }
+        if (isModuleDescriptor(document)) {
+            return toDocumentSymbols(document,
+                    HLSPCompiler.moduleSymbols(new HLSPCompiler.Source(document.uri(), text)));
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);
             HLSPCompiler.Snapshot snapshot = compile(document, state);
-            List<HLSPCompiler.Symbol> symbols = snapshot.documentSymbols(document.uri());
+            return toDocumentSymbols(document, snapshot.documentSymbols(document.uri()));
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static List<DocumentSymbol> toDocumentSymbols(TextDocument document,
+                                                          List<HLSPCompiler.Symbol> symbols) {
+        try {
             Map<String, List<HLSPCompiler.Symbol>> children = new LinkedHashMap<>();
             Set<String> ids = new LinkedHashSet<>();
             for (HLSPCompiler.Symbol s : symbols) {
@@ -193,6 +206,22 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
             return SymbolKind.CLASS;
         }
         switch (kind) {
+            case "module":
+                return SymbolKind.MODULE;
+            case "section":
+                return SymbolKind.NAMESPACE;
+            case "dependency":
+            case "repository":
+                return SymbolKind.MODULE;
+            case "moduleReference":
+                return SymbolKind.PACKAGE;
+            case "property":
+            case "info":
+                return SymbolKind.PROPERTY;
+            case "version":
+                return SymbolKind.CONSTANT;
+            case "maven":
+                return SymbolKind.NAMESPACE;
             case "class":
                 return SymbolKind.CLASS;
             case "interface":
@@ -433,6 +462,8 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 return "type";
             case "decorator":
                 return "decorator";
+            case "keyword":
+                return "keyword";
             case "field":
                 return "property";
             case "enumMember":
