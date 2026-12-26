@@ -734,6 +734,14 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1PackagesWithModuleBlockAndCrossReferences() {
+        expectSources("a.B:5\nz.Util\n",
+                "def module \"org.example:demo#1.0\" { }\nimport a.*;\nimport z.*;\nvar b = B(5);\nprintln(b.show());\nprintln(Util().name());\n",
+                "@dialect prelude;\npackage a;\nimport z.*;\ntype class B(Int n) { fun String show() -> getClass().getName() + \":\" + n; }\n",
+                "@dialect prelude;\npackage z;\ntype class Util() { fun String name() -> getClass().getName(); }\n");
+    }
+
+    @Test
     public void dialectV1TemplateBoundIsChecked() {
         String head = "@dialect prelude;\n@abstract type class Entity(@final String id);\ntype class Cust(String id) : Entity(id);\ntype class Plain(String id);\n"
                 + "@template type class Repo<\\E : Entity> { fun String kind() -> \"repo of \\{E}\"; }\n";
