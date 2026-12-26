@@ -2696,11 +2696,39 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         }
         endToken = name[name.length - 1];
         String[] nameAndNamespace = HSharedUtils.splitNameAndPackage(name);
+        // `: Comparable<Point>`: the type arguments of a supertype are kept as text for the Java generator
+        StringBuilder typeArgs = null;
+        if (peek().id() == HTokenId.LT) {
+            typeArgs = new StringBuilder();
+            int depth = 0;
+            while (true) {
+                JToken t = peek();
+                if (t == null || t.image == null || t.image.isEmpty()) {
+                    break;
+                }
+                String im = t.image;
+                if (!(im.equals("<") || im.equals(">") || im.equals(">>") || im.equals(">>>") || im.equals(",") || im.equals(".") || im.equals("?")
+                        || im.equals("[") || im.equals("]") || im.equals("&") || t.id() == HTokenId.KEYWORD_EXTENDS || t.id() == HTokenId.KEYWORD_SUPER
+                        || Character.isJavaIdentifierStart(im.charAt(0)))) {
+                    break;
+                }
+                next();
+                endToken = t;
+                for (char ch : im.toCharArray()) {
+                    depth += ch == '<' ? 1 : ch == '>' ? -1 : 0;
+                }
+                typeArgs.append(im.equals(",") ? ", " : im.equals("extends") || im.equals("super") ? " " + im + " " : im);
+                if (depth <= 0) {
+                    break;
+                }
+            }
+        }
         JListWithSeparators<HNode> li = parseParsList("extends", "super argument declaration", () -> parseExpression());
         HNExtends dec = new HNExtends(nameAndNamespace[1], startNode, li == null ? endToken : li.getEndToken());
         dec.setPackageName(nameAndNamespace[0]);
         dec.setAnnotations(HNAnnotationList.toArray(annotations));
         dec.setArguments(li == null ? new ArrayList<>() : li.getItems());
+        dec.setTypeArguments(typeArgs == null ? null : typeArgs.toString());
         return dec;
     }
 

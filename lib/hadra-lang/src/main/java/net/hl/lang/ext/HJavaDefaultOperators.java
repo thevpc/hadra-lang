@@ -908,4 +908,101 @@ public class HJavaDefaultOperators {
 
     //endregion
 
+
+    // bitwise and shift operators on the integral types (`&`, `|`, `^^`, `<<`, `>>`, `>>>`)
+    public static int amp(int a, int b) {
+        return a & b;
+    }
+
+    public static int pipe(int a, int b) {
+        return a | b;
+    }
+
+    public static int xor(int a, int b) {
+        return a ^ b;
+    }
+
+    public static int ltlt(int a, int b) {
+        return a << b;
+    }
+
+    public static int gtgt(int a, int b) {
+        return a >> b;
+    }
+
+    public static int gtgtgt(int a, int b) {
+        return a >>> b;
+    }
+
+    public static long amp(int a, long b) {
+        return a & b;
+    }
+
+    public static long pipe(int a, long b) {
+        return a | b;
+    }
+
+    public static long xor(int a, long b) {
+        return a ^ b;
+    }
+
+    public static int ltlt(int a, long b) {
+        return a << b;
+    }
+
+    public static int gtgt(int a, long b) {
+        return a >> b;
+    }
+
+    public static int gtgtgt(int a, long b) {
+        return a >>> b;
+    }
+
+    public static long amp(long a, int b) {
+        return a & b;
+    }
+
+    public static long pipe(long a, int b) {
+        return a | b;
+    }
+
+    public static long xor(long a, int b) {
+        return a ^ b;
+    }
+
+    public static long ltlt(long a, int b) {
+        return a << b;
+    }
+
+    public static long gtgt(long a, int b) {
+        return a >> b;
+    }
+
+    public static long gtgtgt(long a, int b) {
+        return a >>> b;
+    }
+
+    public static long amp(long a, long b) {
+        return a & b;
+    }
+
+    public static long pipe(long a, long b) {
+        return a | b;
+    }
+
+    public static long xor(long a, long b) {
+        return a ^ b;
+    }
+
+    public static long ltlt(long a, long b) {
+        return a << b;
+    }
+
+    public static long gtgt(long a, long b) {
+        return a >> b;
+    }
+
+    public static long gtgtgt(long a, long b) {
+        return a >>> b;
+    }
 }

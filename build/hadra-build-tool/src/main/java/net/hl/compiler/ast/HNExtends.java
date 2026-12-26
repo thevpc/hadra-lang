@@ -14,6 +14,8 @@ public class HNExtends extends HNode {
     private String packageName;
     private String name;
     private List<HNode> arguments = new ArrayList<>();
+    /** `<Point>` of `: Comparable<Point>`, as written, or null */
+    private String typeArguments;
 
     private HNExtends() {
         super(HNNodeId.H_EXTENDS);
@@ -53,7 +55,17 @@ public class HNExtends extends HNode {
             this.packageName =o.packageName;
             this.name =o.name;
             this.arguments= JNodeUtils.copy(o.arguments);
+            this.typeArguments = o.typeArguments;
         }
+    }
+
+    public String getTypeArguments() {
+        return typeArguments;
+    }
+
+    public HNExtends setTypeArguments(String typeArguments) {
+        this.typeArguments = typeArguments;
+        return this;
     }
 
     public List<HNode> getArguments() {

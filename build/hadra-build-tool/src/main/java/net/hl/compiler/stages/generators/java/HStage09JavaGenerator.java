@@ -2126,6 +2126,60 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         }
                         break;
                     }
+                    case "amp": {
+                        if (args.length == 2) {
+                            return binop("&",
+                                    JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
+                                    JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
+                            );
+                        }
+                        break;
+                    }
+                    case "pipe": {
+                        if (args.length == 2) {
+                            return binop("|",
+                                    JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
+                                    JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
+                            );
+                        }
+                        break;
+                    }
+                    case "xor": {
+                        if (args.length == 2) {
+                            return binop("^",
+                                    JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
+                                    JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
+                            );
+                        }
+                        break;
+                    }
+                    case "ltlt": {
+                        if (args.length == 2) {
+                            return binop("<<",
+                                    JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
+                                    JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
+                            );
+                        }
+                        break;
+                    }
+                    case "gtgt": {
+                        if (args.length == 2) {
+                            return binop(">>",
+                                    JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
+                                    JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
+                            );
+                        }
+                        break;
+                    }
+                    case "gtgtgt": {
+                        if (args.length == 2) {
+                            return binop(">>>",
+                                    JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
+                                    JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
+                            );
+                        }
+                        break;
+                    }
                     case "and": {
                         if (args.length == 2) {
                             return binop("&&",
@@ -2258,6 +2312,16 @@ public class HStage09JavaGenerator extends AbstractHStage {
         } else {
             return nodeToString(ae, cuctx, path);
         }
+    }
+
+    /** the type arguments of a supertype as written; a primitive name is its box (`Int` is `Integer`) */
+    private static String javaTypeArguments(String written) {
+        if (written == null) {
+            return "";
+        }
+        return written.replaceAll("\\bint\\b", "Integer").replaceAll("\\blong\\b", "Long").replaceAll("\\bdouble\\b", "Double")
+                .replaceAll("\\bboolean\\b", "Boolean").replaceAll("\\bfloat\\b", "Float").replaceAll("\\bchar\\b", "Character")
+                .replaceAll("\\bbyte\\b", "Byte").replaceAll("\\bshort\\b", "Short");
     }
 
     /** {@code <T, U extends Number> } of a generic method (with a trailing space), or the empty string */
@@ -2639,7 +2703,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
         }
         for (HNExtends hnExtends : allExtends) {
             JType parent = HNElementType.get(hnExtends).getValue();
-            String name = cuctx.nameWithImports(parent);
+            String name = cuctx.nameWithImports(parent) + javaTypeArguments(hnExtends.getTypeArguments());
             if (isEnum && "java.lang.Enum".equals(parent.getRawType() == null ? parent.getName() : parent.getRawType().getName())) {
                 continue;// every enum is one: Java says it itself
             }
@@ -2674,22 +2738,30 @@ public class HStage09JavaGenerator extends AbstractHStage {
         }
         if (node.getMainConstructorArgs() != null && b instanceof HNBlock) {
             boolean ctorOnly = false;
+            java.util.List<String> argNames = new java.util.ArrayList<>();
             for (HNDeclareIdentifier a : node.getMainConstructorArgs()) {
                 ctorOnly |= hasMarker(a, "ctorparam");
+                argNames.add(HNodeUtils.flattenNames(a.getIdentifierToken())[0]);
             }
-            if (ctorOnly) {
-                java.util.List<String> late = new java.util.ArrayList<>();
-                for (HNode object : ((HNBlock) b).getStatements()) {
-                    if (object instanceof HNDeclareIdentifier) {
-                        HNDeclareIdentifier d = (HNDeclareIdentifier) object;
-                        if (d.getInitValue() != null && !d.isStatic() && !hasMarker(d, "enumconstant") && d.getIdentifierType() != null
-                                && HNodeUtils.flattenNames(d.getIdentifierToken()).length == 1) {
-                            late.add(HNodeUtils.flattenNames(d.getIdentifierToken())[0] + " = "
-                                    + valueFor(d.getInitValue(), d.getIdentifierType(), cuctx, path.append(node)) + ";");
+            // a Java field initializer runs before the constructor assigns the parameters: an initializer that reads one of them (`var Int[h][w] cells`)
+            // moves into the constructor, and so does every initializer when a parameter is constructor-only
+            java.util.regex.Pattern reads = argNames.isEmpty() ? null
+                    : java.util.regex.Pattern.compile("(?<![\\w$.])(" + String.join("|", argNames) + ")(?![\\w$])");
+            java.util.List<String> late = new java.util.ArrayList<>();
+            for (HNode object : ((HNBlock) b).getStatements()) {
+                if (object instanceof HNDeclareIdentifier) {
+                    HNDeclareIdentifier d = (HNDeclareIdentifier) object;
+                    if (d.getInitValue() != null && !d.isStatic() && !hasMarker(d, "enumconstant") && d.getIdentifierType() != null
+                            && HNodeUtils.flattenNames(d.getIdentifierToken()).length == 1) {
+                        String init = valueFor(d.getInitValue(), d.getIdentifierType(), cuctx, path.append(node)).toString();
+                        if (ctorOnly || reads != null && reads.matcher(init).find()) {
+                            late.add(HNodeUtils.flattenNames(d.getIdentifierToken())[0] + " = " + init + ";");
                             lateInitFields.add(d);
                         }
                     }
                 }
+            }
+            if (!late.isEmpty()) {
                 lateInits.put(node, late);
             }
         }

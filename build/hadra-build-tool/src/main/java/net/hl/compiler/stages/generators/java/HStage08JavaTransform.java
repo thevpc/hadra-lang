@@ -216,6 +216,42 @@ public class HStage08JavaTransform extends AbstractHStage {
                         }
                         break;
                     }
+                    case "amp": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.binop("&", args);
+                        }
+                        break;
+                    }
+                    case "pipe": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.binop("|", args);
+                        }
+                        break;
+                    }
+                    case "xor": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.binop("^", args);
+                        }
+                        break;
+                    }
+                    case "ltlt": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.binop("<<", args);
+                        }
+                        break;
+                    }
+                    case "gtgt": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.binop(">>", args);
+                        }
+                        break;
+                    }
+                    case "gtgtgt": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.binop(">>>", args);
+                        }
+                        break;
+                    }
                     case "and": {
                         if (args.length == 2) {
                             return HJavaGenUtils.binop("&&", args);

@@ -576,6 +576,13 @@ public final class HDialectV1 {
             } else if (t.text.equals(">") && angle > 0) {
                 angle--;
             }
+            if (t.word && prev != null && prev.word && prev.text.equals("fun") && next != null && next.word
+                    && (t.text.equals("Boolean") || t.text.equals("Integer") || t.text.equals("Character"))) {
+                // a return type spelled with the box is the same type as `Bool`/`Int`/`Char` (decision 7.4), and must stay the primitive so that
+                // `fun Boolean equals(Object o)` still overrides `Object.equals`
+                edit(edits, t.start, t.end, t.text.equals("Boolean") ? "boolean" : t.text.equals("Integer") ? "int" : "char");
+                continue;
+            }
             if (t.word && PRIMITIVE.containsKey(t.text) && (prev == null || !prev.text.equals("."))) {
                 // `Double.parseDouble(s)`, `Int.MAX_VALUE`: a type used as a qualifier is the class
                 boolean qualifier = next != null && next.text.equals(".");
@@ -1605,6 +1612,7 @@ public final class HDialectV1 {
             // a template (`@template`, a `\E` or a static parameter) is expanded on the text later: its arguments are not type arguments to drop
             String before = text.substring(Math.max(0, m.start() - 40), m.start());
             if (m.group(2).contains("\\") || m.group(2).matches(".*\\b(int|long|boolean|char|static)\\b.*") || before.contains("@template")) {
+                into.add("!" + m.group(1));// remembered as a template: never treated as a plain generic class
                 continue;
             }
             into.add(m.group(1));
@@ -1621,12 +1629,12 @@ public final class HDialectV1 {
             generics.addAll(GENERICS.get());
         }
         collectGenerics(text, generics);
-        if (generics.isEmpty()) {
-            return;
-        }
         for (int i = 0; i + 3 < toks.size(); i++) {
             Tok c = toks.get(i);
-            if (!c.word || c.start < headerEnd || !generics.contains(c.text) || !toks.get(i + 1).text.equals("<")
+            // a project generic class, or any type-like name (`HashMap<String, Int>()`) whose arguments are themselves type names
+            if (!c.word || c.start < headerEnd || !toks.get(i + 1).text.equals("<")
+                    || !generics.contains(c.text) && !generics.contains("!" + c.text) && !(c.text.matches("[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*") && i + 2 < toks.size()
+                            && (toks.get(i + 2).word && Character.isUpperCase(toks.get(i + 2).text.charAt(0)) || toks.get(i + 2).text.equals("?")))
                     || i > 0 && (toks.get(i - 1).text.equals(".") || toks.get(i - 1).word && List.of("class", "interface", "record", "new", "extends", "implements").contains(toks.get(i - 1).text))) {
                 continue;
             }
