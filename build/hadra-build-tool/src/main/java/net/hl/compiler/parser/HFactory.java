@@ -229,7 +229,31 @@ public class HFactory implements JParserNodeFactory<HNode> {
 //        );
 //    }
 
+    /**
+     * `a.b()[i]` and `a.f[i]` parse as `a . (b()[i])` because a postfix binds to its operand first; the member belongs to `a`, so the postfix
+     * applies to the dotted expression: `(a . b())[i]`.
+     */
+    private HNode createDotMember0(HNode o1, JToken op, HNode o2, boolean unchecked, boolean nullable, JNodeTokens nodeTokens) {
+        if (o2 instanceof HNBracketsPostfix || o2 instanceof HNParsPostfix && (((HNParsPostfix) o2).getLeft() instanceof HNBracketsPostfix
+                || ((HNParsPostfix) o2).getLeft() instanceof HNParsPostfix)) {
+            HNode inner = o2 instanceof HNBracketsPostfix ? ((HNBracketsPostfix) o2).getLeft() : ((HNParsPostfix) o2).getLeft();
+            HNode dotted = createDotMember0(o1, op, inner, unchecked, nullable, new JNodeTokens().setStart(nodeTokens.getStart()).setEnd(inner.getEndToken()));
+            if (o2 instanceof HNBracketsPostfix) {
+                HNBracketsPostfix b = (HNBracketsPostfix) o2;
+                return new HNBracketsPostfix(dotted, b.getRight(), nodeTokens.getStart(), b.getRightStartToken(), b.getRightSeparators(), nodeTokens.getEnd());
+            }
+            HNParsPostfix pp = (HNParsPostfix) o2;
+            return new HNParsPostfix(dotted, pp.getRight(), nodeTokens.getStart(), pp.getRightStartToken(), pp.getRightSeparators(), nodeTokens.getEnd());
+        }
+        return new HNOpDot(o1, op, o2,
+                nodeTokens.getStart(), nodeTokens.getEnd()
+        ).setNullableInstance(nullable).setUncheckedMember(unchecked);
+    }
+
     public HNode createDotMember(HNode o1, JToken op, HNode o2, boolean unchecked,boolean nullable,JNodeTokens nodeTokens) {
+        if (o2 instanceof HNBracketsPostfix || o2 instanceof HNParsPostfix) {
+            return createDotMember0(o1, op, o2, unchecked, nullable, nodeTokens);
+        }
         return new HNOpDot(o1, op, o2,
                 nodeTokens.getStart(),nodeTokens.getEnd()
         ).setNullableInstance(nullable).setUncheckedMember(unchecked);

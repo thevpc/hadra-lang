@@ -158,6 +158,7 @@ public class HL extends HOptions<HL> {
             if (System.getProperty("hl.debug") != null) {
                 ex.printStackTrace();
             }
+            if (System.getProperty("hl.trace") != null) { ex.printStackTrace(); }
             project.log().jerror("X000", null, null, "unexpected error : " + ex.toString());
         }
         LOG.log(Level.FINE, "compilation finished with {0} errors and {1} warnings in {2}", new Object[]{

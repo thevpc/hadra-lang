@@ -260,6 +260,7 @@ public final class HDialectV1 {
         defaultParameters(toks, headerEnd, text, edits);
         methodReferences(toks, headerEnd, text, edits);
         dynamicCalls(toks, headerEnd, text, edits);
+        textBlocks(toks, headerEnd, edits);
         throwsClauses(toks, headerEnd, edits);
         doWhileLoops(toks, headerEnd, text, edits);
         labeledLoops(toks, headerEnd, edits);
@@ -1671,6 +1672,58 @@ public final class HDialectV1 {
     }
 
     /**
+     * `"""` text blocks (HL-GRAMMAR §1): the content starts on the line after the opening delimiter, the common indentation (the closing line
+     * included) goes, trailing blanks of a line go, and the result is an ordinary string literal. A closing delimiter alone on its line ends the
+     * text with a newline. The lines the block spanned are kept as blank lines so later error positions do not move.
+     */
+    private static void textBlocks(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (Tok t : toks) {
+            if (t.start < headerEnd || !t.text.startsWith("\"\"\"") || t.text.length() < 6 || !t.text.endsWith("\"\"\"")) {
+                continue;
+            }
+            String body = t.text.substring(3, t.text.length() - 3);
+            int nl = body.indexOf('\n');
+            if (nl < 0 || !body.substring(0, nl).trim().isEmpty()) {
+                throw new IllegalStateException("HL-E-TEXT-BLOCK: the content of a text block starts on the line after the opening delimiter");
+            }
+            String[] lines = body.substring(nl + 1).replace("\r", "").split("\n", -1);
+            int indent = Integer.MAX_VALUE;
+            for (int k = 0; k < lines.length; k++) {
+                String line = lines[k];
+                boolean last = k == lines.length - 1;
+                if (line.trim().isEmpty() && !last) {
+                    continue;
+                }
+                int w = 0;
+                while (w < line.length() && (line.charAt(w) == ' ' || line.charAt(w) == '\t')) {
+                    w++;
+                }
+                indent = Math.min(indent, w);
+            }
+            if (indent == Integer.MAX_VALUE) {
+                indent = 0;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int k = 0; k < lines.length; k++) {
+                String line = lines[k];
+                line = line.length() >= indent ? line.substring(indent) : "";
+                line = line.replaceAll("[ \\t]+$", "");
+                if (k == lines.length - 1) {
+                    sb.append(line);// text after the last newline: empty when the closing delimiter sits alone on its line
+                } else {
+                    sb.append(line).append("\\n");
+                }
+            }
+            String lit = "\"" + sb.toString().replace("\"", "\\\"") + "\"";
+            StringBuilder pad = new StringBuilder();
+            for (int k = 1; k < lines.length; k++) {
+                pad.append('\n');
+            }
+            edit(edits, t.start, t.end, lit + pad);
+        }
+    }
+
+    /**
      * `fun void pay(Int a) throws InsufficientFunds { … }`: the clause is documentation, the backend does not check exceptions (a checked one is
      * rethrown as is), so it is dropped.
      */
@@ -2314,9 +2367,20 @@ public final class HDialectV1 {
                 }
                 if (sc < toks.size() && toks.get(sc).text.equals("(")) {
                     int scClose = matching(toks, sc);
-                    for (int k = sc + 1; k < scClose; k++) {
-                        if (toks.get(k).word) {
-                            forwarded.add(toks.get(k).text);
+                    // only an argument that is the bare parameter is a forward (`: Account(id, balance)`); `: Exception("short by " + n)` computes from it
+                    int argStart = sc + 1;
+                    int argDepth = 0;
+                    for (int k = sc + 1; k <= scClose; k++) {
+                        String ax = toks.get(k).text;
+                        if (k < scClose && (ax.equals("(") || ax.equals("[") || ax.equals("{"))) {
+                            argDepth++;
+                        } else if (k < scClose && (ax.equals(")") || ax.equals("]") || ax.equals("}"))) {
+                            argDepth--;
+                        } else if (k == scClose || ax.equals(",") && argDepth == 0) {
+                            if (k == argStart + 1 && toks.get(argStart).word) {
+                                forwarded.add(toks.get(argStart).text);
+                            }
+                            argStart = k + 1;
                         }
                     }
                 }
@@ -2971,6 +3035,18 @@ public final class HDialectV1 {
                     i++;
                 }
                 i = Math.min(n, i + 2);
+            } else if (c == '"' && text.startsWith("\"\"\"", i)) {
+                // a text block: one token up to the closing `"""`
+                int j = i + 3;
+                while (j < n && !(text.startsWith("\"\"\"", j))) {
+                    if (text.charAt(j) == '\\') {
+                        j++;
+                    }
+                    j++;
+                }
+                j = Math.min(n, j + 3);
+                out.add(new Tok(i, j, text.substring(i, j), false));
+                i = j;
             } else if (c == '"' || c == '\'') {
                 int j = i + 1;
                 while (j < n && text.charAt(j) != c) {

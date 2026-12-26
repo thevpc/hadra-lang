@@ -1433,7 +1433,20 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                     failInfo.addAlternative("1st arg method", arg0.getRawType().getName() + "." + sig2);
 //                        failInfo.addImport(arg0.rawType().name());
 
-                    JMethod[] possibleMethods = Arrays.stream(arg0.getDeclaredMethods(new String[]{nameAlternative}, type2.length, true))
+                    List<JMethod> candidates = new ArrayList<>(Arrays.asList(arg0.getDeclaredMethods(new String[]{nameAlternative}, type2.length, true)));
+                    if (arg0.isInterface()) {
+                        // an interface type still answers the methods of Object (`set.toString()`), which its own declaration does not list
+                        for (JMethod om : types().forName("java.lang.Object").getDeclaredMethods(new String[]{nameAlternative}, type2.length, true)) {
+                            boolean dup = false;
+                            for (JMethod cm : candidates) {
+                                dup |= cm.getSignature().toString().equals(om.getSignature().toString());
+                            }
+                            if (!dup) {
+                                candidates.add(om);
+                            }
+                        }
+                    }
+                    JMethod[] possibleMethods = candidates.stream()
                             .filter(x -> isVisible(x) && !x.isStatic()).toArray(JMethod[]::new);
                     JMethod m2 = null;
                     try {

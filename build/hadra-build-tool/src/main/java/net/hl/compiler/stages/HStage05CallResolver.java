@@ -1418,7 +1418,7 @@ public class HStage05CallResolver extends HStageType2 {
     }
 
     private void applyDeclareTokenType(HNDeclareIdentifier node, JTypePattern identifierType, HLJCompilerContext compilerContext) {
-        if (identifierType != null && identifierType.isType() && identifierType.getType() != null) {
+        if ((showFinalErrors || forceFreeVariables) && identifierType != null && identifierType.isType() && identifierType.getType() != null) {
             JType erased = eraseUnboundLibraryVariables(identifierType.getType(), compilerContext, 0);
             if (erased != identifierType.getType()) {
                 identifierType = JTypePattern.of(erased);
@@ -1769,6 +1769,24 @@ public class HStage05CallResolver extends HStageType2 {
                 bindTypeVariables(og.params[j], at.getType(), og.vars, outerBound, 0);
             }
         }
+        // the declaring class's own variables, from the receiver (`Stream<String>.collect(Collector<? super T,A,R>)`: T = String)
+        Map<String, JType> receiverBound = new LinkedHashMap<>();
+        if (outer instanceof HNElementMethod && ((HNElementMethod) outer).arg0Type != null && ((HNElementMethod) outer).arg0Type.isType()
+                && og.jm.getDeclaringType() != null) {
+            JType decl = og.jm.getDeclaringType();
+            JType recv = ((HNElementMethod) outer).arg0Type.getType();
+            JType match = HTypeUtils.findParameterized(recv, decl.getRawType() == null ? decl.getName() : decl.getRawType().getName(), 0);
+            JType rawDecl = decl.getRawType() == null ? decl : decl.getRawType();
+            if (match != null && match.isParametrizedType()) {
+                JTypeVariable[] tps = rawDecl.getTypeParameters();
+                JType[] acts = match.getActualTypeArguments();
+                for (int k = 0; k < tps.length && k < acts.length; k++) {
+                    if (!(acts[k] instanceof JTypeVariable)) {
+                        receiverBound.put(tps[k].getName(), acts[k]);
+                    }
+                }
+            }
+        }
         for (int i = 0; i < og.nodes.length; i++) {
             HNode arg = og.nodes[i];
             if (!(arg.getElement() instanceof HNElementMethod) || og.params[i] == null) {
@@ -1776,6 +1794,9 @@ public class HStage05CallResolver extends HStageType2 {
             }
             JType expected = og.params[i];
             for (Map.Entry<String, JType> b : outerBound.entrySet()) {
+                expected = expected.replaceParameter(b.getKey(), b.getValue());
+            }
+            for (Map.Entry<String, JType> b : receiverBound.entrySet()) {
                 expected = expected.replaceParameter(b.getKey(), b.getValue());
             }
             HNElementMethod inner = (HNElementMethod) arg.getElement();
@@ -1812,6 +1833,7 @@ public class HStage05CallResolver extends HStageType2 {
             if (result != ig.ret) {
                 inner.setInferredReturnType(result);
             }
+            inner.expectedBindings = free;
         }
     }
 
@@ -1922,11 +1944,31 @@ public class HStage05CallResolver extends HStageType2 {
                 // that this parameter pins down (`Collector<? super Job,A,R>`: T = Job)
                 if (nodes[i].getElement() instanceof HNElementMethod) {
                     unifyExpected(at.getType(), p, freeOfArguments, 0);
+                    // `collect(groupingBy(s -> s.length()))`: while the argument's own result still has a variable only its lambda can bind (K),
+                    // this call waits for it instead of settling on Object
+                    HNElementMethod argCall = (HNElementMethod) nodes[i].getElement();
+                    boolean argHasLambda = false;
+                    if (argCall.getArgNodes() != null) {
+                        for (HNode an : argCall.getArgNodes()) {
+                            argHasLambda |= an instanceof HNLambdaExpression;
+                        }
+                    }
+                    if (argHasLambda && hasFreeVariable(at.getType(), argCall.expectedBindings, 0)) {
+                        inferPending = true;
+                    }
                 }
             }
         }
         if (bound.isEmpty()) {
             return;
+        }
+        if (em.expectedBindings != null) {
+            // what the enclosing call pinned down is part of this result too, whatever the lambdas add to it
+            for (Map.Entry<String, JType> eb : em.expectedBindings.entrySet()) {
+                if (!bound.containsKey(eb.getKey())) {
+                    freeOfArguments.putIfAbsent(eb.getKey(), eb.getValue());
+                }
+            }
         }
         if (!freeOfArguments.isEmpty()) {
             for (Map.Entry<String, JType> b : bound.entrySet()) {
@@ -1943,6 +1985,11 @@ public class HStage05CallResolver extends HStageType2 {
         for (Map.Entry<String, JType> b : bound.entrySet()) {
             if (b.getValue() != null) {// a variable that never got a type stays a variable
                 result = result.replaceParameter(b.getKey(), b.getValue());
+            }
+        }
+        if (em.expectedBindings != null) {
+            for (Map.Entry<String, JType> eb : em.expectedBindings.entrySet()) {
+                result = result.replaceParameter(eb.getKey(), eb.getValue());
             }
         }
         if (result != ret) {
@@ -1979,6 +2026,25 @@ public class HStage05CallResolver extends HStageType2 {
             }
         }
         return null;
+    }
+
+    /** true when {@code t} still mentions a type variable (not a wildcard) that {@code pinned} does not name */
+    private static boolean hasFreeVariable(JType t, Map<String, JType> pinned, int depth) {
+        if (t == null || depth > 6) {
+            return false;
+        }
+        if (t instanceof JTypeVariable) {
+            return !t.getName().startsWith("?") && (pinned == null || !pinned.containsKey(t.getName()));
+        }
+        if (t.isArray()) {
+            return hasFreeVariable(t.componentType(), pinned, depth + 1);
+        }
+        for (JType a : t.getActualTypeArguments()) {
+            if (hasFreeVariable(a, pinned, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void collectTypeVariables(JType t, java.util.Set<JTypeVariable> out, int depth) {

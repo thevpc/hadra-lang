@@ -1179,7 +1179,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 HNode initValue = (HNode) initExpr.getInitValue();
                 StringPrec obj = nodeToString(initValue, cuctx, path.append(node));
                 sb.append(obj);
-                if (cuctx.types().forName(IntRange.class.getName()).isAssignableFrom(initValue.getElement().getType())) {
+                if (initValue.getElement() != null && cuctx.types().forName(IntRange.class.getName()).isAssignableFrom(initValue.getElement().getType())) {
                     //i can do better here to transform the foreach to a simple for
                     //OPTIMIZE ME LATER
                     sb.append(".toIntArray()");
@@ -2783,7 +2783,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
             }
             // a class has at most one superclass; everything that is an interface is implemented
             if (!javaInterface && !parent.isInterface() && superClass.isEmpty()) {
-                superClass.add(name);
+                // HL has no checked exceptions (a body rethrows them wrapped), so a user exception derives from the unchecked one: `catch (MyError e)`
+                // then catches what `throw MyError()` threw, and javac does not ask for a `throws`
+                superClass.add("java.lang.Exception".equals(parent.getName()) ? "RuntimeException" : name);
             } else {
                 superInterfaces.add(name);
             }

@@ -16,6 +16,8 @@ public class HNElementMethod extends HNElementInvokable implements Cloneable{
     public HNDeclareInvokable declaration;
     public HNode[] argNodes;
     public JTypePattern[] argTypes;
+    /** variables of this call's result the call it is an argument of pinned down (`groupingBy(…)` as the argument of `collect`: T = String) */
+    public java.util.Map<String, JType> expectedBindings;
     public Arg0Kind arg0Kind = Arg0Kind.NONE;
     public JTypePattern arg0Type = null;
     public boolean arg0TypeProcessed = false;
