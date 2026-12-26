@@ -546,6 +546,7 @@ the point, provided the extension module depends on the owner).
 | 10.7 | **Explicit type arguments on construction:** `Repo<Customer>()`, see HL-GRAMMAR.md §6.5. |
 | 10.8 | **A typed for-each declares the element type:** `for (String p : items)`. |
 | 10.9 | **Packages are per file; the module's top-level functions and variables are visible from every file** (HL-MODULES-DESIGN.md, Packages). |
+| 10.10 | **Primary parameters are fields; `@param` or forwarding to the superclass makes one constructor-only.** Decided against the earlier wording ("an unmarked parameter is constructor-only"): data classes are the common case and `var` on every field is noise, while the Java-record and Scala case-class reading (parameter = field) matches how every example is written. `var` is not the opt-out because it already means a mutable field with a default (`var String? email = null`); `@param` is spelled like the other markers. See HL-GRAMMAR.md §3.4. |
 
 
 ---

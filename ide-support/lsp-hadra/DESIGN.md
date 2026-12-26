@@ -239,7 +239,16 @@ Both are also derived from the compiler snapshot:
   modifier for declaration occurrences). Keywords, comments, strings, numbers,
   operators and separators come from the compiler token definitions.
 
-### 4.9 Library symbols and generic local types
+### 4.9 Formatting
+
+`format` is implemented from the compiler tokenizer (`HLSPCompiler.formatSource`):
+leading indentation is recomputed from compiler brace tokens (ignoring braces
+inside strings/comments), trailing spaces/tabs are trimmed, original line
+breaks are preserved, and no token text is rewritten. It works for code files
+and `module.hl` descriptors; unchanged input returns no edits. A single
+whole-document `TextEdit` is returned when indentation changes.
+
+### 4.10 Library symbols and generic local types
 
 `HLSPCompiler` also turns resolved compiler elements outside the project into
 read-only external symbols:
@@ -251,7 +260,9 @@ read-only external symbols:
   (`List<String>`) resolve to the same external symbol; imports are resolved
   through the compiler language's type lookup and report no local definition,
   refuse rename, participate in type references and get `class`/`interface`
-  semantic tokens;
+  semantic tokens; package declarations and wildcard imports
+  (`import java.util.*`) become external package symbols highlighted as
+  `namespace` and hoverable with the package/import detail;
 - hover shows the compiler signature/type, semantic tokens highlight library
   methods/types, and in-project references can locate uses of the same
   external symbol;
@@ -347,6 +358,8 @@ read-only external symbols:
     safe rename refusal, plus parameterized local-type resolution/rename;
   - imported types (`import java.util.List;`) hover, reference, semantic-token
     and safe-rename behavior;
+  - package declarations and wildcard imports resolving as highlighted
+    namespaces;
   - workspace `module.hl` descriptors staying separate from sibling code
     sources, producing no false diagnostics when valid, producing located
     `HL_MODULE` diagnostics through `HModuleBlock` when malformed or truncated,
@@ -363,6 +376,8 @@ read-only external symbols:
     compiler AST;
   - snapshot cache invalidation when the same URI text changes (syntax/semantic
     errors and symbols update immediately);
+  - formatting normalizes indentation for code and module descriptors and is
+    idempotent;
   - an overridable construct example (`@construct fun ...`) showing
     diagnostics parse it, symbols/completion see the function, and definition/
     references/rename work on the declaration and construct head;

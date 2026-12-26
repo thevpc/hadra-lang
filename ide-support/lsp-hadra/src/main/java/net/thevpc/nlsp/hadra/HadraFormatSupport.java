@@ -24,6 +24,8 @@ import net.thevpc.nlsp.api.Diagnostic;
 import net.thevpc.nlsp.api.DiagnosticSeverity;
 import net.thevpc.nlsp.api.DocumentSymbol;
 import net.thevpc.nlsp.api.FormatSupport;
+import net.thevpc.nlsp.api.FormattingOptions;
+import net.thevpc.nlsp.api.FormattingSupport;
 import net.thevpc.nlsp.api.Hover;
 import net.thevpc.nlsp.api.HoverSupport;
 import net.thevpc.nlsp.api.Location;
@@ -45,7 +47,28 @@ import net.thevpc.nlsp.api.WorkspaceEdit;
  * results to LSP value types.
  */
 public class HadraFormatSupport implements FormatSupport, SymbolSupport, DefinitionSupport,
-        CompletionSupport, ReferenceSupport, RenameSupport, HoverSupport, SemanticTokensSupport {
+        CompletionSupport, ReferenceSupport, RenameSupport, HoverSupport, SemanticTokensSupport,
+        FormattingSupport {
+
+    @Override
+    public List<TextEdit> format(TextDocument document, FormattingOptions options) {
+        if (document == null || document.text() == null || document.text().isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            int tabSize = options == null ? 4 : Math.max(1, options.tabSize());
+            boolean insertSpaces = options == null || options.insertSpaces();
+            String formatted = HLSPCompiler.formatSource(HadraLanguageHolder.get(),
+                    new HLSPCompiler.Source(document.uri(), document.text()),
+                    tabSize, insertSpaces);
+            if (formatted == null || formatted.equals(document.text())) {
+                return Collections.emptyList();
+            }
+            return List.of(new TextEdit(range(document, 0, document.length()), formatted));
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
 
     @Override
     public List<String> languageIds() {

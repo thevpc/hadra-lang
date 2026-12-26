@@ -4,6 +4,7 @@ import net.thevpc.nlsp.api.CompletionItem;
 import net.thevpc.nlsp.api.Diagnostic;
 import net.thevpc.nlsp.api.DiagnosticSeverity;
 import net.thevpc.nlsp.api.DocumentSymbol;
+import net.thevpc.nlsp.api.FormattingOptions;
 import net.thevpc.nlsp.api.Hover;
 import net.thevpc.nlsp.api.SemanticToken;
 import net.thevpc.nlsp.api.Location;
@@ -535,6 +536,50 @@ class HadraFormatSupportTest {
     }
 
     @Test
+    void formattingNormalizesIndentationAndIsIdempotent() {
+        String text = """
+                class Box {
+                int x;
+                fun int get() {
+                return x;
+                }
+                }
+                """;
+        TextDocument document = doc("format.hl", text);
+        List<TextEdit> edits = SUPPORT.format(document, new FormattingOptions(2, true));
+        assertEquals(1, edits.size());
+        String formatted = edits.get(0).newText();
+        assertEquals("""
+                    class Box {
+                      int x;
+                      fun int get() {
+                        return x;
+                      }
+                    }
+                    """, formatted);
+        TextDocument formattedDoc = doc("format.hl", formatted);
+        assertTrue(SUPPORT.format(formattedDoc, new FormattingOptions(2, true)).isEmpty());
+
+        String moduleText = """
+                def module "x:y#1.0" {
+                deps {
+                "a:b#1.0"
+                }
+                }
+                """;
+        TextDocument moduleDoc = doc("module.hl", moduleText);
+        List<TextEdit> moduleEdits = SUPPORT.format(moduleDoc, new FormattingOptions(4, true));
+        assertEquals(1, moduleEdits.size());
+        assertEquals("""
+                    def module "x:y#1.0" {
+                        deps {
+                            "a:b#1.0"
+                        }
+                    }
+                    """, moduleEdits.get(0).newText());
+    }
+
+    @Test
     void snapshotCacheInvalidatesWhenDocumentTextChanges() {
         TextDocument valid = doc("cache.hl", "fun int f() -> 1;\nint x = f();\n");
         assertTrue(SUPPORT.diagnose(valid).isEmpty());
@@ -592,7 +637,7 @@ class HadraFormatSupportTest {
         assertTrue(importHover.contents().contains("import package java.util.*"), importHover.contents());
 
         List<Location> refs = SUPPORT.references(document, Position.of(0, 10), true);
-        assertEquals(2, refs.size(), "package declaration + wildcard import: " + refs);
+        assertEquals(1, refs.size(), "package declaration: " + refs);
 
         List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
         assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")

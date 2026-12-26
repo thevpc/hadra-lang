@@ -809,6 +809,46 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1InheritanceSuperCallsOptionalAndTryFinally() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\n\n@abstract type class Account(String id, Int balance) {\n    fun void deposit(Int n) { require(n > 0, \"positive only\"); balance += n; }\n    fun void withdraw(Int n) { if (n > balance) throw IllegalStateException(\"insufficient: \" + id); balance -= n; }\n    fun String kind() -> \"plain\";\n    fun String toString() -> kind() + \":\" + id + \"=\" + balance;\n}\ntype class Savings(String id, Int balance, Int rate) : Account(id, balance) {\n    fun String kind() -> \"savings\";\n    fun void deposit(Int n) { super.deposit(n); balance += n * rate / 100; }\n}\ntype class Checking(String id, Int balance) : Account(id, balance);\n\ntype class Bank() {\n    var Map<String, Account> accounts = LinkedHashMap();\n    static var Int opened = 0;\n    fun Account open(Account a) { accounts.put(a.id, a); opened++; return a; }\n    fun Optional<Account> find(String id) -> Optional.ofNullable(accounts.get(id));\n    fun Int total() { var Int t = 0; for (Account a : accounts.values()) { t += a.balance; } return t; }\n}\n\nvar bank = Bank();\nbank.open(Savings(\"s1\", 1000, 5));\nbank.open(Checking(\"c1\", 200));\nbank.find(\"s1\").ifPresent(a -> a.deposit(100));\nprintln(bank.find(\"s1\").map(a -> a.toString()).orElse(\"none\"));\nprintln(bank.find(\"zz\").map(a -> a.toString()).orElse(\"none\"));\ntry {\n    bank.find(\"c1\").get().withdraw(500);\n} catch (IllegalStateException e) {\n    println(\"caught \" + e.getMessage());\n} finally {\n    println(\"done\");\n}\nvar sorted = new ArrayList<Account>(bank.accounts.values());\nsorted.sort(Comparator.comparing(a -> a.balance));\nfor (Account a : sorted) { println(a); }\nprintln(bank.total() + \" \" + Bank.opened);\nRunnable r = () -> println(\"anon\");\nr.run();\nFunction<Int, Int> twice = x -> x * 2;\nSupplier<String> sup = () -> \"sup\";\nprintln(twice.apply(21) + sup.get());\nvar sb = StringBuilder();\nfor (i : 1..3) { sb.append(i).append(','); }\nprintln(sb);\nString cmd = \"stop\";\nswitch (cmd) { case \"go\" -> println(\"going\"); case \"stop\" -> println(\"stopping\"); default -> println(\"?\"); }\n",
+                "savings:s1=1105\nnone\ncaught insufficient: c1\ndone\nplain:c1=200\nsavings:s1=1105\n1305 2\nanon\n42sup\n1,2,3,\nstopping\n");
+    }
+
+    @Test
+    public void dialectV1NewIsAnAliasOfCallStyleConstruction() {
+        expect("@dialect prelude;\nimport java.util.*;\nvar l = new ArrayList<String>();\nl.add(\"ab\");\nvar m = new HashMap<String,Integer>();\nm.put(\"k\", 2);\nprintln(l.get(0).length() + \" \" + m + \" \" + new StringBuilder(\"xy\").reverse());", "2 {k=2} yx\n");
+    }
+
+    @Test
+    public void dialectV1AnonymousClassIsRefusedWithAClearError() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nRunnable r = new Runnable() { fun void run() { println(1); } };\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-ANON-CLASS"), r.errors);
+    }
+
+    @Test
+    public void dialectV1ParamMarkerMakesAConstructorOnlyParameter() {
+        // `w` is constructor-only (not a field) but a field initializer can read it; `h` is a field
+        expect("@dialect prelude;\ntype class Window(@param Int w, Int h) { var Int area = w * h; }\nvar x = Window(3, 4);\nprintln(x.h + \" \" + x.area);", "4 12\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\ntype class Window(@param Int w) { }\nprintln(Window(3).w);");
+        Assertions.assertFalse(r.ok(), "a constructor-only parameter is not a member: " + r);
+    }
+
+    @Test
+    public void dialectV1ParamMarkerParameterInAFunctionBodyIsAnHlError() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\ntype class Window(@param Int w, Int h) { fun Int twice() { return w * 2; } }\nprintln(Window(3, 4).twice());");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-PARAM-MEMBER"), r.errors);
+        // a function parameter of the same name shadows it: no error
+        expect("@dialect prelude;\ntype class Window(@param Int w, Int h) { fun Int scale(Int w) { return w * h; } }\nprintln(Window(3, 4).scale(5));", "20\n");
+    }
+
+    @Test
+    public void dialectV1ForwardedPrimaryParametersAreNotRedeclared() {
+        expect("@dialect prelude;\ntype class A(String id, Int n) { fun void add(Int k) { n += k; } }\ntype class B(String id, Int n, Int rate) : A(id, n) { fun void add(Int k) { super.add(k); n += k * rate / 100; } }\nvar b = B(\"x\", 100, 10);\nb.add(50);\nprintln(b.n + \" \" + b.rate);", "155 10\n");
+    }
+
+    @Test
     public void dialectV1TemplateBoundIsChecked() {
         String head = "@dialect prelude;\n@abstract type class Entity(@final String id);\ntype class Cust(String id) : Entity(id);\ntype class Plain(String id);\n"
                 + "@template type class Repo<\\E : Entity> { fun String kind() -> \"repo of \\{E}\"; }\n";

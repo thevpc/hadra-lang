@@ -377,8 +377,14 @@ TypeParam   ::= { Annotation } [ '\' ] Identifier [ ':' Type { '&' Type } ] [ '=
               | Type Identifier [ '=' ConstExpr ]                           (* value parameter, templates only: Int N *)
 ```
 
-- A primary-constructor parameter becomes a field when it carries an annotation or the head `var`
-  (`var String? email = null`, `@final String name`); an unmarked parameter is constructor-only.
+- **Every primary-constructor parameter is a field** (`type class Customer(String id, String name)` has
+  two). `var` and annotations only refine it (`var String? email = null` is mutable with a default,
+  `@final String name` is final). Two things make a parameter **constructor-only**, i.e. not a field:
+  the marker `@param` (`type class Window(@param Int w, @param Int h) { var Int area = w * h; }`:
+  `w` and `h` exist only in the constructor and in the field initializers, which run there), and being
+  **forwarded to the superclass constructor** (`type class Savings(String id, Int balance, Int rate)
+  : Account(id, balance)` has the one field `rate`: `id` and `balance` belong to `Account`, a second
+  copy would shadow them). `@param` is the same marker a forwarded parameter gets implicitly.
 - A class declaration name may be qualified. `type class a.b.C` declares `C` in package `a.b`
   whatever the file's `package` (single-file projects). If `a.b` resolves at binding to a type
   declared in the same compilation unit, it declares a nested member instead. A lint warns on
@@ -619,7 +625,8 @@ type, and in any other position (an argument, a field initializer) they are infe
 target. Template instances (`Repo<Cust>()` of an `@template` class, DECISIONS §8) are a different
 mechanism, expanded before parsing.
 
-- `new T(args)` without a body is a legacy alias of `T(args)`.
+- `new T(args)` without a body is a legacy alias of `T(args)` (implemented, type arguments included).
+- `new T(args) { members }` (anonymous class) is specified but **not implemented**: the compiler answers `HL-E-ANON-CLASS`.
 - `new T(args) { members }` is the **anonymous-subclass** form, exactly as in Java.
 - `T(args) { statements }` (no `new`) is an **initializer block**: construct, then run the block
   with the new object as implicit receiver (`var Employee e("x") { name = "John"; start = now(); }`),

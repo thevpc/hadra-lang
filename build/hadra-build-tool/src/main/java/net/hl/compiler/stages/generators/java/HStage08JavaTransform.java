@@ -992,6 +992,18 @@ public class HStage08JavaTransform extends AbstractHStage {
             HNDeclareType newType = new HNDeclareType();
             contextStack.push(newType);
             newType.copyFrom(node, copyFactory);
+            // a primary parameter is rebuilt as a plain declaration by the copy, which forgets its markers: `@ctorparam` (constructor-only) and `@final`
+            if (node.getMainConstructorArgs() != null && newType.getMainConstructorArgs() != null
+                    && node.getMainConstructorArgs().size() == newType.getMainConstructorArgs().size()) {
+                for (int q = 0; q < node.getMainConstructorArgs().size(); q++) {
+                    for (HNAnnotationCall marker : node.getMainConstructorArgs().get(q).getAnnotations()) {
+                        String mn = markerName(marker);
+                        if ("ctorparam".equals(mn) || "final".equals(mn)) {
+                            newType.getMainConstructorArgs().get(q).addAnnotationNoDuplicates(marker);
+                        }
+                    }
+                }
+            }
             prepareJavaModifiers(newType);
             List<HNExtends> anExtends = newType.getExtends();
             List<HNExtends> interfaces = new ArrayList<>();
@@ -1256,7 +1268,7 @@ public class HStage08JavaTransform extends AbstractHStage {
         List<HNAnnotationCall> ann = new ArrayList<>();
         for (HNAnnotationCall annotation : annotations) {
             if (HNodeUtils.isLanguageMarker(annotation) && !"enumconstant".equals(markerName(annotation)) && !"enumsynthetic".equals(markerName(annotation))
-                    && !"inline".equals(markerName(annotation)) && !"construct".equals(markerName(annotation)) && !"quantifier".equals(markerName(annotation))) {
+                    && !"inline".equals(markerName(annotation)) && !"ctorparam".equals(markerName(annotation)) && !"construct".equals(markerName(annotation)) && !"quantifier".equals(markerName(annotation))) {
                 continue;// `@value`, `@const`...: they do not exist in Java
             }
             String modifierAnnotation = HNodeUtils.getModifierAnnotation(annotation);

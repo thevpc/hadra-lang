@@ -2429,7 +2429,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
             sb.append(inlName(identifierName));
         }
         HNode dv = node.getInitValue();
-        if (dv != null /*&& !cuctx.isModuleClass()*/) {
+        if (dv != null && !lateInitFields.contains(node) /*&& !cuctx.isModuleClass()*/) {
             String[] expansion = isLocalStatement(node)
                     ? valueExpansion(dv, cuctx.nameWithImports(node.getIdentifierType()), cuctx, path.append(node)) : null;
             sb.append("=");
@@ -2506,6 +2506,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return sb.append(">").toString();
     }
 
+    /** instance fields of a class with constructor-only parameters: their initializers run in the constructor, where those parameters are visible */
+    private final java.util.Set<HNDeclareIdentifier> lateInitFields = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Map<HNDeclareType, java.util.List<String>> lateInits = new java.util.IdentityHashMap<>();
+
     private String primaryConstructor(HNDeclareType node, HGenCompilationUnitContext cuctx, JNodePath path) {
         List<HNDeclareIdentifier> args = node.getMainConstructorArgs();
         if (args == null || args.isEmpty() || "interface".equals(node.getGenType())) {
@@ -2577,6 +2581,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
                     if (isField[i]) {
                         c.append("\n  this.").append(names[i]).append(" = ").append(names[i]).append(";");
                     }
+                }
+                for (String late : lateInits.getOrDefault(node, java.util.Collections.emptyList())) {
+                    c.append("\n  ").append(late);
                 }
             } else {
                 c.append("\n  this(");
@@ -2664,6 +2671,27 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 }
             }
             sb.append("\n").append(constants).append(";");
+        }
+        if (node.getMainConstructorArgs() != null && b instanceof HNBlock) {
+            boolean ctorOnly = false;
+            for (HNDeclareIdentifier a : node.getMainConstructorArgs()) {
+                ctorOnly |= hasMarker(a, "ctorparam");
+            }
+            if (ctorOnly) {
+                java.util.List<String> late = new java.util.ArrayList<>();
+                for (HNode object : ((HNBlock) b).getStatements()) {
+                    if (object instanceof HNDeclareIdentifier) {
+                        HNDeclareIdentifier d = (HNDeclareIdentifier) object;
+                        if (d.getInitValue() != null && !d.isStatic() && !hasMarker(d, "enumconstant") && d.getIdentifierType() != null
+                                && HNodeUtils.flattenNames(d.getIdentifierToken()).length == 1) {
+                            late.add(HNodeUtils.flattenNames(d.getIdentifierToken())[0] + " = "
+                                    + valueFor(d.getInitValue(), d.getIdentifierType(), cuctx, path.append(node)) + ";");
+                            lateInitFields.add(d);
+                        }
+                    }
+                }
+                lateInits.put(node, late);
+            }
         }
         sb.append(primaryConstructor(node, cuctx, path));
 

@@ -1584,7 +1584,7 @@ public final class HDialectV1 {
             }
             if (argsClose + 1 < toks.size() && toks.get(argsClose + 1).text.equals("{")) {
                 throw new IllegalStateException("HL-E-ANON-CLASS: `new " + text.substring(toks.get(i + 1).start, toks.get(typeEnd).end)
-                        + "(…) { … }` is an anonymous class, which is not supported yet: use a lambda (for a functional interface) or a named class");
+                        + "(…)` followed by a class body is an anonymous class, which is not supported yet: use a lambda (for a functional interface) or a named class");
             }
             String type = text.substring(toks.get(i + 1).start, toks.get(q).end);
             if (close > 0 && i >= 3 && toks.get(i - 1).text.equals("=") && toks.get(i - 2).word && toks.get(i - 3).word && toks.get(i - 3).text.equals("var")) {
@@ -2137,6 +2137,24 @@ public final class HDialectV1 {
             if (close < 0) {
                 continue;
             }
+            // the names the class forwards to its superclass constructor (`: Account(id, balance)`): those parameters stay constructor-only,
+            // the superclass owns the field (a second one would shadow it)
+            Set<String> forwarded = new HashSet<>();
+            Set<String> ctorOnly = new HashSet<>();
+            if (close + 2 < toks.size() && toks.get(close + 1).text.equals(":") && toks.get(close + 2).word) {
+                int sc = close + 3;
+                while (sc + 1 < toks.size() && toks.get(sc).text.equals(".") && toks.get(sc + 1).word) {
+                    sc += 2;
+                }
+                if (sc < toks.size() && toks.get(sc).text.equals("(")) {
+                    int scClose = matching(toks, sc);
+                    for (int k = sc + 1; k < scClose; k++) {
+                        if (toks.get(k).word) {
+                            forwarded.add(toks.get(k).text);
+                        }
+                    }
+                }
+            }
             int from = open + 1;
             int depth = 0;
             for (int k = open + 1; k <= close; k++) {
@@ -2151,14 +2169,91 @@ public final class HDialectV1 {
                     continue;
                 }
                 if (k > from) {
+                    // `@param Int w`: the spelling of a constructor-only parameter, the backend's `@ctorparam`
+                    for (int q = from; q + 1 < k; q++) {
+                        if (toks.get(q).text.equals("@") && toks.get(q + 1).word && toks.get(q + 1).text.equals("param")) {
+                            edit(edits, toks.get(q + 1).start, toks.get(q + 1).end, "ctorparam");
+                            if (toks.get(k - 1).word) {
+                                ctorOnly.add(toks.get(k - 1).text);
+                            }
+                        }
+                    }
                     Tok first = toks.get(from);
                     boolean marked = first.text.equals("@") || first.text.equals("var") && first.word;
-                    if (!marked) {
+                    String paramName = toks.get(k - 1).word ? toks.get(k - 1).text : "";
+                    // (an unmarked parameter that is not forwarded is a field, as it always was: see STATUS.md)
+                    if (!marked && forwarded.contains(paramName)) {
                         edit(edits, first.start, first.start, "@ctorparam ");
                     }
                 }
                 from = k + 1;
             }
+            if (!ctorOnly.isEmpty()) {
+                checkCtorOnlyUse(toks, close, ctorOnly);
+            }
+        }
+    }
+
+    /** a `@param` parameter exists only while the constructor runs: a function body naming it is an HL error, not a javac one */
+    private static void checkCtorOnlyUse(List<Tok> toks, int close, Set<String> names) {
+        int bodyOpen = close + 1;
+        while (bodyOpen < toks.size() && !toks.get(bodyOpen).text.equals("{") && !toks.get(bodyOpen).text.equals(";")) {
+            bodyOpen++;
+        }
+        if (bodyOpen >= toks.size() || !toks.get(bodyOpen).text.equals("{")) {
+            return;
+        }
+        int bodyClose = matchingBrace(toks, bodyOpen);
+        if (bodyClose < 0) {
+            return;
+        }
+        for (int f = bodyOpen + 1; f < bodyClose; f++) {
+            if (!(toks.get(f).word && toks.get(f).text.equals("fun"))) {
+                continue;
+            }
+            int po = f + 1;
+            while (po < bodyClose && !toks.get(po).text.equals("(")) {
+                po++;
+            }
+            if (po >= bodyClose) {
+                break;
+            }
+            int pc = matching(toks, po);
+            if (pc < 0) {
+                break;
+            }
+            Set<String> own = new HashSet<>();
+            for (int k = po + 1; k < pc; k++) {
+                if (toks.get(k).word) {
+                    own.add(toks.get(k).text);
+                }
+            }
+            int end = pc + 1;
+            while (end < bodyClose && !toks.get(end).text.equals("{") && !toks.get(end).text.equals("->") && !toks.get(end).text.equals(";")) {
+                end++;
+            }
+            int stop;
+            if (end < bodyClose && toks.get(end).text.equals("{")) {
+                stop = matchingBrace(toks, end);
+            } else if (end < bodyClose && toks.get(end).text.equals("->")) {
+                stop = end;
+                while (stop < bodyClose && !toks.get(stop).text.equals(";")) {
+                    stop++;
+                }
+            } else {
+                continue;
+            }
+            if (stop < 0) {
+                continue;
+            }
+            for (int k = end + 1; k < stop; k++) {
+                Tok u = toks.get(k);
+                if (u.word && names.contains(u.text) && !own.contains(u.text) && !toks.get(k - 1).text.equals(".")) {
+                    throw new IllegalStateException("HL-E-PARAM-MEMBER: `" + u.text + "` is a constructor-only parameter (@param) and cannot be used in a function body;"
+                            + " drop @param to make it a field");
+                }
+            }
+            f = stop;
         }
     }
 

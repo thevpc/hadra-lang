@@ -254,45 +254,10 @@ public final class HLSPCompiler {
 
         public synchronized List<Token> tokens(String sourceName) {
             String text = sourceTexts.get(sourceName);
-            List<Token> out = new ArrayList<>();
             if (text == null || text.isEmpty()) {
-                return out;
+                return new ArrayList<>();
             }
-            try {
-                JTokens api = language.tokens();
-                JTokenizer tokenizer = api.of(new DefaultJTokenizerReader(new StringReader(text)),
-                        new JTokenConfigBuilder(api.config()));
-                int guard = text.length() * 4 + 1000;
-                while (out.size() < guard) {
-                    JToken token = tokenizer.next();
-                    if (token == null || token.isEOF()) {
-                        break;
-                    }
-                    int start = tokenStart(token, 0);
-                    int end = tokenEnd(token, start);
-                    if (start >= text.length()) {
-                        break;
-                    }
-                    if (end <= start) {
-                        if (start + 1 <= text.length()) {
-                            end = start + 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    end = Math.min(end, text.length());
-                    start = Math.max(0, Math.min(start, end));
-                    if (end <= start) {
-                        break;
-                    }
-                    String kind = tokenKind(token);
-                    String image = text.substring(start, end);
-                    out.add(new Token(image, start, end, kind));
-                }
-            } catch (Throwable ignored) {
-                // return tokens scanned so far
-            }
-            return out;
+            return tokenize(language, text);
         }
 
         private static int tokenStart(JToken token, int fallback) {
@@ -576,6 +541,130 @@ public final class HLSPCompiler {
     }
 
     private HLSPCompiler() {
+    }
+
+    private static List<Token> tokenize(HadraLanguage language, String text) {
+        List<Token> out = new ArrayList<>();
+        if (language == null || text == null || text.isEmpty()) {
+            return out;
+        }
+        try {
+            JTokens api = language.tokens();
+            JTokenizer tokenizer = api.of(new DefaultJTokenizerReader(new StringReader(text)),
+                    new JTokenConfigBuilder(api.config()));
+            int guard = text.length() * 4 + 1000;
+            while (out.size() < guard) {
+                JToken token = tokenizer.next();
+                if (token == null || token.isEOF()) {
+                    break;
+                }
+                int start = (int) Math.max(0, token.getStartCharacterNumber());
+                int end = (int) Math.max(start, token.getEndCharacterNumber());
+                if (start >= text.length()) {
+                    break;
+                }
+                if (end <= start) {
+                    end = Math.min(text.length(), start + 1);
+                }
+                end = Math.min(end, text.length());
+                start = Math.max(0, Math.min(start, end));
+                if (end <= start) {
+                    break;
+                }
+                out.add(new Token(text.substring(start, end), start, end, Snapshot.tokenKind(token)));
+            }
+        } catch (Throwable ignored) {
+            // return tokens scanned so far
+        }
+        return out;
+    }
+
+    /**
+     * Conservative compiler-token-based indentation formatter: preserves every
+     * token and line break, normalizes leading indentation from brace nesting
+     * (and trims trailing spaces/tabs). Returns null when nothing changes.
+     */
+    public static String formatSource(HadraLanguage language, Source source, int tabSize,
+                                      boolean insertSpaces) {
+        if (source == null || source.text == null || source.text.isEmpty()) {
+            return null;
+        }
+        String text = source.text;
+        int size = Math.max(1, tabSize);
+        String unit = insertSpaces ? " ".repeat(size) : "\t";
+        List<Token> tokens = tokenize(language, text);
+        StringBuilder sb = new StringBuilder(text.length());
+        int depth = 0;
+        int lineStart = 0;
+        int tokenIdx = 0;
+        int len = text.length();
+        while (lineStart < len) {
+            int nl = text.indexOf('\n', lineStart);
+            int lineEnd = nl < 0 ? len : nl;
+            int contentEnd = lineEnd;
+            boolean cr = contentEnd > lineStart && text.charAt(contentEnd - 1) == '\r';
+            if (cr) {
+                contentEnd--;
+            }
+            int firstNon = lineStart;
+            while (firstNon < contentEnd
+                    && (text.charAt(firstNon) == ' ' || text.charAt(firstNon) == '\t')) {
+                firstNon++;
+            }
+            while (tokenIdx < tokens.size() && tokens.get(tokenIdx).end <= lineStart) {
+                tokenIdx++;
+            }
+            int scanIdx = tokenIdx;
+            int firstTokenInLine = -1;
+            for (int k = scanIdx; k < tokens.size() && tokens.get(k).start < contentEnd; k++) {
+                Token t = tokens.get(k);
+                if (t.end <= lineStart) {
+                    continue;
+                }
+                if (firstTokenInLine < 0 && t.start >= firstNon) {
+                    firstTokenInLine = k;
+                }
+            }
+            boolean closingLead = firstTokenInLine >= 0
+                    && tokens.get(firstTokenInLine).kind.equals("separator")
+                    && tokens.get(firstTokenInLine).text.equals("}");
+            int lineDepth = Math.max(0, depth - (closingLead ? 1 : 0));
+            boolean blank = firstNon >= contentEnd;
+            if (!blank) {
+                sb.append(unit.repeat(lineDepth));
+                int trimmedEnd = contentEnd;
+                while (trimmedEnd > firstNon
+                        && (text.charAt(trimmedEnd - 1) == ' '
+                        || text.charAt(trimmedEnd - 1) == '\t')) {
+                    trimmedEnd--;
+                }
+                sb.append(text, firstNon, trimmedEnd);
+            }
+            if (cr) {
+                sb.append('\r');
+            }
+            if (nl >= 0) {
+                sb.append('\n');
+            }
+            for (int k = scanIdx; k < tokens.size() && tokens.get(k).start < contentEnd; k++) {
+                Token t = tokens.get(k);
+                if (t.end <= lineStart || !t.kind.equals("separator")) {
+                    continue;
+                }
+                if (t.text.equals("{")) {
+                    depth++;
+                } else if (t.text.equals("}")) {
+                    depth = Math.max(0, depth - 1);
+                }
+            }
+            tokenIdx = scanIdx;
+            if (nl < 0) {
+                break;
+            }
+            lineStart = nl + 1;
+        }
+        String formatted = sb.toString();
+        return formatted.equals(text) ? null : formatted;
     }
 
     /**
