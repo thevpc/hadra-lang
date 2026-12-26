@@ -155,7 +155,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
 
     @Override
     protected boolean isRightAssociativeOperator(JToken token) {
-        return "^^".equals(token.image);// power (HL-GRAMMAR §6.1)
+        return "^^".equals(token.image) || net.hl.compiler.core.HadraLanguage.isRightAssociative(token.image);// power (HL-GRAMMAR §6.1), or a user operator declared `assoc right`
     }
 
     @Override
@@ -3796,6 +3796,10 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                 JToken o = null;
                 if (c instanceof HNDeclareIdentifier) {
                     o = ((HNDeclareIdentifier) c).getAssignOperator();
+                }
+                if (o == null) {
+                    log().jerror("X154", "for statement", c.getStartToken(), "expected `name : collection` or `name = initial value` in the for head");
+                    continue;
                 }
                 if (o.image.equals("=")) {
                     if (countIterable > 0) {

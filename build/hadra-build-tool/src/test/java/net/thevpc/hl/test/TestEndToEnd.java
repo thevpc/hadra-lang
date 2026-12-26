@@ -895,6 +895,86 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1UserInfixOperatorsAndPrecedenceGroups() {
+        expect("@dialect prelude;\ndef precedence pipe { above add; assoc left; }\ndef precedence weak { below add; assoc right; }\ntype class Money(Int c) {\n    def op Money (this <+> Money other) in pipe { return Money(c * 100 + other.c); }\n    def op Money (this +++ Money other) in weak { return Money(c * 10 + other.c); }\n    def op Money (this <|> Money other) { return Money(c - other.c); }\n}\nprintln((Money(1) <+> Money(2)).c);\nprintln((Money(9) <|> Money(2)).c);\nprintln((Money(1) +++ Money(2) +++ Money(3)).c);\nprintln((Money(5) <|> Money(2) <|> Money(1)).c);\nprintln((Money(1) <+> Money(2) +++ Money(3)).c);\n", "102\n7\n33\n2\n1023\n");
+    }
+
+    @Test
+    public void dialectV1SyntaxFormsMakeALinqLikeQuery() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.stream.*;\n\ndef syntax query {\n    from \\x:id in \\src [where \\cond] [orderby \\key] select \\out\n} => {\n    \\src.stream()\\?cond{.filter(\\x -> \\cond)}\\?key{.sorted(Comparator.comparing(\\x -> \\key))}.map(\\x -> \\out).collect(Collectors.toList())\n};\n\ntype class Person(String name, Int age);\nvar people = List.of(Person(\"ann\", 31), Person(\"bob\", 17), Person(\"cy\", 45), Person(\"dee\", 22));\nvar adults = from p in people where p.age >= 18 orderby p.age select p.name;\nprintln(adults);\nvar all = from p in people select p.age + 1;\nprintln(all);\n", "[dee,ann,cy]\n[32,18,46,23]\n");
+    }
+
+    @Test
+    public void dialectV1SyntaxPackFromALocalFolder() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("hlpack");
+        java.nio.file.Files.write(dir.resolve("twice.hl"), "def syntax twice { twice \\x } => { ((\\x) * 2) };".getBytes());
+        expect("@dialect prelude;\n@use syntax path \"" + dir.toString().replace("\\", "/") + "\";\nprintln(twice 21);\nprintln(twice (3 + 4));", "42\n14\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@use syntax \"no-such-pack\";\nprintln(1);");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-SYNTAX-PACK"), r.errors);
+    }
+
+    @Test
+    public void dialectV1SyntaxPackFromTheClassPath() {
+        expect("@dialect prelude;\n@use syntax \"query\";\nimport java.util.*;\ntype class P(String name, Int age);\nvar l = List.of(P(\"a\", 3), P(\"b\", 1));\nprintln(from p in l orderby p.age select p.name);", "[b,a]\n");
+    }
+
+    @Test
+    public void dialectV1SyntaxFormsRepeatAClause() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.stream.*;\n"
+                + "def syntax query { from \\x:id in \\src {where \\cond}* select \\out } => { \\src.stream()\\*{.filter(\\x -> \\cond)}.map(\\x -> \\out).collect(Collectors.toList()) };\n"
+                + "var l = List.of(5, 12, 25, 31, 47);\n"
+                + "println(from n in l where n > 10 where n < 40 where n % 2 == 1 select n * 2);\n"
+                + "println(from n in l select n);", "[50,62]\n[5,12,25,31,47]\n");
+    }
+
+    @Test
+    public void dialectV1NinthProjectOperatorsFormsAnonymousClassesAndTextBlocks() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\nimport java.util.stream.*;\n\ndef precedence tight { above mul; assoc left; }\n\ntype class Vec(Double x, Double y) {\n    def op Vec (this + Vec o) { return Vec(x + o.x, y + o.y); }\n    def op Vec (this * Double k) { return Vec(x * k, y * k); }\n    def op Double (this <*> Vec o) in tight { return x * o.x + y * o.y; }\n    fun String toString() -> \"(\" + x + \", \" + y + \")\";\n}\n\ndef syntax unless { unless \\c do \\body } => { if (!(\\c)) { \\body; } };\n\ntype interface Handler<T> { fun Boolean handle(T event); }\n\ntype class Dispatcher<T>() {\n    var List<Handler<T>> handlers = ArrayList();\n    var Int handled = 0;\n    fun Dispatcher<T> on(Handler<T> h) { handlers.add(h); return this; }\n    fun void fire(T ev) {\n        for (h : handlers) { if (h.handle(ev)) { handled++; } }\n    }\n}\n\nfun <T> List<List<T>> chunks(List<T> xs, Int size) {\n    var out = ArrayList<List<T>>();\n    var Int i = 0;\n    while (i < xs.size()) {\n        out.add(xs.subList(i, Math.min(i + size, xs.size())));\n        i += size;\n    }\n    return out;\n}\n\nvar v = Vec(1.0, 2.0) + Vec(3.0, 4.0) * 2.0;\nprintln(v);\nprintln(Vec(1.0, 2.0) <*> Vec(3.0, 4.0));\n\nvar d = Dispatcher<String>();\nvar Int longOnes = 0;\nd.on(new Handler<String>() { fun Boolean handle(String e) { if (e.length() > 3) { longOnes++; return true; } return false; } })\n .on(e -> e.startsWith(\"a\"));\nfor (w in List.of(\"alpha\", \"be\", \"gamma\", \"ab\")) { d.fire(w); }\nprintln(d.handled + \" \" + longOnes);\n\nvar i = 0;\nunless i > 0 do println(\"zero\");\ndo { i += 3; } while (i < 10);\nprintln(i);\n\nprintln(chunks(List.of(1, 2, 3, 4, 5), 2));\nvar stats = IntStream.rangeClosed(1, 10).boxed().collect(Collectors.partitioningBy(n -> n % 2 == 0, Collectors.counting()));\nprintln(stats.get(true) + \" \" + stats.get(false));\nvar text = \"\"\"\n    one\n    two\n    \"\"\";\nprintln(text.lines().map(l -> l.toUpperCase()).collect(Collectors.joining(\"+\")));\nprintln(2 ^^ 5 ^ 1);\n", "(7.0, 10.0)\n11.0\n4 2\nzero\n12\n[[1,2],[3,4],[5]]\n5 5\nONE+TWO\n33\n");
+    }
+
+    @Test
+    public void dialectV1LocalClassesAreDeclaredInAFunctionBody() {
+        expect("@dialect prelude;\nfun Runnable make(String msg) {\n    var Int n = 3;\n    type class Local(String m) : Runnable { fun void run() { println(m + n); } }\n    return Local(msg);\n}\nmake(\"hi\").run();\n", "hi3\n");
+        expect("@dialect prelude;\nimport java.util.*;\n@abstract type class Step(String label) { fun abstract Int apply(Int x); }\nfun Int pipeline(Int start) {\n    var Int bonus = 5;\n    type class Add(Int k) : Step(\"add\") { fun Int apply(Int x) -> x + k + bonus; }\n    type class Twice() : Step(\"twice\") { fun Int apply(Int x) -> x * 2; }\n    var steps = List.of(Add(1), Twice(), Add(10));\n    var Int v = start;\n    for (s : steps) { v = s.apply(v); }\n    return v;\n}\nfun String describe() {\n    type class Add(String s) { fun String show() -> \"add:\" + s; }\n    return Add(\"x\").show();\n}\nprintln(pipeline(1));\nprintln(describe());\n", "29\nadd:x\n");
+    }
+
+    @Test
+    public void aSubclassInstanceReachesTheFieldsOfItsParent() {
+        expect("@dialect prelude;\ntype class A(String id, Int n) { }\ntype class B(Int rate) : A(\"x\", 1) { }\nvar b = B(10);\nb.n = b.n + 1;\nprintln(b.id + b.n + b.rate);", "x210\n");
+    }
+
+    @Test
+    public void dialectV1CallStyleAnonymousClass() {
+        expect("@dialect prelude;\nimport java.util.*;\nfun Runnable make(String msg) {\n    var Int n = 0;\n    return Runnable() { fun void run() { n++; println(msg + n); } };\n}\nvar r = make(\"go\");\nr.run(); r.run();\nComparator<String> byLen = Comparator<String>() { fun Int compare(String a, String b) -> a.length() - b.length(); };\nvar l = ArrayList<String>(List.of(\"ccc\", \"a\", \"bb\"));\nl.sort(byLen);\nprintln(l);\n", "go1\ngo2\n[a,bb,ccc]\n");
+    }
+
+    @Test
+    public void aCapturedParameterThatIsAssignedLivesInACell() {
+        expect("@dialect prelude;\nfun Runnable counter(Int start) {\n    return new Runnable() { fun void run() { start += 2; println(start); } };\n}\nfun Int total(List<Int> xs, Int acc) {\n    xs.forEach(x -> acc += x);\n    return acc;\n}\nvar r = counter(10);\nr.run(); r.run();\nprintln(total(List.of(1, 2, 3), 100));\n", "12\n14\n106\n");
+    }
+
+    @Test
+    public void dialectV1UserPrefixAndPostfixOperatorSymbols() {
+        expect("@dialect prelude;\ntype class Bits(Int v) {\n    def op Bits (~~ this) { return Bits(0 - v); }\n    def op Bits (## this) { return Bits(v * 100); }\n    def op Bits (this +++ Bits o) { return Bits(v + o.v); }\n    def op Bits (this ??? ) { return Bits(v + 1); }\n}\nvar b = Bits(5);\nprintln((~~ b).v);\nprintln((## b).v);\nprintln((b +++ ~~b +++ b).v);\nprintln((b ???).v);\n", "-5\n500\n5\n6\n");
+    }
+
+    @Test
+    public void dialectV1SyntaxPackWithAJavaHook() {
+        expect("@dialect prelude;\n@use syntax \"test-shout\";\nprintln(shout \"hello\" + \"!\");", "HELLO!\n");
+    }
+
+    @Test
+    public void dialectV1SyntaxFormsAreHygienicAndCheckThePackVersion() {
+        // each expansion gets its own `\\$t`
+        expect("@dialect prelude;\n"
+                + "def syntax swap { swap \\a:id and \\b:id } => { var \\$t = \\a; \\a = \\b; \\b = \\$t; };\n"
+                + "var t = 1; var u = 2;\nswap t and u;\nswap u and t;\nswap t and u;\nprintln(t + \" \" + u);", "2 1\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@use syntax \"query#9.9.9\";\nprintln(1);");
+        Assertions.assertTrue(r.ok(), r.toString());// the test pack query.hl declares no @version: any version is accepted
+    }
+
+    @Test
     public void dialectV1ForwardedPrimaryParametersAreNotRedeclared() {
         expect("@dialect prelude;\ntype class A(String id, Int n) { fun void add(Int k) { n += k; } }\ntype class B(String id, Int n, Int rate) : A(id, n) { fun void add(Int k) { super.add(k); n += k * rate / 100; } }\nvar b = B(\"x\", 100, 10);\nb.add(50);\nprintln(b.n + \" \" + b.rate);", "155 10\n");
     }

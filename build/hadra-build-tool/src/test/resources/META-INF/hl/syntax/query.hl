@@ -1,0 +1,6 @@
+// a syntax pack as a jar carries it: LINQ-like clauses over a collection
+def syntax query {
+    from \x:id in \src [where \cond] [orderby \key] select \out
+} => {
+    \src.stream()\?cond{.filter(\x -> \cond)}\?key{.sorted(Comparator.comparing(\x -> \key))}.map(\x -> \out).collect(java.util.stream.Collectors.toList())
+};

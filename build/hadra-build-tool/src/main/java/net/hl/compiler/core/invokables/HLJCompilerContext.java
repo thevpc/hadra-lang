@@ -2136,6 +2136,19 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 }
             }
         }
+        if (name.indexOf('.') < 0) {
+            // a class declared in a block of the enclosing code (`type class Local` inside a function) is in scope in that block
+            for (JNode o : scope) {
+                if (o instanceof HNBlock) {
+                    for (HNode st : ((HNBlock) o).getStatements()) {
+                        if (st instanceof HNDeclareType && name.equals(((HNDeclareType) st).getName()) && ((HNDeclareType) st).getParentNode() != null
+                                && ((HNDeclareType) st).getParentNode() != getMetaPackageType()) {
+                            return getOrCreateType((HNDeclareType) st);
+                        }
+                    }
+                }
+            }
+        }
         JType c = null;
         if (name.indexOf('.') < 0) {
             // a class of the project's own package beats an on-demand import, as in Java (`Stack` here, not java.util.Stack)
@@ -2923,6 +2936,17 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         }
     }
 
+    /** a field of the type or of one of its superclasses (`twice.label` where `label` is a primary parameter of the parent) */
+    private JField findFieldInHierarchy(JType type, String name) {
+        for (JType t = type; t != null; t = t.getSuperType()) {
+            JField f = t.findDeclaredFieldOrNull(name);
+            if (f != null) {
+                return f;
+            }
+        }
+        return null;
+    }
+
     private HNDeclareTokenBase lookupVarDeclarationType_And_JNodeHOpBinaryCall_Elem(JNode n, String name) {
         if (n instanceof HNIs && ((HNIs) n).getIdentifierToken() != null && name.equals(((HNIs) n).getIdentifierToken().getName())) {
             return (HNDeclareTokenBase) n;
@@ -3540,7 +3564,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             }
             if ((!lhs && (argTypes == null || argTypes.length == 0))
                     || (lhs && (argTypes != null && argTypes.length == 1))) {
-                JField jField = dotBaseType.getType().findDeclaredFieldOrNull(name);
+                JField jField = findFieldInHierarchy(dotBaseType.getType(), name);
                 if (jField == null) {
                     failInfo.addAlternative("field", dotBaseType.getType().getName() + "." + name);
                 } else {

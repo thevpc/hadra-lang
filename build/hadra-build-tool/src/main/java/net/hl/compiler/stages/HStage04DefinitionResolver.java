@@ -546,7 +546,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
                 JType typeVal = identifierTypeName == null ? null : identifierTypeName.getTypeVal();
                 JField jField = null;
                 try {
-                    jField = ((JTypeFromHIndex) compilerContext.getOrCreateType((HNDeclareType) idec))
+                    jField = ((net.thevpc.jeep.impl.types.DefaultJType) compilerContext.getOrCreateType((HNDeclareType) idec))
                             .addField(identifierToken.getName(),
                                     typeVal,
                                     new JModifier[0],

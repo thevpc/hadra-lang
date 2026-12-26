@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -261,9 +262,11 @@ public final class HDialectV1 {
         methodReferences(toks, headerEnd, text, edits);
         dynamicCalls(toks, headerEnd, text, edits);
         textBlocks(toks, headerEnd, edits);
+        forIn(toks, headerEnd, edits);
         throwsClauses(toks, headerEnd, edits);
         doWhileLoops(toks, headerEnd, text, edits);
         labeledLoops(toks, headerEnd, edits);
+        callStyleAnonymousClasses(toks, headerEnd, edits);
         newExpressions(toks, headerEnd, text, edits);
         genericConstruction(toks, headerEnd, text, edits);
         rangeModifiers(toks, headerEnd, edits);
@@ -938,6 +941,169 @@ public final class HDialectV1 {
         return -1;
     }
 
+    /** a binary operator spelling a project declares with `def op` (`<+>`), the level it parses at and whether it groups to the right */
+    public static final class UserInfix {
+        public final String spelling;
+        public final int level;
+        public final boolean right;
+        /** a prefix operator (`~~x`), not a binary one */
+        public final boolean prefix;
+
+        UserInfix(String spelling, int level, boolean right) {
+            this(spelling, level, right, false);
+        }
+
+        UserInfix(String spelling, int level, boolean right, boolean prefix) {
+            this.spelling = spelling;
+            this.level = level;
+            this.right = right;
+            this.prefix = prefix;
+        }
+    }
+
+    private static final ThreadLocal<Map<String, UserInfix>> USER_INFIX = new ThreadLocal<>();
+
+    /** the standard precedence groups by name: what `def precedence` positions a new group against (the levels are jeep's, 100 apart) */
+    private static final Map<String, Integer> STANDARD_GROUPS = new HashMap<>();
+
+    static {
+        String[][] g = {{"assign", "100"}, {"ternary", "200"}, {"or", "300"}, {"and", "400"}, {"bitor", "500"}, {"xor", "600"}, {"bitand", "700"},
+            {"equality", "800"}, {"relational", "900"}, {"shift", "1000"}, {"range", "1000"}, {"add", "1100"}, {"additive", "1100"}, {"sub", "1100"},
+            {"mul", "1200"}, {"multiplicative", "1200"}, {"div", "1200"}, {"power", "1300"}, {"pow", "1300"}};
+        for (String[] a : g) {
+            STANDARD_GROUPS.put(a[0], Integer.parseInt(a[1]));
+        }
+    }
+
+    /** a position in the precedence table: a group name, with an optional offset in slots of 10 (`add+1` is just above `+`, `mul-2` two slots under `*`) */
+    private static Integer groupLevel(String ref, Map<String, int[]> declared) {
+        String name = ref.trim();
+        int offset = 0;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([A-Za-z_]\\w*)\\s*([+-])\\s*(\\d+)$").matcher(name);
+        if (m.matches()) {
+            name = m.group(1);
+            offset = Integer.parseInt(m.group(3)) * (m.group(2).equals("-") ? -1 : 1);
+        }
+        Integer base = null;
+        if (declared.containsKey(name)) {
+            base = declared.get(name)[0];
+        } else if (STANDARD_GROUPS.containsKey(name)) {
+            base = STANDARD_GROUPS.get(name);
+        }
+        return base == null ? null : base + offset * 10;
+    }
+
+    /**
+     * `def precedence pipe { above add; assoc left; }`: `at X` / `with X` is X's level, `above X` the slot over it, `below X` the slot under it;
+     * `X` may carry an offset (`add+2`). Groups may refer to groups declared before or after them in the project.
+     */
+    private static Map<String, int[]> collectPrecedenceGroups(List<String> rawTexts) {
+        Map<String, String[]> pending = new LinkedHashMap<>();// name -> {relation, ref, assoc}
+        for (String raw : rawTexts) {
+            if (raw == null || !raw.contains("precedence")) {
+                continue;
+            }
+            List<Tok> toks = lex(raw);
+            for (int i = 0; i + 3 < toks.size(); i++) {
+                if (!toks.get(i).text.equals("def") || !toks.get(i + 1).text.equals("precedence") || !toks.get(i + 2).word || !toks.get(i + 3).text.equals("{")) {
+                    continue;
+                }
+                int close = matchingBrace(toks, i + 3);
+                if (close < 0) {
+                    continue;
+                }
+                String body = raw.substring(toks.get(i + 3).end, toks.get(close).start);
+                String relation = null;
+                String ref = null;
+                String assoc = "left";
+                for (String st : body.split(";")) {
+                    String t = st.trim();
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(at|with|above|below)\\s+(.+)$").matcher(t);
+                    if (m.matches()) {
+                        relation = m.group(1);
+                        ref = m.group(2).trim();
+                    } else if (t.startsWith("assoc")) {
+                        assoc = t.substring(5).trim();
+                    } else if (!t.isEmpty()) {
+                        throw new IllegalStateException("HL-E-PRECEDENCE: in `def precedence " + toks.get(i + 2).text + "`, `" + t + "` is not `above X`, `below X`, `with X` or `assoc left|right|none`");
+                    }
+                }
+                if (relation == null) {
+                    throw new IllegalStateException("HL-E-PRECEDENCE: `def precedence " + toks.get(i + 2).text + "` needs `above X`, `below X` or `with X`");
+                }
+                pending.put(toks.get(i + 2).text, new String[]{relation, ref, assoc});
+            }
+        }
+        Map<String, int[]> declared = new LinkedHashMap<>();// name -> {level, right}
+        int guard = pending.size() + 1;
+        while (!pending.isEmpty() && guard-- > 0) {
+            for (java.util.Iterator<Map.Entry<String, String[]>> it = pending.entrySet().iterator(); it.hasNext();) {
+                Map.Entry<String, String[]> e = it.next();
+                Integer base = groupLevel(e.getValue()[1], declared);
+                if (base == null) {
+                    continue;
+                }
+                int level = base + (e.getValue()[0].equals("above") ? 10 : e.getValue()[0].equals("below") ? -10 : 0);
+                declared.put(e.getKey(), new int[]{level, "right".equals(e.getValue()[2]) ? 1 : 0});
+                it.remove();
+            }
+        }
+        if (!pending.isEmpty()) {
+            Map.Entry<String, String[]> e = pending.entrySet().iterator().next();
+            throw new IllegalStateException("HL-E-PRECEDENCE: `def precedence " + e.getKey() + "` refers to `" + e.getValue()[1] + "`, which is no group (declared in a cycle, or unknown)");
+        }
+        return declared;
+    }
+
+    private static boolean isOperatorSpelling(String sp) {
+        if (sp.isEmpty()) {
+            return false;
+        }
+        for (char c : sp.toCharArray()) {
+            if ("&|+-*/^~!<=>$#%:?".indexOf(c) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** the method a user binary operator spelling becomes (the backend looks an operator up by the names of its characters: `<+>` is `ltplusgt`) */
+    private static String symbolMethodName(String sp) {
+        String[][] names = {{"&", "amp"}, {"|", "pipe"}, {"+", "plus"}, {"-", "minus"}, {"*", "mul"}, {"/", "div"}, {"^", "xor"}, {"~", "tilde"},
+            {"!", "not"}, {"<", "lt"}, {"=", "eq"}, {">", "gt"}, {"$", "$"}, {"#", "sharp"}, {"%", "mod"}, {":", "column"}, {"?", "excl"}};
+        StringBuilder sb = new StringBuilder();
+        for (char c : sp.toCharArray()) {
+            for (String[] n : names) {
+                if (n[0].charAt(0) == c) {
+                    sb.append(n[1]);
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String spellingOf(List<Tok> p, int from, int to) {
+        StringBuilder sb = new StringBuilder();
+        for (int k = from; k < to; k++) {
+            sb.append(p.get(k).text);
+        }
+        return sb.toString();
+    }
+
+    private static final Set<String> STANDARD_PREFIX = new HashSet<>(java.util.Arrays.asList("-", "+", "!", "~", "++", "--", "|"));
+
+    /** a prefix spelling the language does not have: `-this` stays the `minus` method, `|` is the around form */
+    private static boolean isUserPrefixSpelling(String sp) {
+        return isOperatorSpelling(sp) && !STANDARD_PREFIX.contains(sp);
+    }
+
+    /** the binary operators of the project that the tokenizer does not know yet, for the language to declare before parsing; null when there are none */
+    public static List<UserInfix> userInfixOperators() {
+        Map<String, UserInfix> m = USER_INFIX.get();
+        return m == null || m.isEmpty() ? null : new ArrayList<>(m.values());
+    }
+
+
     private static final Map<String, String> OPERATOR_METHODS = new HashMap<>();
 
     static {
@@ -971,7 +1137,7 @@ public final class HDialectV1 {
         String paramName = "value";
         if (p.size() == 2 && p.get(0).text.equals("-") && p.get(1).text.equals("this")) {
             name = "minus";
-        } else if (p.size() >= 3 && p.get(0).text.equals("this") && !p.get(1).text.equals("[")) {
+        } else if (p.size() >= 3 && p.get(0).text.equals("this") && !p.get(1).text.equals("[") && !allSymbols(p, 1, p.size())) {
             StringBuilder op = new StringBuilder();
             int k = 1;
             while (k < p.size() && !p.get(k).word) {
@@ -979,6 +1145,9 @@ public final class HDialectV1 {
                 k++;
             }
             name = OPERATOR_METHODS.get(op.toString());
+            if (name == null && isOperatorSpelling(op.toString())) {
+                name = symbolMethodName(op.toString());// a symbol of the user's own: declared to the parser by beginProject
+            }
             int typeStart = open + 1 + k;
             int typeStop = typeEnd(toks, typeStart);
             if (name == null || typeStop == typeStart || typeStop > close) {
@@ -1011,6 +1180,9 @@ public final class HDialectV1 {
             }
             name = "_reverse_" + base;
             paramType = typeText(text.substring(toks.get(typeStart).start, toks.get(typeStop - 1).end));
+        } else if (p.size() >= 2 && p.get(p.size() - 1).text.equals("this") && allSymbols(p, 0, p.size() - 1) && isUserPrefixSpelling(spellingOf(p, 0, p.size() - 1))) {
+            // prefix `(~~ this)`: a symbol of the user's own in front of the operand; the method is named by its characters
+            name = symbolMethodName(spellingOf(p, 0, p.size() - 1));
         } else if (p.size() >= 2 && p.get(0).text.equals("this") && !p.get(1).text.equals("[") && allSymbols(p, 1, p.size())) {
             // postfix `(this !)`: the member `postfixBang()`; the use `n!` is rewritten to `n.postfixBang()`
             name = "postfix" + symbolName(p, 1, p.size());
@@ -1048,6 +1220,9 @@ public final class HDialectV1 {
         }
         Tok def = toks.get(from);
         String returnType = typeText(text.substring(toks.get(i).start, toks.get(retEnd - 1).end));
+        if (close + 2 < toks.size() && toks.get(close + 1).word && toks.get(close + 1).text.equals("in") && toks.get(close + 2).word) {
+            close += 2;// `in group`: read by beginProject, not part of the method
+        }
         edit(edits, def.start, toks.get(close).end, "fun " + returnType + " " + name + "(" + (paramType == null ? "" : paramType + (paramName.isEmpty() ? "" : " " + paramName)) + ")");
         return close;
     }
@@ -1661,6 +1836,10 @@ public final class HDialectV1 {
             if (close < 0 || close + 1 >= toks.size() || !toks.get(close + 1).text.equals("(")) {
                 continue;
             }
+            int callClose = matching(toks, close + 1);
+            if (callClose > 0 && callClose + 1 < toks.size() && toks.get(callClose + 1).text.equals("{")) {
+                continue;// `Comparator<String>() { … }`: an anonymous class keeps its type arguments
+            }
             String args = text.substring(toks.get(i + 1).start, toks.get(close).end);
             // `var name = Cls<A>(…)`
             if (i >= 3 && toks.get(i - 1).text.equals("=") && toks.get(i - 2).word && toks.get(i - 3).word && toks.get(i - 3).text.equals("var")) {
@@ -1720,6 +1899,96 @@ public final class HDialectV1 {
                 pad.append('\n');
             }
             edit(edits, t.start, t.end, lit + pad);
+        }
+    }
+
+    /**
+     * `Runnable() { members }` in an expression position is `new Runnable() { members }` (HL-GRAMMAR §6.5 CtorCall with a ClassBody): a type name
+     * written like a call and followed by a body. Only after `= return ( , -> ?` or a `:` that is not a class header's, so a class declaration, a
+     * method declaration or a construct's block is never taken for one.
+     */
+    private static void callStyleAnonymousClasses(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 1; i + 3 < toks.size(); i++) {
+            Tok n = toks.get(i);
+            if (!n.word || n.start < headerEnd || !Character.isUpperCase(n.text.charAt(0))) {
+                continue;
+            }
+            int open = i + 1;
+            if (toks.get(open).text.equals("<")) {
+                int depth = 0;
+                for (; open < toks.size(); open++) {
+                    if (toks.get(open).text.equals("<")) {
+                        depth++;
+                    } else if (toks.get(open).text.equals(">")) {
+                        depth--;
+                        if (depth == 0) {
+                            open++;
+                            break;
+                        }
+                    } else if (!(toks.get(open).word || toks.get(open).text.equals(",") || toks.get(open).text.equals(".") || toks.get(open).text.equals("?"))) {
+                        break;
+                    }
+                }
+            }
+            if (open >= toks.size() - 3 || !toks.get(open).text.equals("(")) {
+                continue;
+            }
+            // `a.b.Runnable(…) {`: the qualifier belongs to the type
+            int first = i;
+            while (first >= 2 && toks.get(first - 1).text.equals(".") && toks.get(first - 2).word) {
+                first -= 2;
+            }
+            int close = matching(toks, open);
+            if (close < 0 || close + 1 >= toks.size() || !toks.get(close + 1).text.equals("{") || first == 0) {
+                continue;
+            }
+            Tok prev = toks.get(first - 1);
+            boolean exprPosition = prev.text.equals("=") || prev.text.equals("(") || prev.text.equals(",") || prev.text.equals("?")
+                    || prev.word && prev.text.equals("return") || prev.text.equals(">") && first >= 2 && toks.get(first - 2).text.equals("-");
+            if (prev.text.equals(":")) {
+                // an extends clause (`class A : B(x) {`) or a ternary's else / a map entry: it is a header when `class`/`interface`/`enum` opens the statement
+                int k = first - 1;
+                boolean header = false;
+                while (k >= 0 && !toks.get(k).text.equals(";") && !toks.get(k).text.equals("{") && !toks.get(k).text.equals("}")) {
+                    if (toks.get(k).word && (toks.get(k).text.equals("class") || toks.get(k).text.equals("interface") || toks.get(k).text.equals("enum"))) {
+                        header = true;
+                        break;
+                    }
+                    k--;
+                }
+                exprPosition = !header;
+            }
+            if (!exprPosition || toks.get(first - 1).word && (prev.text.equals("class") || prev.text.equals("fun") || prev.text.equals("new"))) {
+                continue;
+            }
+            edit(edits, toks.get(first).start, toks.get(first).start, "new ");
+        }
+    }
+
+    /** `for (x in xs)` is `for (x : xs)`: the head names the loop variable (and its type) before `in` */
+    private static void forIn(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            if (!(toks.get(i).word && toks.get(i).text.equals("for") && toks.get(i + 1).text.equals("(")) || toks.get(i).start < headerEnd) {
+                continue;
+            }
+            int close = matching(toks, i + 1);
+            if (close < 0) {
+                continue;
+            }
+            int depth = 0;
+            for (int k = i + 2; k < close; k++) {
+                String x = toks.get(k).text;
+                if (x.equals("(") || x.equals("[") || x.equals("{") || x.equals("<")) {
+                    depth++;
+                } else if (x.equals(")") || x.equals("]") || x.equals("}") || x.equals(">")) {
+                    depth--;
+                } else if (depth == 0 && (x.equals(";") || x.equals(":") || x.equals("="))) {
+                    break;
+                } else if (depth == 0 && toks.get(k).word && x.equals("in") && k > i + 2) {
+                    edit(edits, toks.get(k).start, toks.get(k).end, ":");
+                    break;
+                }
+            }
         }
     }
 
@@ -2596,10 +2865,84 @@ public final class HDialectV1 {
             }
         }
         POSTFIX.set(found);
+        collectUserInfix(rawTexts);
     }
+
+    private static void collectUserInfix(List<String> rawTexts) {
+        Map<String, UserInfix> infix = new LinkedHashMap<>();
+        Map<String, int[]> groups = null;
+        for (String raw : rawTexts) {
+            if (raw == null || !raw.contains("def op")) {
+                continue;
+            }
+            List<Tok> toks = lex(raw);
+            for (int i = 0; i + 2 < toks.size(); i++) {
+                if (!(toks.get(i).text.equals("def") && toks.get(i + 1).text.equals("op"))) {
+                    continue;
+                }
+                int open = i + 2;
+                while (open < toks.size() && !toks.get(open).text.equals("(")) {
+                    open++;
+                }
+                int close = open < toks.size() ? matching(toks, open) : -1;
+                if (close < 0) {
+                    continue;
+                }
+                List<Tok> p = toks.subList(open + 1, close);
+                if (p.size() >= 2 && p.get(p.size() - 1).text.equals("this") && allSymbols(p, 0, p.size() - 1) && isUserPrefixSpelling(spellingOf(p, 0, p.size() - 1))) {
+                    String prefixSpelling = spellingOf(p, 0, p.size() - 1);
+                    infix.put("prefix:" + prefixSpelling, new UserInfix(prefixSpelling, 1600, true, true));
+                    continue;
+                }
+                if (p.size() < 3 || !p.get(0).text.equals("this") || p.get(1).text.equals("[")) {
+                    continue;
+                }
+                StringBuilder sp = new StringBuilder();
+                int k = 1;
+                while (k < p.size() && !p.get(k).word) {
+                    sp.append(p.get(k).text);
+                    k++;
+                }
+                String spelling = sp.toString();
+                if (k >= p.size() || OPERATOR_METHODS.containsKey(spelling) || !isOperatorSpelling(spelling) || STANDARD_OPERATORS.contains(spelling)) {
+                    continue;
+                }
+                int level = 1100;// a symbol with no group parses like `+`
+                boolean right = false;
+                if (close + 2 < toks.size() && toks.get(close + 1).text.equals("in") && toks.get(close + 2).word) {
+                    if (groups == null) {
+                        groups = collectPrecedenceGroups(rawTexts);
+                    }
+                    int[] g = groups.get(toks.get(close + 2).text);
+                    if (g == null) {
+                        throw new IllegalStateException("HL-E-PRECEDENCE: operator `" + spelling + "` is placed in `" + toks.get(close + 2).text + "`, which no `def precedence` declares");
+                    }
+                    level = g[0];
+                    right = g[1] == 1;
+                }
+                UserInfix had = infix.get(spelling);
+                if (had != null && (had.level != level || had.right != right)) {
+                    throw new IllegalStateException("HL-E-PRECEDENCE-CLASH: operator `" + spelling + "` is declared in two precedence groups");
+                }
+                infix.put(spelling, new UserInfix(spelling, level, right));
+            }
+        }
+        if (groups == null && rawTexts.stream().anyMatch(t -> t != null && t.contains("def precedence"))) {
+            collectPrecedenceGroups(rawTexts);// a group nobody uses yet is still checked
+        }
+        USER_INFIX.set(infix);
+        if (!infix.isEmpty()) {
+            net.hl.compiler.core.HadraLanguage.declareUserInfixOperators(new ArrayList<>(infix.values()));
+        }
+    }
+
+    /** the binary spellings the language knows already: `def op` on one of them is the ordinary operator method, not a new symbol */
+    private static final Set<String> STANDARD_OPERATORS = new HashSet<>(java.util.Arrays.asList("&&", "||", "==", "!=", "===", "!==", "<<", ">>", ">>>", "..",
+            "..<", "<..", "<..<", "??", "?.", "::", "->", "=>", "<=>", "**", "++", "--"));
 
     public static void endProject() {
         POSTFIX.remove();
+        USER_INFIX.remove();
         MERGED.remove();
         PROJECT_ALIASES.remove();
         GENERICS.remove();

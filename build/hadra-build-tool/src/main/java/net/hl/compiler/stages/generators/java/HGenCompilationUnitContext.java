@@ -58,7 +58,17 @@ public class HGenCompilationUnitContext {
         return nameWithImports(type,staticImport,false);
     }
 
+    /** the classes declared inside a function body: full name -> the name they were declared with (a local class is never imported or qualified) */
+    private final java.util.Map<String, String> localTypes = new java.util.HashMap<>();
+
+    public void addLocalType(String fullName, String declaredName) {
+        localTypes.put(fullName, declaredName);
+    }
+
     public String nameWithImports(JType type, boolean staticImport, boolean noPrimitive) {
+            if (type != null && !type.isArray() && localTypes.containsKey(type.getName())) {
+                return localTypes.get(type.getName());
+            }
             if (type instanceof net.thevpc.jeep.JTypeVariable) {
                 // T is written as is: it is neither imported nor qualified
                 return type.getName();

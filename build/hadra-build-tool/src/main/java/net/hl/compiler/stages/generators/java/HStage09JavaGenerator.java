@@ -137,6 +137,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
             cuctx.setCurrentType(classDeclaration.getjType());
             cuctx.setModuleClass(metaPackageType);
             analyzeBoxedLocals(classDeclaration);
+            collectLocalTypes(classDeclaration, false, cuctx);
             StringPrec s = onDeclareType(classDeclaration, cuctx, new JNodePath());
             StringBuilder fileString = new StringBuilder();
             fileString.append(HJavaHelper.commentsCartridge(Arrays.asList(sources)));
@@ -929,6 +930,27 @@ public class HStage09JavaGenerator extends AbstractHStage {
 
     private final java.util.Set<HNode> boxedUses = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
+    private final java.util.Set<HNode> localTypeDecls = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private void collectLocalTypes(HNode node, boolean insideCode, HGenCompilationUnitContext cuctx) {
+        boolean inside = insideCode;
+        if (node instanceof HNDeclareType && insideCode && !(node.getParentNode() instanceof HNAnonymousNew)) {
+            HNDeclareType d = (HNDeclareType) node;
+            localTypeDecls.add(d);
+            if (d.getjType() != null) {
+                cuctx.addLocalType(d.getjType().getName(), d.getName());
+            }
+        }
+        if (node instanceof HNDeclareInvokable || node instanceof HNLambdaExpression) {
+            inside = true;
+        }
+        for (JNode c : node.getChildrenNodes()) {
+            if (c instanceof HNode) {
+                collectLocalTypes((HNode) c, inside, cuctx);
+            }
+        }
+    }
+
     private void walkForBoxing(HNode node, List<HNode> ancestors, java.util.Set<HNode> captured, java.util.Set<HNode> assigned, java.util.Map<HNode, List<HNode>> uses) {
         if (node instanceof HNIdentifier && node.getElement() instanceof net.hl.compiler.core.elements.HNElementLocalVar) {
             String name = ((HNIdentifier) node).getName();
@@ -970,7 +992,19 @@ public class HStage09JavaGenerator extends AbstractHStage {
                     crossed = true;
                 } else if (a instanceof HNDeclareInvokable && ((HNDeclareInvokable) a).getArguments() != null
                         && ((HNDeclareInvokable) a).getArguments().stream().anyMatch(x -> java.util.Arrays.asList(HNodeUtils.flattenNames(x.getIdentifierToken())).contains(name))) {
-                    break;// a parameter: not boxed
+                    // a parameter of the function the code is in: boxed too when a lambda or an anonymous class captures it and something assigns it
+                    for (HNDeclareIdentifier param : ((HNDeclareInvokable) a).getArguments()) {
+                        if (java.util.Arrays.asList(HNodeUtils.flattenNames(param.getIdentifierToken())).contains(name) && !param.isVarArg()) {
+                            uses.computeIfAbsent(param, k -> new ArrayList<>()).add(node);
+                            if (crossed) {
+                                captured.add(param);
+                            }
+                            if (isAssignmentTarget(ancestors.get(ancestors.size() - 1), node)) {
+                                assigned.add(param);
+                            }
+                        }
+                    }
+                    break;
                 } else if (a instanceof HNFor && ((HNFor) a).getInitExprs().stream().anyMatch(x -> x instanceof HNDeclareIdentifier
                         && java.util.Arrays.asList(HNodeUtils.flattenNames(((HNDeclareIdentifier) x).getIdentifierToken())).contains(name))) {
                     break;// a loop variable: not boxed
@@ -2585,6 +2619,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
             }
             sb.append("(");
             List<HNDeclareIdentifier> arguments = node.getArguments();
+            StringBuilder prologue = new StringBuilder();
             for (int i = 0; i < arguments.size(); i++) {
                 HNDeclareIdentifier argument = arguments.get(i);
                 if (i > 0) {
@@ -2599,9 +2634,18 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 }
                 sb.append(" ");
                 String identifierName = HNodeUtils.flattenNames(argument.getIdentifierToken())[0];
-                sb.append(identifierName);
+                if (isBoxed(argument)) {
+                    // captured and assigned: the parameter arrives under another name and the body starts by putting it in its cell
+                    sb.append(identifierName).append("$p");
+                    JType boxedType = argument.getIdentifierType().isPrimitive() ? argument.getIdentifierType().boxed() : argument.getIdentifierType();
+                    prologue.append("\nfinal net.hl.lang.Cell<").append(cuctx.nameWithImports(boxedType)).append("> ").append(identifierName)
+                            .append(" = new net.hl.lang.Cell<>(").append(identifierName).append("$p);");
+                } else {
+                    sb.append(identifierName);
+                }
             }
             sb.append(")");
+            methodBodyPrologue = prologue.length() == 0 ? null : prologue.toString();
             if ("runModule".equals(node.getName()) || "main".equals(node.getName()) || node.isSetUserObject("javagen.injectRunModule")) {
                 // the top-level code of a module may call anything that throws a checked exception
                 sb.append(" throws Exception");
@@ -2697,7 +2741,14 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new StringPrec(sb.toString());
     }
 
+    /** statements a method body starts with (the cells of its boxed parameters), consumed by the next method body printed */
+    private String methodBodyPrologue;
+
     public StringPrec onBlock(HNBlock node, HGenCompilationUnitContext cuctx, boolean withReturn, boolean withTryCatch, boolean injectRunModule, JNodePath path) {
+        String prologueNow = node.getBlocType() == HNBlock.BlocType.METHOD_BODY ? methodBodyPrologue : null;
+        if (prologueNow != null) {
+            methodBodyPrologue = null;
+        }
         StringBuilder sb = new StringBuilder();
         if (node.getBlocType() == HNBlock.BlocType.STATIC_INITIALIZER) {
             sb.append("static ");
@@ -2708,6 +2759,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
             sb.append(indent("runModule();"));
         }
         StringBuilder sb2 = new StringBuilder();
+        if (prologueNow != null) {
+            sb2.append("\n").append(indent(prologueNow.substring(1)));
+        }
         for (HNode statement : node.getStatements()) {
             sb2.append("\n");
             sb2.append(indent(nodeToStatementString(statement, cuctx, path.append(node)).toString()));
@@ -2766,6 +2820,20 @@ public class HStage09JavaGenerator extends AbstractHStage {
 
     private String primaryConstructor(HNDeclareType node, HGenCompilationUnitContext cuctx, JNodePath path) {
         List<HNDeclareIdentifier> args = node.getMainConstructorArgs();
+        if (args != null && args.isEmpty() && !"interface".equals(node.getGenType()) && !"enum".equals(node.getGenType())) {
+            // `type class Twice() : Step("twice")`: the empty primary constructor still calls the parent's
+            for (HNExtends ex : node.getExtends()) {
+                if (!ex.getArguments().isEmpty()) {
+                    StringBuilder sc = new StringBuilder("\n  super(");
+                    for (int i = 0; i < ex.getArguments().size(); i++) {
+                        HNode arg = ex.getArguments().get(i);
+                        sc.append(i > 0 ? ", " : "").append(arg instanceof HNIdentifier ? ((HNIdentifier) arg).getName()
+                                : nodeToString(arg, cuctx, path.append(node)).toString());
+                    }
+                    return "\n" + indent("public " + node.getName() + "(){" + sc + ");\n}");
+                }
+            }
+        }
         if (args == null || args.isEmpty() || "interface".equals(node.getGenType())) {
             return "";
         }
@@ -2878,7 +2946,11 @@ public class HStage09JavaGenerator extends AbstractHStage {
     public StringPrec onDeclareType(HNDeclareType node, HGenCompilationUnitContext cuctx, JNodePath path) {
         StringBuilder sb = new StringBuilder();
         sb.append(beforeClass());
-        sb.append(onAnnotationsList(node, cuctx, path));
+        String classAnnotations = onAnnotationsList(node, cuctx, path).toString();
+        if (localTypeDecls.contains(node)) {
+            classAnnotations = classAnnotations.replaceAll("\\b(public|private|protected|static)\\s+", "");// a local class has no access modifier
+        }
+        sb.append(classAnnotations);
         sb.append(node.getGenType());
         sb.append(" ");
         sb.append(node.getName());

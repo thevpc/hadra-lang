@@ -93,6 +93,7 @@ public class HStage01Parser extends AbstractHStage {
     public static List<String> preprocessSourceTexts(List<String> rawTexts,
                                                      List<net.hl.compiler.parser.HDialectV1.MappedText> dialectMappings,
                                                      boolean forceV1) {
+        rawTexts = net.hl.compiler.parser.HSyntaxForms.expand(rawTexts);// `def syntax` forms and `@use syntax` packs: before anything reads the texts
         List<String> texts = new ArrayList<>();
         boolean v1 = forceV1;
         for (String raw : rawTexts) {

@@ -51,8 +51,70 @@ public final class HadraLanguage extends DefaultJeep implements HadraContext {
         this(null);
     }
 
+    private static final java.util.Set<HadraLanguage> INSTANCES = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private static final java.util.Map<String, net.hl.compiler.parser.HDialectV1.UserInfix> USER_INFIX = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The binary operators a project declares with `def op` are spellings the tokenizer and the parser must know before the first token is read:
+     * they are declared on every language, with the level (and grouping) of the precedence group they were placed in. A later project that
+     * declares the same spelling at another level replaces it.
+     */
+    public static synchronized void declareUserInfixOperators(java.util.List<net.hl.compiler.parser.HDialectV1.UserInfix> operators) {
+        for (net.hl.compiler.parser.HDialectV1.UserInfix op : operators) {
+            USER_INFIX.put((op.prefix ? "prefix:" : "") + op.spelling, op);
+            for (HadraLanguage l : new java.util.ArrayList<>(INSTANCES)) {
+                l.declareUserInfix(op);
+            }
+        }
+    }
+
+    public static boolean isRightAssociative(String spelling) {
+        net.hl.compiler.parser.HDialectV1.UserInfix u = USER_INFIX.get(spelling);
+        return u != null && u.right && !u.prefix;
+    }
+
+    private JTokenConfigBuilder tokensDefault;
+    private JTokenConfigBuilder tokensInterpCode;
+
+    private void declareUserInfix(net.hl.compiler.parser.HDialectV1.UserInfix op) {
+        if (op.prefix) {
+            this.operators().undeclareOperator(net.thevpc.jeep.JOperator.prefix(op.spelling));
+            this.operators().declarePrefixUnaryOperators(op.level, op.spelling);
+        } else {
+            this.operators().undeclareOperator(net.thevpc.jeep.JOperator.infix(op.spelling));
+            this.operators().declareBinaryOperators(op.level, op.spelling);
+        }
+        // the tokenizer factory below was built from these two configurations once: a spelling the tokenizer must read is added to them too
+        if (tokensDefault != null) {
+            // a pattern of its own: the token ids of the word list are positions in it, a new word in the main list would shift the ids the parser knows
+            java.util.Set<String> spellings = new java.util.TreeSet<>();
+            for (net.hl.compiler.parser.HDialectV1.UserInfix u : USER_INFIX.values()) {
+                spellings.add(u.spelling);
+            }
+            java.util.List<String> all = new java.util.ArrayList<>(spellings);
+            for (JTokenConfigBuilder cfg : new JTokenConfigBuilder[]{tokensDefault, tokensInterpCode}) {
+                JTokenPattern old = null;
+                try {
+                    old = cfg.getPattern("UserOperators");
+                } catch (java.util.NoSuchElementException none) {
+                    // the first declaration
+                }
+                if (old != null) {
+                    cfg.removePattern(old);
+                }
+                cfg.addPattern(new OperatorsPattern("UserOperators", USER_OPERATORS_ID_OFFSET, JTokenType.Enums.TT_OPERATOR,
+                        JTokenPatternOrder.valueOf(JTokenPatternOrder.ORDER_OPERATOR.getValue() - 2, "BEFORE_USER_OPERATOR"), all.toArray(new String[0])));
+            }
+        }
+    }
+
+    private static final int USER_OPERATORS_ID_OFFSET = 7000;
+
     public HadraLanguage(ClassLoader classLoader) {
         super(new HJeepFactory(), classLoader);
+        synchronized (HadraLanguage.class) {
+            INSTANCES.add(this);
+        }
         if (RANDOM_INSTANCE == null) {
             RANDOM_INSTANCE = this;
         }
@@ -156,7 +218,7 @@ public final class HadraLanguage extends DefaultJeep implements HadraContext {
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_5, "|");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_6, "^");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_13, "^^");
-        this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_11, "<+>");//SPIKE// power: `^` is xor (HL-GRAMMAR §6.1)
+        // (power is `^^`, see the precedence table above)
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_7, "&");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_8, "==", "!=", "===", "!==", "<>");
         this.operators().declareBinaryOperators(JOperatorPrecedences.PRECEDENCE_9, "<", ">", "<=", ">=", ".<", ".>", ".<=", ".>=");
@@ -223,6 +285,11 @@ public final class HadraLanguage extends DefaultJeep implements HadraContext {
                 JTokenPatternOrder.ORDER_OPERATOR, "}",
                 Jeep.POP_STATE));
 
+        tokensDefault = config_DEFAULT;
+        tokensInterpCode = config_INTERP_CODE;
+        for (net.hl.compiler.parser.HDialectV1.UserInfix op : USER_INFIX.values()) {
+            declareUserInfix(op);
+        }
         tokens().setFactory((reader, config1, context) -> {
             JTokenizerImpl t = new JTokenizerImpl(reader);
             t.addState(HTokenState.Enums.STATE_DEFAULT, config_DEFAULT);

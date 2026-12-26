@@ -1,6 +1,6 @@
 # Syntax registry, `def precedence`, `@use syntax` packs, anonymous classes (design, 2026-12-26)
 
-Status: **decided in principle, not built**. Written after measuring what the compiler does today, so each section says what is
+Status: **built (2026-12-26/27)**: anonymous and local classes, user infix/prefix/postfix symbols with `def precedence`, L2 syntax forms (optional and repeated clauses, hygiene) with class-path, folder and coordinate packs, and L3 Java hooks (`HSyntaxHook`). STATUS.md has the details and the remaining limit (a column-exact source map for expansions). Written after measuring what the compiler does today, so each section says what is
 missing in the code, not only what is wanted. Decisions of the owner are marked **[decided]**.
 
 ## 0. One mechanism behind three requests
