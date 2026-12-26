@@ -1871,6 +1871,7 @@ public class HStage05CallResolver extends HStageType2 {
             return;
         }
         HNElementMethod em = (HNElementMethod) ee;
+        if (System.getProperty("hl.dbg") != null) { System.out.println("DBG infer " + g.jm.getName() + " final=" + showFinalErrors + " pending=" + inferPending + " ret=" + g.ret + " nodes=" + (g.nodes == null ? -1 : g.nodes.length)); }
         JMethod jm = g.jm;
         JTypeVariable[] vars = g.vars;
         JType ret = g.ret;
@@ -1939,6 +1940,7 @@ public class HStage05CallResolver extends HStageType2 {
                 } else {
                     p = params[i];
                 }
+                if (System.getProperty("hl.dbg") != null) { System.out.println("DBG   arg " + i + " type=" + at.getType() + " elem=" + System.identityHashCode(nodes[i].getElement()) + " " + nodes[i].getElement().getClass().getSimpleName()); }
                 bindTypeVariables(p, at.getType(), vars, bound, 0);
                 // the argument may itself be a generic call with variables of its own (`Collectors.toList()`: Collector<T,?,List<T>>)
                 // that this parameter pins down (`Collector<? super Job,A,R>`: T = Job)
@@ -1959,6 +1961,7 @@ public class HStage05CallResolver extends HStageType2 {
                 }
             }
         }
+        if (System.getProperty("hl.dbg") != null) { System.out.println("DBG   bound=" + bound + " free=" + freeOfArguments + " exp=" + em.expectedBindings + " pend=" + inferPending); }
         if (bound.isEmpty()) {
             return;
         }
