@@ -238,9 +238,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
             case H_IF:
                 return JNodeHIf_ToString((HNIf) node, cuctx, path);
             case H_WHILE:
-                return onWhile((HNWhile) node, cuctx, path);
+                return withLeapLabel(node, onWhile((HNWhile) node, cuctx, path));
             case H_FOR:
-                return onFor((HNFor) node, cuctx, path);
+                return withLeapLabel(node, onFor((HNFor) node, cuctx, path));
             case H_BREAK:
                 return onBreak((HNBreak) node, cuctx, path);
             case H_CONTINUE:
@@ -1077,7 +1077,37 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new StringPrec(node.getTypeRefName().getTypenameOrVar().name() + ".this");
     }
 
+    private final java.util.Map<HNode, String> leapLabels = new java.util.IdentityHashMap<>();
+
+    /** `break 1` leaves two loops: the target is the loop (leaps + 1) levels up, which gets a Java label (the body is printed before the loop) */
+    private String leapTarget(HNBreakOrContinue node, JNodePath path) {
+        int leaps = node.leapVal();
+        if (leaps <= 0) {
+            return null;
+        }
+        int seen = 0;
+        for (int i = 0; i < path.size(); i++) {
+            JNode p = path.parent(i);
+            if (p instanceof HNFor || p instanceof HNWhile) {
+                if (++seen == leaps + 1) {
+                    return leapLabels.computeIfAbsent((HNode) p, k -> "$loop" + leapLabels.size());
+                }
+            }
+        }
+        throw new IllegalStateException("HL-E-LEAP: `" + (node instanceof HNBreak ? "break " : "continue ") + leaps + "` leaves more loops than enclose it");
+    }
+
+    /** the Java label a `break N` / `continue N` inside the loop asked for */
+    private StringPrec withLeapLabel(HNode loop, StringPrec printed) {
+        String label = leapLabels.get(loop);
+        return label == null ? printed : new StringPrec(label + ": " + printed);
+    }
+
     private StringPrec onBreak(HNBreak node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        String target = leapTarget(node, path);
+        if (target != null) {
+            return new StringPrec("break " + target);
+        }
         if (node.getLabel() == null) {
             return new StringPrec("break");
         }
@@ -1086,6 +1116,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
 
     private StringPrec onContinue(HNContinue node, HGenCompilationUnitContext cuctx, JNodePath path) {
         // (this used to emit `break`: every `continue` ended its loop)
+        String target = leapTarget(node, path);
+        if (target != null) {
+            return new StringPrec("continue " + target);
+        }
         if (node.getLabel() == null) {
             return new StringPrec("continue");
         }
@@ -2320,6 +2354,35 @@ public class HStage09JavaGenerator extends AbstractHStage {
         }
     }
 
+    /** true when a supertype declares a method of the same name and arity whose return type is a type variable (so the override must return a box) */
+    private static boolean overridesGenericReturn(HNDeclareType owner, HNDeclareInvokable node) {
+        if (node.getArguments() == null) {
+            return false;
+        }
+        java.util.ArrayDeque<JType> queue = new java.util.ArrayDeque<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (HNExtends ex : owner.getExtends()) {
+            JType p = HNElementType.get(ex).getValue();
+            if (p != null) {
+                queue.add(p);
+            }
+        }
+        while (!queue.isEmpty()) {
+            JType t = queue.poll();
+            if (t == null || !seen.add(t.getName())) {
+                continue;
+            }
+            JType raw = t.getRawType() == null ? t : t.getRawType();
+            for (JMethod m : raw.getDeclaredMethods(node.getName())) {
+                if (m.getArgTypes().length == node.getArguments().size() && m.getGenericReturnType() instanceof JTypeVariable) {
+                    return true;
+                }
+            }
+            queue.addAll(java.util.Arrays.asList(t.getParents()));
+        }
+        return false;
+    }
+
     /** the type arguments of a supertype as written; a primitive name is its box (`Int` is `Integer`) */
     private static String javaTypeArguments(String written) {
         if (written == null) {
@@ -2401,7 +2464,12 @@ public class HStage09JavaGenerator extends AbstractHStage {
                     sb.append("default ");
                 }
                 sb.append(methodTypeParameters(node, cuctx));
-                sb.append(cuctx.nameWithImports(node.getReturnType()));
+                JType declaredReturn = node.getReturnType();
+                if (declaredReturn != null && declaredReturn.isPrimitive() && owner instanceof HNDeclareType
+                        && overridesGenericReturn((HNDeclareType) owner, node)) {
+                    declaredReturn = declaredReturn.boxed();// `fun Int num(Int v)` implementing `R num(Int v)` of `Visitor<Int>` returns Integer
+                }
+                sb.append(cuctx.nameWithImports(declaredReturn));
                 sb.append(" ");
                 sb.append(node.getName());
             } else {

@@ -260,6 +260,7 @@ public final class HDialectV1 {
         defaultParameters(toks, headerEnd, text, edits);
         methodReferences(toks, headerEnd, text, edits);
         dynamicCalls(toks, headerEnd, text, edits);
+        throwsClauses(toks, headerEnd, edits);
         doWhileLoops(toks, headerEnd, text, edits);
         labeledLoops(toks, headerEnd, edits);
         newExpressions(toks, headerEnd, text, edits);
@@ -1670,6 +1671,27 @@ public final class HDialectV1 {
     }
 
     /**
+     * `fun void pay(Int a) throws InsufficientFunds { … }`: the clause is documentation, the backend does not check exceptions (a checked one is
+     * rethrown as is), so it is dropped.
+     */
+    private static void throwsClauses(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 1; i < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (!t.word || !t.text.equals("throws") || t.start < headerEnd || !toks.get(i - 1).text.equals(")")) {
+                continue;
+            }
+            int e = i + 1;
+            while (e < toks.size() && (toks.get(e).word || toks.get(e).text.equals(",") || toks.get(e).text.equals("."))) {
+                e++;
+            }
+            if (e > i + 1 && e < toks.size() && (toks.get(e).text.equals("{") || toks.get(e).text.equals("->") || toks.get(e).text.equals(";"))) {
+                edit(edits, t.start, toks.get(e - 1).end, "");
+                i = e;
+            }
+        }
+    }
+
+    /**
      * `do body while (c);` is `{ boolean __doN = true; while (__doN || (c)) { __doN = false; body } }`: the first pass skips the test, and `continue`
      * still reaches it. The condition is copied as written, so a rewrite that applies inside it (`Int`, `?.`…) is not applied there.
      */
@@ -1756,7 +1778,8 @@ public final class HDialectV1 {
                             level++;
                         }
                     }
-                    edit(edits, toks.get(k + 1).start, toks.get(k + 1).end, String.valueOf(level));
+                    // `break 1` leaves two loops, and a bare `break` the innermost one
+                    edit(edits, toks.get(k + 1).start, toks.get(k + 1).end, level > 1 ? String.valueOf(level - 1) : "");
                 }
             }
             edit(edits, l.start, toks.get(i + 1).end, "");

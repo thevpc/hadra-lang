@@ -1391,7 +1391,39 @@ public class HStage05CallResolver extends HStageType2 {
         return e;
     }
 
+    /**
+     * `var m = names.stream().collect(Collectors.groupingBy(s -> s.length()))`: a variable of a library method (`K`) that no argument ever bound is
+     * not a type the declaration can name; it becomes Object, as Java's raw inference would leave it.
+     */
+    private static JType eraseUnboundLibraryVariables(JType t, HLJCompilerContext compilerContext, int depth) {
+        if (t == null || depth > 6 || !t.isParametrizedType()) {
+            return t;
+        }
+        JType result = t;
+        for (JType a : t.getActualTypeArguments()) {
+            if (a instanceof JTypeVariable && !a.getName().startsWith("?")) {
+                Object d = ((JTypeVariable) a).getDeclaration();
+                if (d instanceof JMethod && !(((JMethod) d).getDeclaringType() instanceof net.hl.compiler.core.invokables.JTypeFromHIndex)
+                        && !(((JMethod) d).getDeclaringType() instanceof net.hl.compiler.core.types.HType)) {
+                    result = result.replaceParameter(a.getName(), JTypeUtils.forObject(compilerContext.types()));
+                }
+            } else if (a != null && a.isParametrizedType()) {
+                JType inner = eraseUnboundLibraryVariables(a, compilerContext, depth + 1);
+                if (inner != a) {
+                    result = result.replaceParameter(a.getName(), inner);
+                }
+            }
+        }
+        return result;
+    }
+
     private void applyDeclareTokenType(HNDeclareIdentifier node, JTypePattern identifierType, HLJCompilerContext compilerContext) {
+        if (identifierType != null && identifierType.isType() && identifierType.getType() != null) {
+            JType erased = eraseUnboundLibraryVariables(identifierType.getType(), compilerContext, 0);
+            if (erased != identifierType.getType()) {
+                identifierType = JTypePattern.of(erased);
+            }
+        }
         applyDeclareTokenType(node.getIdentifierToken(), identifierType, compilerContext);
         node.setEffectiveIdentifierType(identifierType.getType());
     }

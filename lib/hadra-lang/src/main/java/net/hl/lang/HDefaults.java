@@ -298,12 +298,19 @@ public class HDefaults {
         }
     }
 
+    /** like {@link #println(Object)} without the line end */
+    public static void print(Object any) {
+        System.out.print(format(any));
+    }
+
     public static void println(Object any) {
         System.out.println(format(any));
     }
 
     public static void println(Object... any) {
-        if(any!=null && any.length>0) {
+        if (any == null || any.length == 0) {
+            System.out.println();// `println()` ends the line
+        } else {
             for (int i = 0; i < any.length - 1; i++) {
                 System.out.print(format(any[i]));
             }

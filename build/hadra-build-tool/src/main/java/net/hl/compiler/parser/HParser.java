@@ -257,7 +257,8 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                 JToken endToken = next();
                 if (endToken.id() == HTokenId.RIGHT_PARENTHESIS) {
                     JToken parsEnd = peek();
-                    HNode toCast = parseExpression(options);
+                    // a cast binds like a prefix operator: `(Int) c + 1` casts `c`, not `c + 1`
+                    HNode toCast = parseExpressionBinary(context().operators().getOperatorPrecedence(net.thevpc.jeep.JOperator.prefix("-")), options);
                     if (toCast != null) {
                         return getNodeFactory().createPrefixParenthesisNode(expr, toCast,
                                 new JNodeTokens()
