@@ -75,8 +75,11 @@ public class HStage03Indexer extends AbstractHStage {
         }
         for (JCompilationUnit compilationUnit : project.getCompilationUnits()) {
             HNBlock ast = (HNBlock) compilationUnit.getAst();
+            // a file that declared its own `package a.b;` (the backend takes one header per project) keeps it for its types
+            String own = net.hl.compiler.parser.HDialectV1.declaredPackage(compilationUnit.getSource().text());
+            String ownName = own == null ? null : net.hl.compiler.utils.HSharedUtils.resolvePackageName(own);
             for (HNDeclareType classDeclaration : ast.findDeclaredTypes()) {
-                classDeclaration.setMetaPackageName(project.getMetaPackageType().getMetaPackage());
+                classDeclaration.setMetaPackageName(ownName != null ? ownName : project.getMetaPackageType().getMetaPackage());
             }
             indexer.indexSource(compilationUnit, clog);
         }
