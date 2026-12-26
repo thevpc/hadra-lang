@@ -1,0 +1,517 @@
+package net.thevpc.nlsp.hadra;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import net.hl.compiler.lsp.HLSPCompiler;
+import net.thevpc.nlsp.api.CompletionItem;
+import net.thevpc.nlsp.api.CompletionItemKind;
+import net.thevpc.nlsp.api.CompletionSupport;
+import net.thevpc.nlsp.api.DefinitionSupport;
+import net.thevpc.nlsp.api.Diagnostic;
+import net.thevpc.nlsp.api.DiagnosticSeverity;
+import net.thevpc.nlsp.api.DocumentSymbol;
+import net.thevpc.nlsp.api.FormatSupport;
+import net.thevpc.nlsp.api.Hover;
+import net.thevpc.nlsp.api.HoverSupport;
+import net.thevpc.nlsp.api.Location;
+import net.thevpc.nlsp.api.Position;
+import net.thevpc.nlsp.api.Range;
+import net.thevpc.nlsp.api.ReferenceSupport;
+import net.thevpc.nlsp.api.RenameSupport;
+import net.thevpc.nlsp.api.SemanticToken;
+import net.thevpc.nlsp.api.SemanticTokensSupport;
+import net.thevpc.nlsp.api.SymbolKind;
+import net.thevpc.nlsp.api.SymbolSupport;
+import net.thevpc.nlsp.api.TextDocument;
+import net.thevpc.nlsp.api.TextEdit;
+import net.thevpc.nlsp.api.WorkspaceEdit;
+
+/**
+ * HadraLang (HL) support backed by {@link HLSPCompiler} (the Hadra compiler
+ * AST, resolved elements and index). The LSP layer only converts compiler
+ * results to LSP value types.
+ */
+public class HadraFormatSupport implements FormatSupport, SymbolSupport, DefinitionSupport,
+        CompletionSupport, ReferenceSupport, RenameSupport, HoverSupport, SemanticTokensSupport {
+
+    @Override
+    public List<String> languageIds() {
+        return List.of("hl", "hadra", "hadra-lang", "text/x-hl");
+    }
+
+    @Override
+    public List<String> filePatterns() {
+        return List.of("*.hl");
+    }
+
+    @Override
+    public String displayName() {
+        return "HadraLang";
+    }
+
+    private static HLSPCompiler.Snapshot compile(TextDocument document, HadraProjectState state) {
+        List<HLSPCompiler.Source> sources = new ArrayList<>();
+        if (state != null) {
+            for (HadraProjectState.ProjectFile pf : state.projectFiles(document)) {
+                if (pf.uri != null && !pf.uri.equals(document.uri())) {
+                    sources.add(new HLSPCompiler.Source(pf.uri, pf.document.text()));
+                }
+            }
+        }
+        sources.add(new HLSPCompiler.Source(document.uri(), document.text()));
+        return HLSPCompiler.compile(HadraLanguageHolder.get(), sources,
+                state == null ? document.uri() : state.rootId());
+    }
+
+    @Override
+    public List<Diagnostic> diagnose(TextDocument document) {
+        String text = document == null ? "" : document.text();
+        if (text == null || text.isBlank()) {
+            return Collections.emptyList();
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            List<Diagnostic> diagnostics = new ArrayList<>();
+            Set<String> seen = new LinkedHashSet<>();
+            for (HLSPCompiler.Diagnostic d : snapshot.diagnosticsFor(document.uri())) {
+                DiagnosticSeverity severity = d.error ? DiagnosticSeverity.ERROR : DiagnosticSeverity.WARNING;
+                Range range = range(document, d.start, d.end);
+                String code = d.code == null || d.code.isBlank() ? "HL_ERROR" : d.code;
+                String key = severity + "|" + range + "|" + code + "|" + d.message;
+                if (seen.add(key)) {
+                    diagnostics.add(new Diagnostic(range, severity, code, "nlsp-hadra", d.message));
+                }
+            }
+            diagnostics.sort(Comparator
+                    .comparingInt((Diagnostic d) -> d.range().start().line())
+                    .thenComparingInt(d -> d.range().start().character())
+                    .thenComparing(Diagnostic::code)
+                    .thenComparing(Diagnostic::message));
+            return diagnostics;
+        } catch (Throwable error) {
+            String message = error.getMessage();
+            if (message == null || message.isBlank()) {
+                message = error.getClass().getName();
+            }
+            return List.of(new Diagnostic(document.range(0, Math.min(1, document.length())),
+                    DiagnosticSeverity.ERROR, "HL_INTERNAL", "nlsp-hadra",
+                    "HadraLang compiler failure: " + message));
+        }
+    }
+
+    @Override
+    public List<DocumentSymbol> documentSymbols(TextDocument document) {
+        String text = document == null ? "" : document.text();
+        if (text == null || text.isBlank()) {
+            return Collections.emptyList();
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            List<HLSPCompiler.Symbol> symbols = snapshot.documentSymbols(document.uri());
+            Map<String, List<HLSPCompiler.Symbol>> children = new LinkedHashMap<>();
+            Set<String> ids = new LinkedHashSet<>();
+            for (HLSPCompiler.Symbol s : symbols) {
+                ids.add(s.id);
+            }
+            List<HLSPCompiler.Symbol> roots = new ArrayList<>();
+            for (HLSPCompiler.Symbol s : symbols) {
+                if (s.parentId != null && ids.contains(s.parentId)) {
+                    children.computeIfAbsent(s.parentId, k -> new ArrayList<>()).add(s);
+                } else {
+                    roots.add(s);
+                }
+            }
+            roots.sort(Comparator.comparingInt((HLSPCompiler.Symbol s) -> s.selectionStart));
+            List<DocumentSymbol> result = new ArrayList<>();
+            for (HLSPCompiler.Symbol root : roots) {
+                result.add(toDocumentSymbol(document, root, children));
+            }
+            return result;
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static DocumentSymbol toDocumentSymbol(TextDocument document, HLSPCompiler.Symbol symbol,
+                                                   Map<String, List<HLSPCompiler.Symbol>> children) {
+        List<DocumentSymbol> childSymbols = new ArrayList<>();
+        List<HLSPCompiler.Symbol> nested = children.get(symbol.id);
+        if (nested != null) {
+            nested.sort(Comparator.comparingInt((HLSPCompiler.Symbol s) -> s.selectionStart));
+            for (HLSPCompiler.Symbol child : nested) {
+                childSymbols.add(toDocumentSymbol(document, child, children));
+            }
+        }
+        Range range = range(document, symbol.start, symbol.end);
+        Range selection = range(document, symbol.selectionStart, symbol.selectionEnd);
+        return new DocumentSymbol(symbol.name, symbol.detail, symbolKind(symbol.kind),
+                range, selection, childSymbols);
+    }
+
+    private static SymbolKind symbolKind(String kind) {
+        if (kind == null) {
+            return SymbolKind.CLASS;
+        }
+        switch (kind) {
+            case "class":
+                return SymbolKind.CLASS;
+            case "interface":
+                return SymbolKind.INTERFACE;
+            case "enum":
+                return SymbolKind.ENUM;
+            case "struct":
+                return SymbolKind.STRUCT;
+            case "method":
+            case "function":
+                return SymbolKind.METHOD;
+            case "constructor":
+                return SymbolKind.CONSTRUCTOR;
+            case "field":
+                return SymbolKind.FIELD;
+            case "variable":
+            case "parameter":
+                return SymbolKind.VARIABLE;
+            default:
+                return SymbolKind.CLASS;
+        }
+    }
+
+    @Override
+    public List<Location> definition(TextDocument document, Position position) {
+        if (document == null || position == null) {
+            return Collections.emptyList();
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            HLSPCompiler.Symbol target = snapshot.symbolAt(document.uri(), document.offsetAt(position));
+            if (target == null) {
+                return Collections.emptyList();
+            }
+            TextDocument targetDoc = documentFor(document, snapshot, target.sourceName);
+            if (targetDoc == null) {
+                return Collections.emptyList();
+            }
+            return List.of(new Location(target.sourceName,
+                    range(targetDoc, target.selectionStart, target.selectionEnd)));
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public List<Location> references(TextDocument document, Position position, boolean includeDeclaration) {
+        if (document == null || position == null) {
+            return Collections.emptyList();
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            HLSPCompiler.Symbol target = snapshot.symbolAt(document.uri(), document.offsetAt(position));
+            if (target == null) {
+                return Collections.emptyList();
+            }
+            List<Location> locations = new ArrayList<>();
+            Set<String> seen = new LinkedHashSet<>();
+            for (HLSPCompiler.Occurrence occ : snapshot.occurrencesOf(target.id, includeDeclaration)) {
+                TextDocument occDoc = documentFor(document, snapshot, occ.sourceName);
+                if (occDoc == null) {
+                    continue;
+                }
+                Range range = range(occDoc, occ.start, occ.end);
+                String key = occ.sourceName + ":" + range.start().line() + ":"
+                        + range.start().character() + "-" + range.end().line() + ":"
+                        + range.end().character();
+                if (seen.add(key)) {
+                    locations.add(new Location(occ.sourceName, range));
+                }
+            }
+            locations.sort(Comparator
+                    .comparing(Location::uri)
+                    .thenComparingInt(l -> l.range().start().line())
+                    .thenComparingInt(l -> l.range().start().character()));
+            return locations;
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public WorkspaceEdit rename(TextDocument document, Position position, String newName) {
+        if (document == null || position == null || !isValidIdentifier(newName)) {
+            return null;
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            HLSPCompiler.Symbol target = snapshot.symbolAt(document.uri(), document.offsetAt(position));
+            if (target == null) {
+                return null;
+            }
+            Map<String, List<TextEdit>> changes = new LinkedHashMap<>();
+            for (HLSPCompiler.Occurrence occ : snapshot.occurrencesOf(target.id, true)) {
+                TextDocument occDoc = documentFor(document, snapshot, occ.sourceName);
+                if (occDoc == null) {
+                    continue;
+                }
+                changes.computeIfAbsent(occ.sourceName, k -> new ArrayList<>())
+                        .add(new TextEdit(range(occDoc, occ.start, occ.end), newName));
+            }
+            if (changes.isEmpty()) {
+                return null;
+            }
+            return new WorkspaceEdit(changes);
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    @Override
+    public Hover hover(TextDocument document, Position position) {
+        if (document == null || position == null) {
+            return null;
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            int offset = document.offsetAt(position);
+            HLSPCompiler.Occurrence occurrence = snapshot.occurrenceAt(document.uri(), offset);
+            HLSPCompiler.Symbol target = snapshot.symbolAt(document.uri(), offset);
+            if (target == null) {
+                return null;
+            }
+            StringBuilder md = new StringBuilder();
+            md.append("```hadra\n");
+            if (target.detail == null || target.detail.isEmpty()) {
+                md.append(target.name);
+            } else {
+                md.append(target.detail);
+            }
+            md.append("\n```");
+            if (target.ownerType != null && !target.ownerType.isBlank()) {
+                md.append("\n\nOwner: `").append(target.ownerType).append("`");
+            }
+            if (target.returnType != null && !target.returnType.isBlank()
+                    && !"void".equals(target.returnType)) {
+                md.append("\n\nType: `").append(target.returnType).append("`");
+            }
+            Range hoverRange = occurrence != null
+                    ? range(document, occurrence.start, occurrence.end)
+                    : wordRange(document, offset);
+            return new Hover(md.toString(), hoverRange);
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    @Override
+    public List<SemanticToken> semanticTokens(TextDocument document) {
+        if (document == null) {
+            return Collections.emptyList();
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            List<SemanticToken> result = new ArrayList<>();
+            for (HLSPCompiler.Token token : snapshot.tokens(document.uri())) {
+                String type = null;
+                List<String> modifiers = Collections.emptyList();
+                if ("identifier".equals(token.kind)) {
+                    HLSPCompiler.Occurrence occurrence =
+                            snapshot.occurrenceAt(document.uri(), token.start);
+                    HLSPCompiler.Symbol symbol = snapshot.symbolAt(document.uri(), token.start);
+                    if (symbol == null) {
+                        continue;
+                    }
+                    if (occurrence != null && occurrence.start == token.start
+                            && occurrence.end == token.end && occurrence.declaration) {
+                        modifiers = List.of("declaration");
+                    }
+                    type = semanticType(symbol.kind);
+                } else {
+                    switch (token.kind) {
+                        case "keyword":
+                        case "comment":
+                        case "string":
+                        case "number":
+                        case "operator":
+                        case "separator":
+                            type = token.kind;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                if (type == null) {
+                    continue;
+                }
+                Range range = range(document, token.start, token.end);
+                result.add(new SemanticToken(range, type, modifiers));
+            }
+            return result;
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static String semanticType(String kind) {
+        if (kind == null) {
+            return "variable";
+        }
+        switch (kind) {
+            case "class":
+                return "class";
+            case "interface":
+                return "interface";
+            case "enum":
+                return "enum";
+            case "struct":
+                return "struct";
+            case "method":
+            case "constructor":
+                return "method";
+            case "function":
+                return "function";
+            case "field":
+                return "property";
+            case "parameter":
+                return "parameter";
+            case "variable":
+                return "variable";
+            default:
+                return "variable";
+        }
+    }
+
+    private static Range wordRange(TextDocument document, int offset) {
+        String text = document.text();
+        int at = Math.max(0, Math.min(offset, text.length()));
+        int start = at;
+        while (start > 0 && Character.isJavaIdentifierPart(text.charAt(start - 1))) {
+            start--;
+        }
+        int end = at;
+        while (end < text.length() && Character.isJavaIdentifierPart(text.charAt(end))) {
+            end++;
+        }
+        return range(document, start, end);
+    }
+
+    @Override
+    public List<CompletionItem> complete(TextDocument document, Position position) {
+        if (document == null || position == null) {
+            return Collections.emptyList();
+        }
+        try {
+            HadraProjectState state = HadraProjects.stateFor(document);
+            HLSPCompiler.Snapshot snapshot = compile(document, state);
+            Map<String, CompletionItem> result = new LinkedHashMap<>();
+            for (HLSPCompiler.CompletionItem item : snapshot.complete(document.uri(), document.offsetAt(position))) {
+                if (item == null || item.label == null || item.label.isEmpty()) {
+                    continue;
+                }
+                CompletionItem converted = new CompletionItem(item.label,
+                        item.detail == null || item.detail.isEmpty() ? null : item.detail,
+                        item.insertText == null || item.insertText.isEmpty() ? item.label : item.insertText,
+                        completionKind(item.kind),
+                        item.documentation == null || item.documentation.isEmpty() ? null : item.documentation);
+                result.putIfAbsent(converted.kind() + "|" + converted.label() + "|" + converted.insertText(), converted);
+            }
+            return new ArrayList<>(result.values());
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static CompletionItemKind completionKind(String kind) {
+        if (kind == null) {
+            return CompletionItemKind.TEXT;
+        }
+        switch (kind) {
+            case "class":
+            case "struct":
+                return CompletionItemKind.CLASS;
+            case "interface":
+                return CompletionItemKind.INTERFACE;
+            case "enum":
+                return CompletionItemKind.ENUM;
+            case "method":
+            case "function":
+                return CompletionItemKind.METHOD;
+            case "constructor":
+                return CompletionItemKind.CONSTRUCTOR;
+            case "field":
+                return CompletionItemKind.FIELD;
+            case "variable":
+            case "parameter":
+                return CompletionItemKind.VARIABLE;
+            case "keyword":
+                return CompletionItemKind.KEYWORD;
+            case "module":
+            case "package":
+                return CompletionItemKind.MODULE;
+            default:
+                return CompletionItemKind.TEXT;
+        }
+    }
+
+    private static TextDocument documentFor(TextDocument current, HLSPCompiler.Snapshot snapshot,
+                                             String sourceName) {
+        if (sourceName == null) {
+            return null;
+        }
+        if (sourceName.equals(current.uri())) {
+            return current;
+        }
+        String text = snapshot.sourceText(sourceName);
+        return text == null ? null : new TextDocument(sourceName, "hl", 0, text);
+    }
+
+    private static Range range(TextDocument document, int start, int end) {
+        int len = document.length();
+        int s = Math.max(0, Math.min(start, len));
+        int e = Math.max(s, Math.min(end, len));
+        if (e <= s) {
+            e = Math.min(len, s + 1);
+            if (e <= s) {
+                return document.range(0, 0);
+            }
+        }
+        return document.range(s, e);
+    }
+
+    private static boolean isValidIdentifier(String name) {
+        if (name == null || name.isEmpty()) {
+            return false;
+        }
+        char first = name.charAt(0);
+        if (!(Character.isJavaIdentifierStart(first) || first == '$' || first == '_')) {
+            return false;
+        }
+        for (int i = 1; i < name.length(); i++) {
+            if (!(Character.isJavaIdentifierPart(name.charAt(i)) || name.charAt(i) == '$')) {
+                return false;
+            }
+        }
+        return !KEYWORDS.contains(name);
+    }
+
+    private static final Set<String> KEYWORDS = Set.of(
+            "abstract", "break", "case", "catch", "class", "const", "continue", "constructor",
+            "default", "do", "else", "enum", "extends", "false", "final", "finally", "for",
+            "fun", "if", "implements", "import", "init", "instanceof", "interface", "is",
+            "native", "new", "null", "operator", "package", "private", "protected", "public",
+            "record", "return", "static", "strictfp", "struct", "super", "switch",
+            "synchronized", "this", "throw", "transient", "true", "try", "val", "var",
+            "void", "volatile", "while"
+    );
+}

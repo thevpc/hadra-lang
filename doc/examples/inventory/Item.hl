@@ -1,0 +1,11 @@
+package inv.shop:inventory;
+
+class Item(String sku, String name, int qty, double price) {
+    fun double value() -> qty * price;
+    fun boolean low(int threshold) -> qty < threshold;
+    fun String toString() -> $"${sku} ${name} x${qty} @${price}";
+}
+
+interface Described {
+    fun String describe();
+}

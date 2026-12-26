@@ -586,6 +586,13 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         Set<String> all = new HashSet<>();
         all.add(name);
         switch (name) {
+            case "if":
+            case "ifElse": {
+                // `if` is redefinable per condition type; Java has no method called if
+                all.add("if");
+                all.add("ifElse");
+                break;
+            }
             case "+":
             case "plus": {
                 all.add(HExtensionNames.PLUS_SHORT);
@@ -1085,7 +1092,9 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             case "<<=":
             case ">>=":
             case ">>>=": {
-                if (binaryOp && args[0].getType().isPrimitive() && args[1].getType().isPrimitive()) {
+                if (binaryOp && args[0].getType().isPrimitive()
+                        && (args[1].getType().isPrimitive() || isBoxedPrimitive(args[1].getType()))) {
+                    // Java unboxes the right side of `int s += Integer`
                     return new PrimitiveCompoundAssignInvokable(getContext().types(), name, args[0].getType());
                 }
                 break;
@@ -1790,13 +1799,18 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             }
             if (countMethods.size() > 0) {
                 List<JInvokable> possibleMethods = new ArrayList<>();
+                java.util.Set<String> seenMethods = new java.util.HashSet<>();
                 for (HNElement v : countMethods) {
                     HNElementMethod m = (HNElementMethod) v;
                     JInvokable invokable = m.getInvokable();
                     if (invokable == null) {
                         throw new HMissingLinkageException();
                     }
-                    possibleMethods.add(invokable);
+                    // the same method reached twice (own class and implicit `this`) is one candidate, not an ambiguity
+                    String key = (invokable instanceof JMethod ? ((JMethod) invokable).getDeclaringType().getName() : "") + "#" + invokable.getSignature();
+                    if (seenMethods.add(key)) {
+                        possibleMethods.add(invokable);
+                    }
                 }
                 JInvokable[] ts = possibleMethods.toArray(new JInvokable[0]);
                 try {
@@ -1946,8 +1960,8 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             JTypesSPI typesSPI = (JTypesSPI) types;
             return typesSPI.createVarType0(
                     v.name(),
-                    lookupTypeOrVariableOrNull(v.getLowerBound()),
-                    lookupTypeOrVariableOrNull(v.getUpperBound()),
+                    lookupTypeOrVariableOrNull(v.getLowerBound() == null ? new JTypeName[0] : v.getLowerBound()),
+                    lookupTypeOrVariableOrNull(v.getUpperBound() == null ? new JTypeName[0] : v.getUpperBound()),
                     dec
             );
         }
@@ -2070,7 +2084,18 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                 }
             }
         }
-        JType c = types.forNameOrNull(name);
+        JType c = null;
+        if (name.indexOf('.') < 0) {
+            // a class of the project's own package beats an on-demand import, as in Java (`Stack` here, not java.util.Stack)
+            String pkg = project().getMetaPackageType() == null ? null : project().getMetaPackageType().getFullPackage();
+            if (pkg != null && !pkg.isEmpty()) {
+                c = types.forNameOrNull(pkg + "." + name);
+                if (c != null) {
+                    return c;
+                }
+            }
+        }
+        c = types.forNameOrNull(name);
         if (c != null) {
             return c;
         }
@@ -2271,9 +2296,13 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         return HNodeUtils.nextNameFromUserProperty(t, n);
     }
 
+    private int tempVarCounter;
+
     public String nextVarName2(String n, JNode node) {
         if (n == null) {
-            n = "_$V";
+            // the block that received the counter may be a fresh one per statement: the counter lives in the context, so two
+            // destructurings of one method never share a temporary
+            return "_$V" + (++tempVarCounter);
         }
         return HNodeUtils.nextNameFromUserProperty(node, n);
     }
@@ -2489,6 +2518,28 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                         if (arguments != null) {
                             for (HNDeclareIdentifier argument : arguments) {
                                 fillFields(name, dt, result, argument);
+                            }
+                        }
+                        // a field of a superclass is visible by its simple name, unless the class (or a nearer scope) has one
+                        boolean found = false;
+                        for (HNElement r : result) {
+                            if (r.getKind() == HNElementKind.FIELD || r.getKind() == HNElementKind.LOCAL_VAR) {
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found && !requireStatic) {
+                            for (JType st = dt.getSuperType(); st != null && !found; st = st.getSuperType()) {
+                                JField inherited;
+                                try {
+                                    inherited = st.getDeclaredField(name);
+                                } catch (JEvalException notThere) {
+                                    inherited = null;
+                                }
+                                if (inherited != null) {
+                                    result.add(new HNElementField(inherited));
+                                    found = true;
+                                }
                             }
                         }
                     }
@@ -3096,6 +3147,35 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         return new HNTypeToken(getContext().types().forName(name), null);
     }
 
+    /** the signature of a constructor of `owner`: its parameters may be typed with the owner's own type variables (class Box<T>(T value)) */
+    public JSignature signature(JNameSignature sig, JType owner) {
+        JTypeName[] names = sig.argTypes();
+        JType[] resolved = new JType[names.length];
+        for (int i = 0; i < names.length; i++) {
+            boolean usesVariable = false;
+            for (JTypeVariable v : owner.getTypeParameters()) {
+                if (names[i].toString().matches(".*\\b" + java.util.regex.Pattern.quote(v.getName()) + "\\b.*")) {
+                    usesVariable = true;
+                }
+            }
+            if (usesVariable) {
+                resolved[i] = ScopedTypeNames.resolve(names[i], n -> {
+                    for (JTypeVariable v : owner.getTypeParameters()) {
+                        if (v.getName().equals(n)) {
+                            return v;
+                        }
+                    }
+                    return null;
+                }, n -> lookupTypeOrNull(n), types());
+            } else {
+                // any other name is looked up as in any signature (imports, same project, package)
+                JType t = lookupTypeOrNull(names[i]);
+                resolved[i] = t != null ? t : types().forName(names[i]);
+            }
+        }
+        return JSignature.of(sig.name(), resolved, sig.isVarArgs());
+    }
+
     public JSignature signature(JNameSignature sig) {
         // resolved in scope: a parameter may be typed with a type parameter of the enclosing class (init(T v))
         JTypeName[] names = sig.argTypes();
@@ -3276,13 +3356,32 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             requireStatic = isStaticContext();
         }
 
-        HNElement hnElement = lookupElement(onError, name,
+        HNElement hnElement = lookupElement(dotBase == null && !"$this".equals(name) ? JOnError.NULL : onError, name,
                 dotBaseType,
                 arguments == null ? null : argTypes.toArray(new JTypePattern[0]),
                 requireStatic,
                 lhs,
                 fromNode, location,
                 failInfo);
+        if (hnElement == null && dotBase == null && !"$this".equals(name)) {
+            // the body of an extension function (`fun Bool String.isBlank() -> length() == 0`): what is not found in scope is a member of the receiver
+            HNElement receiver = receiverOfExtension(fromNode != null ? fromNode : getNode(), location);
+            if (receiver != null) {
+                HNIdentifier thisNode = new HNIdentifier(JTokenUtils.createTokenIdPointer(location, "$this"));
+                thisNode.setElement(receiver);
+                HNElement viaReceiver = lookupElement(JOnError.NULL, name, thisNode, arguments, lhs, location, fromNode, null);
+                if (viaReceiver != null) {
+                    return viaReceiver;
+                }
+            }
+            hnElement = lookupElement(onError, name,
+                    dotBaseType,
+                    arguments == null ? null : argTypes.toArray(new JTypePattern[0]),
+                    requireStatic,
+                    lhs,
+                    fromNode, location,
+                    failInfo);
+        }
         if (hnElement != null) {
             if (hnElement.getKind() == HNElementKind.METHOD) {
                 HNElementMethod m = (HNElementMethod) hnElement;
@@ -3296,6 +3395,20 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             }
         }
         return hnElement;
+    }
+
+    /** the element of the `$this` parameter of the extension function around {@code node}, or null */
+    private HNElement receiverOfExtension(JNode node, JToken location) {
+        for (JNode n = node; n != null; n = n.getParentNode()) {
+            if (n instanceof HNDeclareInvokable) {
+                HNDeclareInvokable f = (HNDeclareInvokable) n;
+                if (!f.getArguments().isEmpty() && "$this".equals(HNodeUtils.flattenNames(f.getArguments().get(0).getIdentifierToken())[0])) {
+                    return lookupElement(JOnError.NULL, "$this", (HNode) null, (HNode[]) null, false, location, node, null);
+                }
+                return null;
+            }
+        }
+        return null;
     }
 
     private HNElement lookupElementWithBase(JOnError onError, String name,
@@ -3382,9 +3495,40 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                     return new HNElementField(jField);
                 }
             }
+            // an extension function of the project (`fun Bool String.isBlank()` is the module function isBlank(String)): `s.isBlank()` calls it
+            if (!lhs && fromNode != null) {
+                JTypePattern[] withBase = JeepUtils.arrayAppend(JTypePattern.class, dotBaseType, argTypes == null ? new JTypePattern[0] : argTypes);
+                HNElement ext = lookupElementNoBaseOne(JOnError.NULL, name, withBase, false, false, location, fromNode, null, new FindMatchFailInfo("symbol"));
+                if (ext instanceof HNElementMethod && ((HNElementMethod) ext).getInvokable() != null) {
+                    HNElementMethod method = (HNElementMethod) ext;
+                    method.setArg0Kind(HNElementMethod.Arg0Kind.FIRST_ARG);
+                    method.setArg0Type(dotBaseType);
+                    return method;
+                }
+            }
             failInfo.fail(onError, getLog(), location);
             return null;
         }
+    }
+
+    /**
+     * A function visible from the current node (module functions, imports) called with arguments known only by type, as a
+     * hook of a control construct is (there are no nodes for the lazy branches). Tries each name in order.
+     */
+    public JMethod lookupHookFunction(String[] names, JTypePattern[] argTypes, JToken location, JNode fromNode) {
+        for (String name : names) {
+            HNElement e = lookupElement(JOnError.NULL, name, null, argTypes, isStaticContext(), false, fromNode, location, null);
+            if (e instanceof HNElementMethod && ((HNElementMethod) e).getInvokable() != null) {
+                JInvokable inv = ((HNElementMethod) e).getInvokable();
+                if (inv instanceof net.thevpc.jeep.impl.functions.JMethodInvocationFunction) {
+                    inv = ((net.thevpc.jeep.impl.functions.JMethodInvocationFunction) inv).getMethod();
+                }
+                if (inv instanceof JMethod) {
+                    return (JMethod) inv;
+                }
+            }
+        }
+        return null;
     }
 
     private HNElement lookupElement(JOnError onError, String methodName,
@@ -3662,4 +3806,19 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         }
     }
 
+
+    private static boolean isBoxedPrimitive(JType t) {
+        switch (t.getName()) {
+            case "java.lang.Integer":
+            case "java.lang.Long":
+            case "java.lang.Short":
+            case "java.lang.Byte":
+            case "java.lang.Character":
+            case "java.lang.Float":
+            case "java.lang.Double":
+            case "java.lang.Boolean":
+                return true;
+        }
+        return false;
+    }
 }

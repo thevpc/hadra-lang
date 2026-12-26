@@ -1,0 +1,260 @@
+# NLSP HadraLang support — design note
+
+Status: implementation design for Phase 7.
+
+## 1. Goal and scope
+
+Provide a plugin (`net.thevpc.nlsp:lsp-hadra#1.0.0.0`) for HadraLang (`.hl`)
+that runs inside the NLSP host and serves:
+
+1. diagnostics and document symbols;
+2. definition and completion;
+3. references and rename.
+
+The plugin lives under `hadra-lang/ide-support/lsp-hadra` (the table in the
+NLSP plan assigns HadraLang support to the hadra-lang repository). It uses the
+`hadra-build-tool` compiler and evolves with it; compiler changes needed for
+LSP compliance (declaration metadata, completion hardening, the `HLSPCompiler`
+snapshot API) belong in `hadra-build-tool` rather than in a parallel parser in
+the plugin.
+
+The implemented language is the compiler's **legacy dialect** (the one in
+`build/hadra-build-tool/src/test/resources/.../success`). The standard dialect
+in `doc/spec/HL-GRAMMAR.md` is not parsed by the current compiler and is not
+invented by the LSP layer.
+
+Out of scope: hot reload, debugging, a native IntelliJ PSI parser, publishing,
+and Java generation/compilation from the LSP server.
+
+## 2. Compiler dependencies and Java baseline
+
+The plugin depends on:
+
+- `net.thevpc.nlsp:lsp-api:1.0.0.0` (provided by the host);
+- `net.thevpc.hl:hadra-build-tool:1.2.0.0` (parser, stages, indexer,
+  completion, AST, tokenizer);
+- the transitive `jeep` tokenizer/AST library and `hadra-lang` runtime library
+  required by those artifacts.
+
+Nuts is provided by the host and is excluded from the plugin's transitive
+dependency set so class identity is not duplicated across class loaders.
+The plugin is compiled with Java 17 (the host/plugin baseline); existing
+Hadra/Jep artifacts stay on their current baseline.
+
+The compiler's `HCompilerLog` prints through a Nuts session and `HL.compile()`
+prints a build-tool banner/footer. The plugin does not call `HL.compile()` for
+the LSP path. Instead `HLSPCompiler` (in `hadra-build-tool`) runs the same
+front-end stages on an `HProject` with a silent `DefaultJCompilerLog` subclass
+and only the `RESOLVED_AST` task. No file generation, Java compilation or
+execution runs in the language server. All errors are contained and never leak
+to stdout; the host keeps stdout exclusively for LSP.
+
+## 3. File recognition
+
+- Language ids: `hl`, `hadra`, `hadra-lang`, `text/x-hl`.
+- File patterns: `*.hl`.
+- Plugin artifact: `net.thevpc.nlsp:lsp-hadra#1.0.0.0`.
+- Built-in plugin defaults in the host include this artifact alongside
+  `lsp-tson` and `lsp-noapi`.
+
+## 4. Analysis architecture
+
+### 4.1 Compiler-backed model
+
+The LSP is a thin adapter over the Hadra compiler. All language knowledge
+comes from `net.hl.compiler.lsp.HLSPCompiler` in `hadra-build-tool`:
+
+- `HLSPCompiler.compile(...)` runs the real Hadra parser and stages 02–05
+  (`HStage02Preprocessor`, `HStage03Indexer`, `HStage04DefinitionResolver`,
+  `HStage05CallResolver`) with a silent log, then builds a snapshot from the
+  compiler AST, resolved `HNElement`s, tokens and index;
+- the snapshot exposes compiler diagnostics, symbols, identifier occurrences
+  (declaration and reference ranges), definition/reference lookup, completion,
+  hover data and compiler-tokenized semantic tokens;
+- `lsp-hadra` only converts those results to `lsp-api` value types. It does not
+  reimplement tokenization, parsing, scoping or type resolution.
+
+Because HadraLang is still evolving, this boundary is deliberate: when the
+compiler adds a construct, changes syntax or improves resolution, `lsp-hadra`
+picks it up through the compiler snapshot rather than through a parallel
+parser. The compiler API is the place to add incremental/IDE features.
+
+Compiler-side enhancements made for this phase:
+
+- `HLSPCompiler` / `HLSPCompiler.Snapshot`: IDE model built from the compiler
+  parser, stages, AST and element/type index (symbols, occurrences,
+  definition, references, rename support, completion, tokens);
+- resolved source-field elements now carry their declaration token/source
+  (`HStage04DefinitionResolver`);
+- `HCompletion` no longer aborts on synthetic/lambda child token ranges; it
+  returns proposals instead of logging a severe internal error.
+
+### 4.2 Diagnostics
+
+Diagnostics come from the compiler log entries with level `WARNING` or above;
+`INFO` entries (stage/indexing progress) are ignored. Each `JSourceMessage` is
+converted to a `Diagnostic` with:
+
+- severity: `ERROR` for `SEVERE`, `WARNING` for `WARNING`;
+- code: compiler message id (`S044`, `X400`, ...) or a fallback `HL_ERROR`;
+- source: `nlsp-hadra`;
+- range: `JTextSourceToken` character offsets clamped to the document, or the
+  first character as a last resort when the compiler gives no token.
+
+Messages are sorted by position and deduplicated by `(range, code, message)`.
+The parser is run on the current text, so errors for invalid syntax have exact
+ranges. Semantic errors (unresolved symbols, type mismatches) come from stages
+04/05. If a stage stops early because parsing failed, parser diagnostics are
+still returned.
+
+The compiler analysis parses and resolves the current document (together with
+the project's other `.hl` files when available) so cross-file symbols and
+overridable constructs are seen by stages 03–05. Diagnostics are filtered to
+the current document.
+
+### 4.3 Project indexing
+
+The LSP host passes a `TextDocument` (URI/version/text) to plugins and has no
+workspace-wide document event in the current API. The Hadra plugin keeps a
+lightweight per-project source cache keyed by an inferred project root:
+
+- The root is inferred from the document URI: walk up looking for
+  `src/main/hl`; otherwise use the document's sibling directory (examples,
+  standalone scripts). Test/non-file URIs keep an in-memory single-document
+  root.
+- On demand, collect `.hl` files under the root (prefer `src/main/hl` when it
+  exists; skip `target`, `.git`, `.idea`, `build`, `out`). Each file is cached
+  by path with `(lastModified, size)` and read directly; the currently open
+  document text always overrides the disk version.
+- Every compiler snapshot receives the complete project source list (with the
+  current document last/winning), so `HConstructRegistry` sees all construct
+  declarations and the compiler index/stages see sibling types, functions and
+  methods. Compiler diagnostics are filtered back to the current document and
+  occurrences keep the source name for cross-file definition/references/rename.
+- Indexing stays serialized per source cache and never blocks other languages
+  with global host locks. The compiler snapshot itself builds its in-memory
+  `HIndexerImpl`/SDK index; moving that cache into a long-lived incremental
+  compiler index is a compiler-side evolution point (the LSP call surface does
+  not change).
+
+### 4.4 Overridable control structures
+
+Hadra does not treat `if`, `while`, `for`, `switch`, `try`, etc. as fixed
+keywords at the semantic level. The standard dialect and user code can add or
+override constructs:
+
+- `@construct` functions (for example `retry 3 { ... } else { ... }`) and
+  `@quantifier` functions (`sum(i : 1..n) -> ...`) are discovered by the
+  compiler's `HConstructRegistry` text scan over project source files; the
+  parser uses that registry, and stages 04/05 lower constructs into calls or
+  inline expansions.
+- Hook-based overrides use ordinary functions such as `ifElse`, `whileDo`,
+  `forEach`, `caseOf`, `using`/`tryWith` selected by the compiler type
+  resolver.
+
+Consequences for the LSP:
+
+- **Diagnostics:** never reimplement control-flow parsing. `HLSPCompiler`
+  seeds `HConstructRegistry` with all project texts (current document
+  overriding disk) and runs the real compiler stages. Construct hooks and user
+  constructs are therefore parsed/resolved/diagnosed by the compiler itself.
+  Invalid or incomplete construct syntax gets compiler parser diagnostics.
+- **Symbols:** construct/quantifier declarations are ordinary AST `fun`
+  declarations and appear as functions/methods; standard control forms do not
+  create phantom symbols.
+- **Completion:** symbols come from the compiler snapshot (`HCompletion` plus
+  AST declarations indexed by the compiler); user `@construct` /
+  `@quantifier` functions and hook functions are included naturally.
+- **Definition/references/rename:** compiler AST identifier occurrences are
+  mapped to their resolved declaration symbols. Declaration tokens and
+  identifier uses of constructs (including a construct head whose name matches
+  the function, e.g. `retry 3 { ... }`) share the compiler declaration id, so
+  they resolve and rename together. `@construct("alias")` alias strings are
+  annotation arguments, not identifier tokens; renaming/aliasing annotation
+  strings is deferred. Linking keyword syntax (`if`) directly to a hook
+  (`ifElse`) also awaits compiler AST construct-lowering nodes being exposed by
+  the compiler API.
+
+### 4.5 Symbols
+
+Symbols are collected by `HLSPCompiler` while walking the compiler AST:
+classes/interfaces/enums/structs, functions/methods, constructors, fields,
+top-level variables and parameters/locals (with `outline` flag so document
+symbols show only declarations belonging to the outline). Ranges come from the
+compiler tokens; selection ranges cover the declaration name token. Type/owner
+and parent ids follow the AST hierarchy.
+
+### 4.6 Definition and completion
+
+- `definition` asks the compiler snapshot for the resolved symbol at the
+  identifier token containing the caret. Definitions come from compiler
+  `HNElement` declarations/locations or from compiler AST declaration maps
+  (types, methods, constructors, fields, locals, parameters), including
+  cross-file targets.
+- `completion` uses the compiler snapshot: `HCompletion` proposals for the
+  parsed `JCompilationUnit` are merged with compiler AST symbols matching the
+  typed prefix, compiler tokenizer keywords, and `HDefaults` standard-library
+  functions. No separate hand-written parser decides language syntax.
+
+### 4.7 References and rename
+
+- The compiler snapshot records every identifier occurrence with its resolved
+  declaration id (`HLSPCompiler.Occurrence`), including declaration tokens and
+  reference tokens across compilation units.
+- `references` resolves the symbol at the caret and returns all occurrences of
+  the same declaration id (optionally excluding declaration occurrences).
+- `rename` validates the new identifier, resolves the same compiler symbol and
+  emits `WorkspaceEdit` changes for all occurrence ranges grouped by source
+  URI. Comments and string literals are never included because only compiler
+  identifier tokens/AST nodes produce occurrences.
+
+### 4.8 Hover and semantic highlighting
+
+Both are also derived from the compiler snapshot:
+
+- `hover` resolves the compiler symbol at the caret and prints its compiler
+  declaration/signature detail (owner and type when available).
+- `semanticTokens` walks the compiler tokenizer stream and refines identifier
+  tokens with the compiler-resolved declaration symbols (class/interface/enum/
+  struct/function/method/property/variable/parameter, with a `declaration`
+  modifier for declaration occurrences). Keywords, comments, strings, numbers,
+  operators and separators come from the compiler token definitions.
+
+## 5. Testing
+
+- `lsp-hadra` unit tests exercise the compiler-backed path and cover:
+  - diagnostics for a valid program (none), a parser error with exact range,
+    and a semantic error (unresolved symbol) using the silent compiler path;
+  - document symbols for classes/interfaces/methods/fields/functions;
+  - definition for local, field, method, type and cross-file project symbols;
+  - completion for keywords, locals, members and project types;
+  - references and rename edits (declaration + uses, and ignoring comments/
+    strings);
+  - an overridable construct example (`@construct fun ...`) showing
+    diagnostics parse it, symbols/completion see the function, and definition/
+    references/rename work on the declaration and construct head;
+  - hover and semantic tokens derived from the compiler symbol/occurrence and
+    tokenizer model.
+- Host integration test/probe verifies plugin loads through Nuts, advertises
+  definition/references/rename/completion/symbols/hover/semantic tokens, and
+  answers requests on a `.hl` document with diagnostics.
+- Real Hadra examples under `doc/examples` are used as smoke fixtures where
+  possible; the compiler remains the source of truth for accepted syntax.
+
+## 6. Known limitations (intentional for this phase)
+
+- The standard Dialect v1 grammar is not implemented by the compiler and thus
+  not supported by the LSP yet; when the compiler implements it, the LSP gets
+  it automatically through `HLSPCompiler`.
+- Full compiler type resolution for generated/template-expanded code is not
+  invoked; templates are left to the compiler diagnostics when it can handle
+  them.
+- Construct alias string literals in `@construct("...")` are not part of
+  rename; keyword-to-hook syntax linking awaits exposing compiler construct
+  nodes.
+- Each analysis builds a fresh in-memory compiler snapshot over the project
+  source set; a persistent/incremental compiler index is the next compiler-side
+  optimization (the LSP API does not need to change).
+- Top-level functions in one file are not visible in another file in the
+  current compiler dialect; class methods/types are. This follows the compiler
+  and will improve with it.

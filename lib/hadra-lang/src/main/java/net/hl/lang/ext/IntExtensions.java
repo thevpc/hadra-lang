@@ -42,10 +42,11 @@ public class IntExtensions {
         int from = range.lowerValueInclusive();
         int to = range.upperValueExclusive();
         if (to < 0) {
-            to = array.length - to;
+            to = array.length + to;
         }
-        System.arraycopy(other, 0, array, 0,
-                Math.min(to - from, other.length));
+        // the slice starts at `from` in the target, not at 0
+        System.arraycopy(other, 0, array, from,
+                Math.max(0, Math.min(Math.min(to - from, other.length), array.length - from)));
         return array;
     }
 

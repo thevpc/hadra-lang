@@ -1,0 +1,44 @@
+package calc.core:calc;
+
+import java.util.*;
+
+class Node<T>(T value, Node<T> next) { }
+
+class Stack<T> {
+    Node<T> head = null;
+    int size = 0;
+
+    fun void push(T v) {
+        head = Node(v, head);
+        size = size + 1;
+    }
+
+    fun T pop() {
+        if(head == null) throw IllegalStateException("empty stack");
+        T v = head.value;
+        head = head.next;
+        size = size - 1;
+        return v;
+    }
+
+    fun T peek() -> head.value;
+    fun boolean isEmpty() -> head == null;
+}
+
+enum Op(String symbol, int precedence) {
+    ADD("+", 1), SUB("-", 1), MUL("*", 2), DIV("/", 2);
+
+    fun double apply(double a, double b) {
+        switch(this) {
+            case ADD: return a + b;
+            case SUB: return a - b;
+            case MUL: return a * b;
+            default: return a / b;
+        }
+    }
+
+    static fun Op of(String s) {
+        for(o : Op.values()) { if(o.symbol == s) return o; }
+        return null;
+    }
+}

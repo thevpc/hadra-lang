@@ -2,6 +2,7 @@ package net.hl.compiler.stages;
 
 import net.hl.compiler.HL;
 import net.hl.compiler.parser.HTemplateExpander;
+import net.hl.compiler.parser.HConstructRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import net.hl.compiler.core.types.HLJTypes;
@@ -51,6 +52,11 @@ public class HStage01Parser extends AbstractHStage {
                 }
             }
             items = expandTemplates(items, project);
+            List<String> allTexts = new ArrayList<>();
+            for (JTextSource item : items) {
+                allTexts.add(item.text());
+            }
+            HConstructRegistry.setCurrent(HConstructRegistry.scan(allTexts));
             for (JTextSource inputItem : items) {
                 foundCompilationUnits++;
                 DefaultJCompilationUnit c = new DefaultJCompilationUnit(inputItem, project.languageContext());
@@ -69,7 +75,7 @@ public class HStage01Parser extends AbstractHStage {
     private List<JTextSource> expandTemplates(List<JTextSource> items, HProject project) {
         List<String> texts = new ArrayList<>();
         for (JTextSource item : items) {
-            texts.add(item.text());
+            texts.add(net.hl.compiler.parser.HDialectV1.rewrite(item.text()));
         }
         List<String> expanded;
         try {
@@ -80,7 +86,7 @@ public class HStage01Parser extends AbstractHStage {
         }
         List<JTextSource> out = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
-            out.add(expanded.get(i).equals(texts.get(i)) ? items.get(i)
+            out.add(expanded.get(i).equals(items.get(i).text()) ? items.get(i)
                     : net.thevpc.jeep.source.JTextSourceFactory.fromString(expanded.get(i), items.get(i).name()));
         }
         return out;

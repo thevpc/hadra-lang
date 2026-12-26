@@ -22,7 +22,7 @@ entries marked **[PROPOSED]** are my suggestion and need a yes/no.
 | 8 | Function bodies | `->` introduces an expression body, `{ }` a block body; `=` is never a body marker. Return type may be omitted only with an expression body (inferred; recursive inference is an error). A block body with no return type means `void`. | PROPOSED |
 | 9 | Modifiers | Annotations are the one mechanism (`@private`, `@static`, `@(private static final)`). The Java spellings `public/private/protected/static/final/abstract/synchronized/volatile/transient/native` are prelude aliases of the same annotations, so both forms mean the same thing. | PROPOSED |
 | 10 | Quotes | `"…"` string, `'c'` char, exactly as Java. `'hello'` as a string is **not** supported (README/test examples must be updated). | PROPOSED (parity wins) |
-| 11 | Package/project | `package a.b;` is a Java package, nothing else. Coordinates and dependencies live in directives (`@project g:a#1.0`, `@deps {…}`, `@use syntax …`). `package g:a#v { … }` is retired. | PROPOSED |
+| 11 | Package/project | `package a.b;` is a Java package, nothing else. Coordinates and dependencies live in the module header block (`def module "g:a#1.0" { deps {…} }`, see HL-MODULES-DESIGN.md and HL-GRAMMAR.md §2.3); syntax extensions stay a directive (`@use syntax …`). The former `@project` / `@deps` directives and `package g:a#v { … }` are retired. | PROPOSED |
 | 12 | Imports | `import a.b.*;`, `import a.b.Math.*;` (members when the qualifier resolves to a class, no `static` keyword needed). `**` is **not** a wildcard, so it is free as the power operator. | PROPOSED |
 | 13 | Literals | tuple `(a,b)`, list `[a,b]`, map `[k:v, k2:v2]` (empty `[:]`), matrix `[1,2 ; 3,4]`. Maps do **not** use `{ }`, so a `{` in expression position is never ambiguous with a block. Prefixed literals (`p"…"`, `t"…"`, `d"…"`, `$"…"`) and numeric suffixes (`î`) are one mechanism: an extension registers a prefix/suffix; a prefix is an identifier **immediately** adjacent to the quote. | PROPOSED |
 | 14 | Fallback operators | `or` / `else`-as-operator are dropped in favour of `??`. `<=>` (swap) and `%` formatting are stdlib operators declared through the open-operator mechanism (D5), not kernel. | PROPOSED |
@@ -761,3 +761,16 @@ visibility would forbid it: the role-scoped friend.
    the build report.
 6. **Interplay with contracts.** A grant does not override `may use only` / `must not use`: a
    role that is forbidden to use a class stays forbidden, with or without the grant.
+
+
+## 13. Constructs are defined by libraries (decided direction, from `TODO.md`)
+
+| # | Item | Decision |
+|---|---|---|
+| 13.1 | Goal | The language provides the **means** to define constructs; `if`, `for`, `while`, `switch`, quantifiers, `try`-like blocks are instances of it. Authors must be able to add their own later without compiler changes. **DECIDED** |
+| 13.2 | Overridable standard constructs | `if`, `for`, `while`, `switch` are overridable by static type of the subject; branches and conditions are lazy and declared lazy in the signature; `break`/`continue`/`return` and mutable captured locals keep working; overrides are imported and lexically scoped. **DECIDED** (SPEC §9.6) |
+| 13.3 | Lowering | Definitions declare a strategy: **inline** (target default; bodies expanded, so non-local exits and captures work), **call** (lambda thunks; no non-local exits; implemented for `if`), **IR template** (needs OD-02). **PROPOSED** |
+| 13.4 | `for` value | `x = for i:src body` maps when used, forEach when discarded; `yield` retained; `yield *xs` splices; custom `for` opts in via an emitter parameter. **DECIDED:** `yield` stays; the rest **PROPOSED** (SPEC §9.7) |
+| 13.5 | Quantifiers | One library-defined syntax `op(v : domain [if c], … ) -> body` with `;` options; ASCII aliases; bodies optionally as expression trees. **DECIDED** (one syntax); details **PROPOSED** |
+| 13.6 | Ranges | A range is a value holding bounds; `by` stepping, default step 1, `n..1` empty; zero step an error. **PROPOSED**; spelling conflict with `step`/`count` (7.x) is **OPEN** (OD-25) |
+| 13.7 | Conditions | `if a b else c` allowed (7.7, lenient split rule); the same rule applies to `for` heads and the other constructs |

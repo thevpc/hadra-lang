@@ -16,6 +16,8 @@ import java.util.List;
  */
 public class HNThrow extends HNode {
     private HNode exceptionInstance;
+    /** `yield e`: emits one element of the nearest enclosing for expression instead of throwing */
+    private boolean yield;
     private HNThrow() {
         super(HNNodeId.H_THROW);
     }
@@ -26,6 +28,15 @@ public class HNThrow extends HNode {
         setEndToken(endToken);
     }
 
+
+    public boolean isYield() {
+        return yield;
+    }
+
+    public HNThrow setYield(boolean yield) {
+        this.yield = yield;
+        return this;
+    }
 
     public HNode getExceptionInstance() {
         return exceptionInstance;
@@ -38,7 +49,7 @@ public class HNThrow extends HNode {
 
     @Override
     public String toString() {
-        return "throw "+ getExceptionInstance();
+        return (yield ? "yield " : "throw ") + getExceptionInstance();
     }
 
     public void copyFrom(JNode node,JNodeCopyFactory copyFactory) {
@@ -46,6 +57,7 @@ public class HNThrow extends HNode {
         if (node instanceof HNThrow) {
             HNThrow o = (HNThrow) node;
             this.exceptionInstance = JNodeUtils.bindCopy(this, copyFactory, o.exceptionInstance);
+            this.yield = o.yield;
         }
     }
 

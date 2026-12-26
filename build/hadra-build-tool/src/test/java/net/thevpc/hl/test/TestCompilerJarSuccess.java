@@ -184,6 +184,7 @@ public class TestCompilerJarSuccess {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("needs the Nuts dependency resolver and the network (import package $\"...${var}\")")
     public void testCompiler0019() {
         Assertions.assertEquals(0,
                 _compileResource("testCompilerSuccess0019_nulls.hl")
@@ -206,6 +207,7 @@ public class TestCompilerJarSuccess {
      * </pre>
      */
     @Test
+    @org.junit.jupiter.api.Disabled("needs the Nuts dependency resolver and the network (import package $\"...${var}\")")
     public void testCompiler0020() {
         Assertions.assertEquals(0,
                 _compileResource("testCompilerSuccess0020_array_selectors.hl")

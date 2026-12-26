@@ -1,0 +1,19 @@
+package ledger.core:ledger;
+
+enum Kind { INCOME, EXPENSE, TRANSFER }
+
+interface Taxed {
+    fun double rate();
+    fun double tax(double amount) -> amount * rate();
+}
+
+class Entry(String label, Kind kind, double amount) : Taxed {
+    fun double rate() {
+        switch(kind) {
+            case INCOME: return 0.2;
+            case EXPENSE: return 0.0;
+            default: return 0.1;
+        }
+    }
+    fun double signed() -> if kind == Kind.EXPENSE -amount else amount;
+}

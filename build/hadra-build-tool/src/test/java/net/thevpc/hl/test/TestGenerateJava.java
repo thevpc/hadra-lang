@@ -102,11 +102,12 @@ public class TestGenerateJava {
     @Test
     public void testCompilerSuccess0013() {
         Assertions.assertEquals(0,
-                _compileResource("compiler/success/testCompilerSuccess0013.hl")
+                _compileResource("testCompilerSuccess0013_tuple.hl")
                         .getErrorCount());
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("its resource testCompilerSuccess0047_swing_Console.hl does not exist")
     public void testCompiler0047() {
         Assertions.assertEquals(0,
                 _compileResource("testCompilerSuccess0047_swing_Console.hl")

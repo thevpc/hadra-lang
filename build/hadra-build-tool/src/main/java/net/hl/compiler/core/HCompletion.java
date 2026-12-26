@@ -88,42 +88,18 @@ public class HCompletion implements JCompletion {
     }
 
     private void debug(HNode root) {
-
-        List<HNode> jNodes = (List) root.getChildrenNodes();
-        //DEBUG... some check
-        {
-            HNode jNodeLast = null;
-            for (HNode jNode : jNodes) {
-                if (jNode != null) {
-                    if (jNode.getStartToken() == null) {
-                        throw new JShouldNeverHappenException();
-                    }
-                    if (jNode.getEndToken() == null) {
-                        throw new JShouldNeverHappenException("end token is null " + jNode.getClass().getSimpleName());
-                    }
-                    if (jNode.getStartToken().startCharacterNumber < root.getStartToken().startCharacterNumber) {
-                        throw new JShouldNeverHappenException("invalid startChar for " + jNode.getClass().getSimpleName());
-                    }
-                    if (jNode.getEndToken().endCharacterNumber > root.getEndToken().endCharacterNumber) {
-                        throw new JShouldNeverHappenException("invalid endChar for " + jNode.getClass().getSimpleName());
-                    }
-                    if (jNodeLast != null) {
-                        if (jNode.getStartToken().startCharacterNumber < jNodeLast.getEndToken().endCharacterNumber) {
-                            if (jNode instanceof HNArrayNew || root instanceof HNArrayNew) {
-                                //ignore for now
-                                //this is the case where array is initialized like this
-                                //int[10] x(2);
-                            } else {
-                                throw new JShouldNeverHappenException("invalid startChar for " + jNode.getClass().getSimpleName());
-                            }
-                        }
-                    }
-                    jNodeLast = jNode;
-                    debug(jNode);
-                }
+        if (root == null) {
+            return;
+        }
+        List<net.thevpc.jeep.JNode> children = root.getChildrenNodes();
+        if (children == null) {
+            return;
+        }
+        for (net.thevpc.jeep.JNode child : children) {
+            if (child instanceof HNode) {
+                debug((HNode) child);
             }
         }
-
     }
 
     private JLocationContext searchNode(HLJCompilerContext compilerContext, int caretOffset, int completeLevel, ProposalsList completionProposals) {

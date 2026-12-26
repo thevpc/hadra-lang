@@ -4,10 +4,11 @@
 // Tags: [D8.9] = HL-DIALECT-V1-DECISIONS.md section, [G6.5] = HL-GRAMMAR.md section.
 // Everything this file needed that the spec does not yet define is listed in NOTES.md.
 
-@project "org.example:shopkit#1.0";                      // [G2.1] coordinates are a string, never syntax
-@deps {
-    "net.thevpc.nuts:nuts#1.2.0";
-    "org.junit.jupiter:junit-jupiter#5.10.2" for test;
+def module "org.example:shopkit#1.0" {                  // [G2.3] module header; coordinates are a string, never syntax
+    deps {
+        "net.thevpc.nuts:nuts#1.2.0";
+        "org.junit.jupiter:junit-jupiter#5.10.2" for test;
+    }
 }
 @use syntax "net.thevpc.hadralang:hl-contracts#1.2.0";   // [D12.6] opt-in first-party pack: roles and contracts
 @nullsafety on;                                          // [D7.4] HL types are non-null unless T?

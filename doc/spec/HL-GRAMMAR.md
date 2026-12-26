@@ -106,7 +106,7 @@ Operator tokens (longest match among declared operators, SPEC §6.4):
 + - * / % ** ++ -- ! ~
 << >> >>>  & | ^  && ||  ??
 == != < <= > >=  === !==             (* == is Object.equals, === is strict substitutability, same rule for primitives and references *)
-= += -= *= /= %= **= <<= >>= >>>= &= |= ^= ??=
+= += -= *= /= %= **= <<= >>= >>>= &= |= ^= ??= ?=
 ? :                                  (* ternary *)
 ```
 
@@ -136,13 +136,14 @@ for statements and fields, declaration order is irrelevant for names (SPEC §5.4
 
 ### 2.1 Directives (kernel header, loaded **before** extensions)
 
+Project coordinates and dependencies are no longer directives: `@project` and `@deps` are
+replaced by the module block (§2.3), which precedes the directives.
+
 ```
-Directive   ::= '@project' Coordinate ';'
-              | '@deps' '{' { Coordinate [ForScope] ';' } '}'
-              | '@use' 'syntax' Coordinate ';'
+Directive   ::= '@use' 'syntax' Coordinate ';'
               | '@dialect' ( 'prelude' | 'none' | Coordinate ) ';'
-              | '@locale' '(' StringLit ')' ';'                 (* BCP 47 tag; selects the rule table for plural/singular, DECISIONS §8.8 *)
-              | '@nullsafety' ( 'off' | 'warn' | 'on' ) ';'     (* default: warn; file scope, or module scope in a project directive *)
+              | '@locale' '(' StringLit ')' ';'                 (* BCP 47 tag; selects the rule table for plural/singular, DECISIONS §8.8; module-wide default via the reserved prop hl.locale *)
+              | '@nullsafety' ( 'off' | 'warn' | 'on' ) ';'     (* default: warn; file scope; module-wide default via the reserved prop hl.nullsafety, DESIGN §6 *)
 Coordinate  ::= StringLit            (* "group:artifact#version" — string, so it is never parsed as syntax *)
 ForScope    ::= 'for' Identifier { Identifier }        (* compile | test | optional ... [open] *)
 ```
@@ -158,7 +159,50 @@ QualifiedName ::= Identifier { '.' Identifier }
 `import a.b.Math.*;` imports static members when `a.b.Math` resolves to a class, types when it
 resolves to a package. There is no `static` and no `**`.
 
----
+### 2.3 Module header (replaces the former `@project` / `@deps` directives)
+
+See HL-MODULES-DESIGN.md for the semantics. The module block is a **header construct**: the
+kernel parses it before extensions are loaded (like the directives of §2.1), so it must come
+first in the file; a `def module` anywhere else is an error.
+
+```
+CompilationUnit ::= [ ModuleDef ] { Directive } [ PackageDecl ] { ImportDecl } { Member | Statement }
+
+ModuleDef     ::= 'def' 'module' [ Coordinate ] '{' { ModuleSection } '}'
+                                     (* identity optional: dependency-only fragment or anonymous aggregator *)
+ModuleSection ::= DepsSec | ModulesSec | PropsSec | VersionsSec | ReposSec | InfoSec | MavenSec
+                                     (* each section at most once per block *)
+Sep           ::= ';' | ','          (* optional between entries; every entry starts with a string or a name *)
+
+DepsSec       ::= 'deps' '{' { Coordinate [ ForScope ] { 'without' StringLit } [ Sep ] } '}'
+                                     (* ForScope as in §2.1: `for test`, `for runtime`, `for optional`, `for test optional` *)
+ModulesSec    ::= 'modules' '{' { [ '!' ] StringLit [ Sep ] } '}'      (* path or glob; '!' excludes *)
+PropsSec      ::= 'props' '{' { PropName ( '=' | '?=' ) StringLit [ Sep ] } '}'
+PropName      ::= Identifier { '.' Identifier }
+VersionsSec   ::= 'versions' '{' { StringLit [ ( '=' | '?=' ) StringLit ] [ Sep ] } '}'
+                                     (* no '=': BOM import, the string must carry #version;
+                                        with '=': managed version of group:artifact[:classifier] *)
+ReposSec      ::= 'repositories' '{' { ( { Annotation } StringLit | '!' StringLit ) [ Sep ] } '}'
+InfoSec       ::= 'info' '{' { InfoKey '=' StringLit [ Sep ] } '}'
+InfoKey       ::= 'description' | 'url' | 'organization' | 'license' | 'scm' | 'developer'
+MavenSec      ::= 'maven' '{' TextBlock '}'
+```
+
+- `Coordinate` is a `StringLit` (§2.1): `"group:artifact[:classifier]#version[?packaging=pom]"`,
+  never parsed as syntax. Unquoted coordinates are not in v1.
+- `${name}` inside the strings of a module block is expanded by the module processor, not by the
+  language (plain strings have no interpolation); `\${` writes a literal `${`.
+- `=` assigns an own value, `?=` assigns a default that applies only if nothing else sets the
+  value (DESIGN §6). `?=` is also declared as an assignment operator in §1.4. Edge case: an
+  unnamed parameter with a default written without a space, `fun f(Int?= 3)`, now lexes as
+  `?=`; write `Int? = 3`.
+- The header lexer recognizes `=`, `?=` and `!` itself, since it runs before the dialect's
+  operator declarations are loaded.
+- `deps`, `modules`, `props`, `versions`, `repositories`, `info`, `maven`, `without` are
+  contextual words that exist only inside a module block; `for` keeps its §2.1 form.
+- `@project` and `@deps` are removed in favor of `ModuleDef`; `@use`, `@dialect`, `@locale`
+  and `@nullsafety` remain file-level directives. Their module-wide defaults are the
+  reserved props `hl.locale` and `hl.nullsafety` (DESIGN §6); a file directive wins for its file.
 
 ## 3. Declarations
 
@@ -500,7 +544,7 @@ value-producing forms (`IfExpr`, `SwitchExpr`). *Decided: lenient (DECISIONS 7.7
 | 14 | `\|\|` | left |
 | 15 | `??` | right |
 | 16 | `c ? a : b` | right |
-| 17 | assignment `= += -= … ??=` , swap `<=>` [stdlib operator, open] | right |
+| 17 | assignment `= += -= … ??= ?=` , swap `<=>` [stdlib operator, open] | right |
 | 18 | lambda `->` | right |
 
 Consequences that are intentional: `3+1..6` is `(3+1)..6`; `x in 0.1..<0.2` is
@@ -754,6 +798,7 @@ initializer blocks.
 
 Still open:
 
+0. Constructs defined by libraries (SPEC §9.6–9.8, DECISIONS §13): `ForExpr`, `yield`, `by`, quantifier binders, clause declarations for user constructs; their conflicts with this grammar are listed in SPEC §9.8.
 1. Nullability: platform types for Java, per-file strictness pragma (`off`/`warn`/`on`), no primitives (`Int?` / `Int!`; lowercase Java names as legacy aliases) — decided, DECISIONS §7.4; pragma is `@nullsafety off|warn|on;` (§2.1), default `warn`.
 2. ~~`==` semantics~~ — decided: `==` is null-safe `Object.equals`, `===` is strict (identity). Remaining detail: `===` on primitives (see DECISIONS §7.12).
 3. Receiver lambdas `T.() -> R` and the implicit name `it`: confirm.

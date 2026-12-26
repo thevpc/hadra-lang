@@ -21,8 +21,27 @@ final class ScopedTypeNames {
     }
 
     static JType resolve(JTypeNameOrVariable name, Function<String, JType> variables, JTypes types) {
+        return resolve(name, variables, null, types);
+    }
+
+    /** {@code typeLookup} resolves the other names (imports, the project's own classes); without it they are looked up by full name */
+    static JType resolve(JTypeNameOrVariable name, Function<String, JType> variables, Function<String, JType> typeLookup, JTypes types) {
+        if (name instanceof net.thevpc.jeep.core.types.JTypeNameBounded) {
+            // `? extends CharSequence` written in the text: a wildcard with its bounds (which may mention variables too)
+            net.thevpc.jeep.core.types.JTypeNameBounded b = (net.thevpc.jeep.core.types.JTypeNameBounded) name;
+            JTypeName[] lower = b.getLowerBound() == null ? new JTypeName[0] : b.getLowerBound();
+            JTypeName[] upper = b.getUpperBound() == null ? new JTypeName[0] : b.getUpperBound();
+            JType[] lowerTypes = new JType[lower.length];
+            for (int i = 0; i < lower.length; i++) {
+                lowerTypes[i] = resolve(lower[i], variables, typeLookup, types);
+            }
+            JType[] upperTypes = new JType[upper.length];
+            for (int i = 0; i < upper.length; i++) {
+                upperTypes[i] = resolve(upper[i], variables, typeLookup, types);
+            }
+            return ((net.thevpc.jeep.impl.JTypesSPI) types).createVarType0(b.name(), lowerTypes, upperTypes, null);
+        }
         if (!(name instanceof JTypeName)) {
-            // a bounded wildcard written in the text: let the types decide
             return types.forName(name.name());
         }
         JTypeName tn = (JTypeName) name;
@@ -31,12 +50,15 @@ final class ScopedTypeNames {
         if (v != null) {
             base = v;
         } else {
-            JType raw = types.forName(tn.rawType().name());
+            JType raw = typeLookup == null ? null : typeLookup.apply(tn.rawType().name());
+            if (raw == null) {
+                raw = types.forName(tn.rawType().name());
+            }
             JTypeNameOrVariable[] args = tn.vars();
             if (args.length > 0) {
                 JType[] actual = new JType[args.length];
                 for (int i = 0; i < actual.length; i++) {
-                    actual[i] = resolve(args[i], variables, types);
+                    actual[i] = resolve(args[i], variables, typeLookup, types);
                 }
                 base = raw.parametrize(actual);
             } else {

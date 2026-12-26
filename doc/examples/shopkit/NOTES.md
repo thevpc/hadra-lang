@@ -9,7 +9,7 @@ file lists what the spec could not answer.
 
 | Feature | Where in `shopkit.hl` |
 |---|---|
-| Single-file project, `@project`, `@deps … for test`, `@nullsafety`, `@locale` | header |
+| Single-file project, `def module` with `deps … for test`, `@nullsafety`, `@locale` | header |
 | `@const` immutability family, no `val` | `VAT` |
 | Value class, `def op` operator patterns, implicit `value`, `===` vs `==` | `Money`, `OrderLine`, `main` |
 | Extension function, secondary constructor `fun this(…)` | `String.capitalized`, `Product` |

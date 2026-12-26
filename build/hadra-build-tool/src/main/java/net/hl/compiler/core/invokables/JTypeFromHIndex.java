@@ -173,6 +173,10 @@ public class JTypeFromHIndex extends DefaultJType {
         if (t == null && !name.contains(".") && hType.getPackageName() != null && !hType.getPackageName().isEmpty()) {
             t = ownerTypes.forNameOrNull(hType.getPackageName() + "." + name);
         }
+        if (t == null && !name.contains(".")) {
+            // java.lang is imported by every source (`class Failure : RuntimeException`)
+            t = ownerTypes.forNameOrNull("java.lang." + name);
+        }
         return t;
     }
 

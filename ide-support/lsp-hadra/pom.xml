@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>net.thevpc.hl</groupId>
+        <artifactId>root-hadra-build</artifactId>
+        <version>1.2.0.0</version>
+        <relativePath>../../pom.xml</relativePath>
+    </parent>
+    <groupId>net.thevpc.nlsp</groupId>
+    <artifactId>lsp-hadra</artifactId>
+    <version>1.0.0.0</version>
+    <name>NLSP HadraLang Support</name>
+    <description>HadraLang language support for the NLSP language server</description>
+    <packaging>jar</packaging>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <maven.compiler.release>17</maven.compiler.release>
+        <hadra-version>1.2.0.0</hadra-version>
+        <nlsp-api-version>1.0.0.0</nlsp-api-version>
+        <junit.version>5.10.0</junit.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>net.thevpc.nlsp</groupId>
+            <artifactId>lsp-api</artifactId>
+            <version>${nlsp-api-version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.thevpc.hl</groupId>
+            <artifactId>hadra-build-tool</artifactId>
+            <version>${hadra-version}</version>
+            <exclusions>
+                <exclusion><groupId>net.thevpc.nuts</groupId><artifactId>nuts</artifactId></exclusion>
+                <exclusion><groupId>net.thevpc.nuts</groupId><artifactId>nuts-runtime</artifactId></exclusion>
+                <exclusion><groupId>net.thevpc.nuts</groupId><artifactId>nuts-boot</artifactId></exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>net.thevpc.hl</groupId>
+            <artifactId>hadra-lang</artifactId>
+            <version>${hadra-version}</version>
+        </dependency>
+        <dependency>
+            <groupId>net.thevpc.nuts</groupId>
+            <artifactId>nuts</artifactId>
+            <version>1.2.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.thevpc.nuts</groupId>
+            <artifactId>nuts-runtime</artifactId>
+            <version>1.2.0.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-engine</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.11.0</version>
+                <configuration>
+                    <release>${maven.compiler.release}</release>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+            </plugin>
+        </plugins>
+    </build>
+</project>

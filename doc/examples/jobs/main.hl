@@ -1,0 +1,50 @@
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class Job(String name, int cost) { }
+
+List<Job> jobs = ArrayList();
+jobs.add(Job("build", 30));
+jobs.add(Job("test", 50));
+jobs.add(Job("lint", 10));
+jobs.add(Job("deploy", 70));
+
+// streams
+int total = jobs.stream().mapToInt(j -> j.cost).sum();
+println(total);
+List<String> cheap = jobs.stream().filter(j -> j.cost < 40).map(j -> j.name).collect(Collectors.toList());
+println(cheap);
+Optional<Job> priciest = jobs.stream().max(Comparator.comparingInt(j -> j.cost));
+println(priciest.get().name);
+String names = jobs.stream().map(j -> j.name.toUpperCase()).sorted().collect(Collectors.joining("|"));
+println(names);
+
+// lambdas and functional interfaces
+Function<Integer,Integer> twice = x -> x * 2;
+BiFunction<Integer,Integer,Integer> add = (a, b) -> a + b;
+Supplier<String> hello = () -> "hello";
+println(twice.apply(21));
+println(add.apply(40, 2));
+println(hello.get());
+Function<Integer,Integer> both = twice.andThen(x -> x + 1);
+println(both.apply(5));
+
+// concurrency
+ExecutorService pool = Executors.newFixedThreadPool(3);
+AtomicInteger done = AtomicInteger();
+List<Future<Integer>> results = ArrayList();
+for(j : jobs) {
+    results.add(pool.submit(() -> { done.incrementAndGet(); return j.cost * 2; }));
+}
+int sum = 0;
+for(f : results) { sum = sum + f.get(); }
+pool.shutdown();
+println(sum);
+println(done.get());
+
+Map<String,Integer> costs = ConcurrentHashMap();
+jobs.forEach(j -> costs.put(j.name, j.cost));
+println(costs.get("deploy"));

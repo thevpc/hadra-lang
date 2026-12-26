@@ -57,6 +57,14 @@ public class JFieldFromIndex extends DefaultJField {
                 }
             }
         }
+        if (declaringType != null && declaringType.getTypeParameters().length > 0 && name.indexOf('<') >= 0) {
+            // `Node<T>` inside a generic class: the variable T, not whatever forName makes of an unknown name
+            try {
+                return JMethodFromIndex.resolve(name, declaringType, types, new net.thevpc.jeep.JTypeVariable[0]);
+            } catch (RuntimeException ex) {
+                // fall back to the plain lookup
+            }
+        }
         return types.forNameOrNull(name);
     }
 

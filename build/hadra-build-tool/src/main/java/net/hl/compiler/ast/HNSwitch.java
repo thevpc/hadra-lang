@@ -21,6 +21,11 @@ public class HNSwitch extends HNode {
     private List<SwitchBranch> cases = new ArrayList<SwitchBranch>();
     private HNode elseNode;
     private boolean expressionMode;
+    /**
+     * For a subject of a type the language does not switch on (not a primitive, a String or an enum): the user's `caseOf(S subject, V value)`
+     * for each value of each case, in case order; null for an ordinary switch.
+     */
+    private List<List<net.thevpc.jeep.JMethod>> caseHooks;
     private SwitchType switchType = null;
 
     public HNSwitch() {
@@ -127,7 +132,17 @@ public class HNSwitch extends HNode {
             this.expr = JNodeUtils.bindCopy(this, copyFactory, o.expr);
             this.elseNode = JNodeUtils.bindCopy(this, copyFactory, o.elseNode);
             this.cases = JNodeUtils.bindCopy(this, copyFactory, o.cases);
+            this.caseHooks = o.caseHooks;
         }
+    }
+
+    public List<List<net.thevpc.jeep.JMethod>> getCaseHooks() {
+        return caseHooks;
+    }
+
+    public HNSwitch setCaseHooks(List<List<net.thevpc.jeep.JMethod>> caseHooks) {
+        this.caseHooks = caseHooks;
+        return this;
     }
 
     @Override

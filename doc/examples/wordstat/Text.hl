@@ -1,0 +1,36 @@
+package wordstat:wordstat;
+
+import java.util.*;
+
+class Text {
+    static fun List<String> words(String line) {
+        List<String> out = ArrayList();
+        for(w : line.toLowerCase().split("[^a-z]+")) {
+            if(w.length() > 0) out.add(w);
+        }
+        return out;
+    }
+
+    static fun Map<String,Integer> count(List<String> words) {
+        Map<String,Integer> m = TreeMap();
+        for(w : words) {
+            int n = 0;
+            if(m.containsKey(w)) n = m.get(w);
+            m.put(w, n + 1);
+        }
+        return m;
+    }
+
+    static fun String top(Map<String,Integer> counts) {
+        String best = null;
+        int bestN = 0;
+        for(e : counts.entrySet()) {
+            if(e.getValue() > bestN) { best = e.getKey(); bestN = e.getValue(); }
+        }
+        return best;
+    }
+}
+
+class UsageError : RuntimeException {
+    init(String message) { super(message); }
+}

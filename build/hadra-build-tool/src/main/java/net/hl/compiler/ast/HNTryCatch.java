@@ -21,6 +21,8 @@ import java.util.List;
 public class HNTryCatch extends HNode {
 
     private HNPars resource;
+    /** the user's `using(R r, Consumer<R> body)` for a resource that is not an AutoCloseable (null: a Java try-with-resources) */
+    private net.thevpc.jeep.JMethod resourceHook;
     private HNode body;
     private CatchBranch[] catches=new CatchBranch[0];
     private HNode finallyBranch;
@@ -76,6 +78,15 @@ public class HNTryCatch extends HNode {
         return resource;
     }
 
+    public net.thevpc.jeep.JMethod getResourceHook() {
+        return resourceHook;
+    }
+
+    public HNTryCatch setResourceHook(net.thevpc.jeep.JMethod resourceHook) {
+        this.resourceHook = resourceHook;
+        return this;
+    }
+
     public HNTryCatch setResource(HNPars resource) {
         this.resource=JNodeUtils.bind(this,resource, "resource");
         return this;
@@ -106,9 +117,11 @@ public class HNTryCatch extends HNode {
         if (node instanceof HNTryCatch) {
             HNTryCatch o = (HNTryCatch) node;
             this.resource = JNodeUtils.bindCopy(this, copyFactory, o.resource);
+            this.resourceHook = o.resourceHook;
             this.body = JNodeUtils.bindCopy(this, copyFactory, o.body);
             this.catches = JNodeUtils.bindCopy(this, copyFactory, o.catches,CatchBranch.class);
             this.finallyBranch = JNodeUtils.bindCopy(this, copyFactory, o.finallyBranch);
+            this.expressionMode = o.expressionMode;
         }
     }
 

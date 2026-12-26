@@ -323,10 +323,10 @@ delta set.
 > Provisional syntax; see open decisions.
 
 ```hl
-@package my.org:demo#1.0;
-
-@deps {
-    "net.thevpc.nuts:nuts#1.2.0";
+def module "my.org:demo#1.0" {
+    deps {
+        "net.thevpc.nuts:nuts#1.2.0";
+    }
 }
 
 @use syntax "my.org:graph-dsl#0.3";
@@ -630,6 +630,63 @@ param p();
 - lowers to a factory/construction plan invoking the effective constructor.
 
 Unparse of the untouched CST yields exactly `param p();`.
+
+### 9.6 Control constructs are definable, not built in
+
+The point of §9 is to give authors the **means** to define constructs (`if`, `for`, `while`, `switch`,
+quantifiers, a retry block, a query form, …). The standard ones are prelude *instances* of that means, not special
+cases (backlog and status tags: `TODO.md`). Requirements `[DECIDED]`:
+
+1. `if`, `for`, `while` and `switch` are overridable; a definition is selected **statically** by the type of the construct's
+   subject (condition, iterable, selector, resource) at typed resolution (§9.2), and ambiguity is an error.
+2. Conditions and branches are **lazy**, and the definition declares that in its signature (which parameter is evaluated
+   when, how many times).
+3. `break`, `continue` and `return` keep their normal meaning inside the bodies handed to an overriding construct; mutable
+   captured locals keep working in the generated Java. (A body therefore cannot be lowered to a plain Java lambda in general.)
+4. Overrides are **explicitly imported** and **lexically scoped** (file, module or block, §8.3); an unimported override never
+   changes a program.
+5. A definition may also declare clauses (`elseif*`, `case+`, `catch*`, `finally?`, a `yield` emitter) so that a *new*
+   construct has the same standing as a standard one.
+
+Lowering strategies a definition can declare (the compiler enforces the limits of the one chosen):
+
+| Strategy | The definition is | Bodies become | `break`/`continue`/`return`, mutable captures |
+|---|---|---|---|
+| **inline** `[PROPOSED]` (target default; **statement form implemented for `if`**) | an HL function marked `@inline` with lazy parameters, **expanded at each use** | the code itself, generated in the caller's scope | work, because nothing is a lambda |
+| **call** (implemented for `if`) | an ordinary function taking `Supplier`/`Runnable` thunks | Java lambdas | **not available**: no non-local exit, captured locals must be effectively final (reported as an error) |
+| **IR template** `[PROPOSED]` | a binding function producing kernel IR (§11.4) | IR | work; needs the primitive set (OD-02) |
+
+Naming: Java has no method called `if`, so a definition is written under an alias (`if` ⇄ `ifElse`, `for` ⇄ `forEach`/`map`,
+`while` ⇄ `whileDo`), the same way `+` ⇄ `plus`.
+
+### 9.7 `for` as an expression, `yield`, quantifiers (backlog; the map form and block `yield` are implemented in the legacy spelling `for(x : xs) -> …`, see STATUS.md)
+
+Details are in `TODO.md`; the points this spec depends on:
+
+- `yield` is retained `[DECIDED]`. `x = for i : src body` is a **map** when its value is used and a **forEach** when discarded (an
+  explicit `void` result means forEach). `yield x` emits one element, `yield *xs` splices a collection, and `yield` cannot cross a lambda.
+  A custom `for` opts in to `yield` through an emitter parameter; `for i:a for j:b e` nests, `for i:a, j:b e` is flat.
+- Quantifiers `[DECIDED: one syntax]`: `op([type] v : domain [if cond] [, …]) -> expr` with options after `;`
+  (`∫(x : 0.0..∞; tol = 1e-9) -> exp(-x)`). They are **library-defined**, not keywords: each declares the domain types it accepts and
+  receives domain, condition and body, optionally as an **expression tree** (for symbolic work). ASCII aliases `sum prod integral forall exists`.
+- Ranges: a range is a value holding its bounds, never pre-expanded; `by` is an overloadable operator giving a stepped range
+  (`n..1 by -1`); the default step is 1, so `n..1` is empty when `n > 1`; a zero step is an error; `double` ranges need `by` and are
+  computed as `from + k*step`; integration accepts an interval, so `by` there is a type error.
+- Candidate constructs not yet selected (overridable `try`, `using`, `await`, extractors, receivers, tagged strings, literal suffixes, `|>`,
+  `by` delegation, query syntax, `unless`/`guard`/`defer`) must not be implemented without confirmation.
+
+### 9.8 Conflicts with the current grammar, to settle before implementing 9.7
+
+1. **`for` is a statement** in `HL-GRAMMAR.md` §8 (`ForStmt`); `ForExpr` and `yield` are new productions, and the unparenthesised head
+   `for i : src body` needs the same split rule as conditions (§5.5), with `:` also meaning slice/label/`case`.
+2. **`yield`** is reserved but has Java's meaning inside a switch-expression block; the nearest-target rule must name which wins.
+3. **`by` versus `step`/`count`**: DECISIONS §7 already decided `step`/`count` (and `:/`) for ranges; the TODO decides `by`. One spelling
+   (or `by` as an alias) must be chosen; `by` also appears as a candidate for delegation.
+4. **Quantifier shape `op(v : d if c) -> e`** looks like a call followed by an arrow (a declaration or a lambda): it must be recognised by
+   the `binder : domain` shape inside the parentheses; library names such as `max` coincide with functions; `if` inside a binder meets the
+   lenient `if` rule (§5.5); `;` inside parentheses meets C-style `for(;;)`; `∑ ∏ ∫ ∀ ∃ π ∞` are tokens an extension must register (§6).
+5. **Reversed slices** `s[3..1]`: keep a slicing-only rule, or align with the empty-range rule above (open in the TODO).
+6. **Overridden bodies and Java lowering**: requirement 3 of §9.6 excludes the lambda strategy for the standard constructs; see OD-22.
 
 ---
 
@@ -1178,7 +1235,11 @@ Status values: **Open**, **Proposed**, **Tentative**.
 | OD-19 | Stdlib/prelude packaging/versioning | Open | Standard packs vs runtime library boundaries |
 | OD-20 | Selected nice-tricks mandatory in v1 | Open | To be settled with stdlib scope |
 | OD-21 | Jeep API changes required | Open | Lossless CST, grammar/construct registry, round-trip edits, spans/trivia, error recovery |
-| OD-22 | Error/diagnostic code taxonomy | Open | Stable codes/messages/extensions |
+| OD-22 | Construct definition protocol | Partly implemented | `@construct` + `Runnable` parameters as body/clauses, inline expansion, text-scanned registry; value constructs implemented; `if`, `while`, `for`, `switch` (by subject type via `caseOf`) and the `try` resource (via `using`) are redefinable by hooks (`Supplier` value blocks, declarations and assignments); open: value constructs nested in expressions, scoped import, libraries, grammar-level clause declarations; inline vs call vs IR strategy (§9.6); import and scoping of overrides (§8.3); how a definition ships (HL source in the pack) |
+| OD-23 | `for` expression and `yield` | Proposed | map/forEach selection, emitter parameter for custom `for`, interaction with Java `yield` (§9.7, §9.8) |
+| OD-24 | Quantifiers and expression-tree bodies | Proposed | Binder grammar, domain-type declaration, symbolic hooks, options after `;` |
+| OD-25 | Range stepping: `by` vs `step`/`count` | Open | Conflict between DECISIONS §7 and `TODO.md`; double ranges; reversed slices |
+| OD-26 | Error/diagnostic code taxonomy | Open | Stable codes/messages/extensions |
 
 ---
 
@@ -1231,6 +1292,12 @@ relevant for migration planning):
   version 69). Libraries given to `indexLibrary` are still indexed eagerly.
 - Existing Jeep tokenizer/parser is dynamic/extensible but lacks the full
   lossless CST/round-trip and construct-definition registry required here.
+- **User-defined constructs (implemented, statement form):** `@construct` on an `@inline` function makes it syntax (`name head { body } clause { … }`), expanded in place; see `STATUS.md`. **Redefinable `if` (implemented):** a non-boolean condition selects the user's `ifElse` for its type, per `else if` branch by the
+  type of its own condition. Two strategies exist: *call* (lazy `Supplier`/`Runnable` lambdas; value and statement forms; no non-local exits)
+  and *inline* (`@inline fun void ifElse(T c, Runnable t, Runnable e)`; **statement form only**; `break`/`continue`/`return` and mutable
+  captures work, §9.6 requirement 3). Missing: inline for the value form (needs statement hoisting), import/scoping, a construct registry,
+  user-declared clauses, and `while`/`for`/`switch`/`try` (OD-22).
+  Lenient condition split (§5.5) is implemented for `if`/`else if` only.
 - Existing `HParser`/stages are monolithic and mix syntax, binding, typing, and
   codegen; the spec's kernel/preprocessor/target/IR boundaries should guide
   refactoring rather than creating parallel compilers.

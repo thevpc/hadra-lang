@@ -35,6 +35,7 @@ public class TestHelper {
                 .addSourceResourcesFile("net/hl/test/" + resourceFileName)
                 .setJavaFolder("target/custom-generated-test-sources/tmp/" + resourceFileName)
                 .addTask(HTask.JAVA)
+                .addTask(HTask.COMPILE)
                 .compile();
 
     }

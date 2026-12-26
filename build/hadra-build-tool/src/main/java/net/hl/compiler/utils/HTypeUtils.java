@@ -16,11 +16,16 @@ public class HTypeUtils {
     }
 
     public static boolean isTupleType(JType t) {
-        return tupleTypeBase(t.getTypes()).isAssignableFrom(t);
+        if (tupleTypeBase(t.getTypes()).isAssignableFrom(t)) {
+            return true;
+        }
+        // a parameterized Tuple2<int,int> built on the fly may not carry its supertypes: the name decides
+        JType raw = t.getRawType();
+        return raw != null && raw.getName().matches("net\\.hl\\.lang\\.Tuple(\\d+|N)?");
     }
 
     public static JType[] tupleArgTypes(JType t) {
-        if (!tupleTypeBase(t.getTypes()).isAssignableFrom(t)) {
+        if (!isTupleType(t)) {
             throw new IllegalArgumentException("Expected Tuple Type : " + t.getName());
         }
         JType n = t;

@@ -22,6 +22,8 @@ public class HNWhile extends HNode {
     private HNode expr;
     private HNode block;
     private String label;
+    /** the user's `whileDo` for a condition that is not a boolean (null: the Java loop) */
+    private net.thevpc.jeep.JMethod hook;
 
     public HNWhile() {
         super(HNNodeId.H_WHILE);
@@ -71,12 +73,22 @@ public class HNWhile extends HNode {
             this.expr = JNodeUtils.bindCopy(this, copyFactory, o.expr);
             this.block = JNodeUtils.bindCopy(this, copyFactory, o.block);
             this.label = o.label;
+            this.hook = o.hook;
         }
     }
 
     @Override
     public List<JNode> getChildrenNodes() {
         return Arrays.asList(expr,block);
+    }
+
+    public net.thevpc.jeep.JMethod getHook() {
+        return hook;
+    }
+
+    public HNWhile setHook(net.thevpc.jeep.JMethod hook) {
+        this.hook = hook;
+        return this;
     }
 
     public String getLabel() {

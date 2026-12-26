@@ -527,11 +527,24 @@ public class HNodeUtils {
         }
     }
 
-    public static JAnnotationInstance[] toAnnotations(HNAnnotationCall[] calls) {
-        JAnnotationInstance[] r = new JAnnotationInstance[calls.length];
-        for (int i = 0; i < calls.length; i++) {
-            r[i] = toAnnotation(calls[i]);
+    /** annotations that only the compiler reads (SPEC §9.6): they are not JVM annotations and have no annotation type */
+    public static boolean isLanguageMarker(HNAnnotationCall call) {
+        if (!(call.getName() instanceof HNTypeToken)) {
+            return false;
         }
-        return r;
+        String n = ((HNTypeToken) call.getName()).getTypenameOrVar().name();
+        return "inline".equals(n) || "construct".equals(n) || "quantifier".equals(n) || "enumconstant".equals(n) || "enumsynthetic".equals(n)
+                // dialect v1 annotations that only constrain (checked later) or describe: they must not reach the Java
+                || "value".equals(n) || "const".equals(n) || "readonly".equals(n) || "immutable".equals(n) || "open".equals(n) || "export".equals(n);
+    }
+
+    public static JAnnotationInstance[] toAnnotations(HNAnnotationCall[] calls) {
+        List<JAnnotationInstance> r = new ArrayList<>();
+        for (HNAnnotationCall call : calls) {
+            if (!isLanguageMarker(call)) {
+                r.add(toAnnotation(call));
+            }
+        }
+        return r.toArray(new JAnnotationInstance[0]);
     }
 }

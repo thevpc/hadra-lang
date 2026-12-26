@@ -453,7 +453,8 @@ public class HStage08JavaTransform extends AbstractHStage {
             case H_RETURN: {
                 return onReturn((HNReturn) node, compilerContext);
             }
-            case H_THROW: {
+            case H_THROW:
+            case H_SUPER: {
                 return copy0(node);
             }
             case H_DOT_CLASS: {
@@ -1189,6 +1190,12 @@ public class HStage08JavaTransform extends AbstractHStage {
         if (!(hNode instanceof HNParsPostfix)) {
             return hNode;
         }
+        if (node.getLeft() instanceof HNSuper || node.getLeft() instanceof HNThis) {
+            // super(args) / this(args) of a constructor: the callee was turned into `new T(args)` with the arguments again, so
+            // put the keyword back; it is printed as written
+            ((HNParsPostfix) hNode).setLeft(node.getLeft().copy());
+            return hNode;
+        }
 //        HNParsPostfix m = (HNParsPostfix) hNode;
 //        if (m.getElement().getKind() == HNElementKind.METHOD) {
 //            JInvokable i = ((HNElementMethod) m.getElement()).getInvokable();
@@ -1224,11 +1231,20 @@ public class HStage08JavaTransform extends AbstractHStage {
         prepareJavaModifiers(node, node.getAnnotations());
     }
 
+    private static String markerName(HNAnnotationCall call) {
+        return call.getName() instanceof HNTypeToken ? ((HNTypeToken) call.getName()).getTypenameOrVar().name()
+                : call.getName() instanceof HNTypeTokenSpecialAnnotation ? ((HNTypeTokenSpecialAnnotation) call.getName()).getTypename().name() : null;
+    }
+
     private <T extends HNode> T prepareJavaModifiers(T node, HNAnnotationCall[] annotations) {
         Set<String> special = new HashSet<>(Arrays.asList("enum", "interface", "annotation", "record", "exception"));
         String genType = "class";
         List<HNAnnotationCall> ann = new ArrayList<>();
         for (HNAnnotationCall annotation : annotations) {
+            if (HNodeUtils.isLanguageMarker(annotation) && !"enumconstant".equals(markerName(annotation)) && !"enumsynthetic".equals(markerName(annotation))
+                    && !"inline".equals(markerName(annotation)) && !"construct".equals(markerName(annotation)) && !"quantifier".equals(markerName(annotation))) {
+                continue;// `@value`, `@const`...: they do not exist in Java
+            }
             String modifierAnnotation = HNodeUtils.getModifierAnnotation(annotation);
             if (modifierAnnotation != null) {
                 if (special.contains(modifierAnnotation)) {
@@ -1284,6 +1300,16 @@ public class HStage08JavaTransform extends AbstractHStage {
                 body = HJavaGenUtils.localBlock(body);
             }
             HNBlock b = (HNBlock) body;
+            HNode ctorCall = null;
+            if (copy.isConstr() && b.getStatements().size() > 0 && b.getStatements().get(0) instanceof HNParsPostfix
+                    && (((HNParsPostfix) b.getStatements().get(0)).getLeft() instanceof HNSuper
+                    || ((HNParsPostfix) b.getStatements().get(0)).getLeft() instanceof HNThis)) {
+                // Java wants `super(...)` / `this(...)` as the very first statement: it stays outside the try that wraps the rest
+                List<HNode> all = new ArrayList<>(b.getStatements());
+                ctorCall = all.remove(0);
+                b = (HNBlock) HJavaGenUtils.localBlock(all.toArray(new HNode[0]));
+                body = b;
+            }
             if (b.getStatements().size() > 0) {
                 boolean requireCatch = true;
                 //TODO check if try is required!
@@ -1310,6 +1336,9 @@ public class HStage08JavaTransform extends AbstractHStage {
                                     )
                             ));
                 }
+            }
+            if (ctorCall != null) {
+                body = HJavaGenUtils.localBlock(ctorCall, body);
             }
             copy.setBody(body);
         }
@@ -1779,10 +1808,11 @@ public class HStage08JavaTransform extends AbstractHStage {
                         null, null
                 ), declAnnotations).addModifierKeys(modifiers);
                 if (isField) {
-                    nhs1.setAnnotations(HSharedUtils.publifyModifiers(nhs1.getAnnotations()));
-                }
-                if (isStatic) {
-                    nhs1.setAnnotations(HSharedUtils.statifyModifiers(nhs1.getAnnotations()));
+                    // same as a single field: modifiers are keys
+                    nhs1 = (HNDeclareIdentifier) prepareJavaModifiers(nhs1, declAnnotations).addModifierKeys(modifiers);
+                    if (isStatic && !nhs1.getModifierKeys().contains("static")) {
+                        nhs1.addModifierKeys("static");
+                    }
                 }
 
                 block.add(nhs1);
@@ -1835,10 +1865,11 @@ public class HStage08JavaTransform extends AbstractHStage {
                         null, null
                 );
                 if (isField) {
-                    nhs1.setAnnotations(HSharedUtils.publifyModifiers(nhs1.getAnnotations()));
-                }
-                if (isStatic) {
-                    nhs1.setAnnotations(HSharedUtils.statifyModifiers(nhs1.getAnnotations()));
+                    // same as a single field: modifiers are keys
+                    nhs1 = (HNDeclareIdentifier) prepareJavaModifiers(nhs1, declAnnotations).addModifierKeys(modifiers);
+                    if (isStatic && !nhs1.getModifierKeys().contains("static")) {
+                        nhs1.addModifierKeys("static");
+                    }
                 }
                 block.add(nhs1);
                 if (right != null) {
@@ -1849,7 +1880,8 @@ public class HStage08JavaTransform extends AbstractHStage {
                                         isField ? new HNElementField(object.getName()).setEffectiveType(identifierType)
                                                 : new HNElementLocalVar(object.getName()).setEffectiveType(identifierType)
                                 );
-                        if (first == null || right instanceof HNLiteral) {
+                        // a literal or a plain name has no side effect: repeat it (reading the first variable would be a forward reference in a class)
+                        if (first == null || right instanceof HNLiteral || right instanceof HNIdentifier) {
                             first = hnIdentifier;
                             _fillBlockAssign(hnIdentifier, right, dissociatedBlock.get(), null, false, isField, isStatic, declAnnotations, modifiers, compilerContext);
                         } else {
@@ -1868,10 +1900,11 @@ public class HStage08JavaTransform extends AbstractHStage {
                         null, null
                 );
                 if (isField) {
-                    nhs1.setAnnotations(HSharedUtils.publifyModifiers(nhs1.getAnnotations()));
-                }
-                if (isStatic) {
-                    nhs1.setAnnotations(HSharedUtils.statifyModifiers(nhs1.getAnnotations()));
+                    // same as a single field: modifiers are keys
+                    nhs1 = (HNDeclareIdentifier) prepareJavaModifiers(nhs1, declAnnotations).addModifierKeys(modifiers);
+                    if (isStatic && !nhs1.getModifierKeys().contains("static")) {
+                        nhs1.addModifierKeys("static");
+                    }
                 }
                 block.add(nhs1);
             }

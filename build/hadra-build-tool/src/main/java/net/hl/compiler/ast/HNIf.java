@@ -33,6 +33,31 @@ public class HNIf extends HNode {
         setStartToken(token);
     }
 
+    /**
+     * Per branch, the user-defined {@code if} (function {@code ifElse}) chosen by the type of that branch's condition, or
+     * null for a boolean condition. Empty when every condition is a boolean: the native {@code if} then.
+     */
+    private List<net.thevpc.jeep.JMethod> hooks = new ArrayList<>();
+    private boolean valueForm;
+
+    public List<net.thevpc.jeep.JMethod> getHooks() {
+        return hooks;
+    }
+
+    public boolean hasHooks() {
+        return hooks.stream().anyMatch(java.util.Objects::nonNull);
+    }
+
+    public boolean isValueForm() {
+        return valueForm;
+    }
+
+    public HNIf setHooks(List<net.thevpc.jeep.JMethod> hooks, boolean valueForm) {
+        this.hooks = hooks;
+        this.valueForm = valueForm;
+        return this;
+    }
+
     public HNIf add(HNode condition, HNode thenResult) {
         WhenDoBranchNode n = JNodeUtils.bind(this,new WhenDoBranchNode(condition, thenResult, null),
                 "branches",this.branches.size());
@@ -116,6 +141,8 @@ public class HNIf extends HNode {
             HNIf o = (HNIf) node;
             this.branches = JNodeUtils.bindCopy(this, copyFactory, o.branches);
             this.elseNode = JNodeUtils.bindCopy(this, copyFactory, o.elseNode);
+            this.hooks = o.hooks;
+            this.valueForm = o.valueForm;
         }
     }
 

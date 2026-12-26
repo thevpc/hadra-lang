@@ -4,6 +4,7 @@ import net.hl.compiler.core.invokables.NegateInvokable;
 import net.thevpc.jeep.*;
 import net.thevpc.jeep.core.types.DefaultJField;
 import net.thevpc.jeep.impl.functions.JSignature;
+import net.thevpc.jeep.impl.functions.JMethodInvocationFunction;
 import net.thevpc.jeep.impl.types.DefaultJRawMethod;
 import net.thevpc.jeep.util.JTypeUtils;
 import net.thevpc.jeep.util.JeepUtils;
@@ -213,6 +214,9 @@ public class HStage05CallResolver extends HStageType2 {
     }
 
     private boolean onTypeToken(HNTypeToken node, HLJCompilerContext compilerContext) {
+        if (!(node.getTypenameOrVar() instanceof JTypeName)) {
+            return true;// a wildcard (`? extends T`) is resolved with the type that carries it
+        }
         if (node.getTypeVal() == null) {
             JType r = compilerContext.lookupType(node.getTypename());
             node.setTypeVal(r);
@@ -237,6 +241,26 @@ public class HStage05CallResolver extends HStageType2 {
                 return false;
             }
             res = JTypeUtils.firstCommonSuperTypePattern(res, typePattern, compilerContext.types());
+        }
+        if (node.getResource() != null && node.getResourceHook() == null && ((HNPars) node.getResource()).getItems().length == 1
+                && ((HNPars) node.getResource()).getItems()[0] instanceof HNDeclareIdentifier) {
+            HNDeclareIdentifier decl = (HNDeclareIdentifier) ((HNPars) node.getResource()).getItems()[0];
+            JType rt = decl.getEffectiveIdentifierType() != null ? decl.getEffectiveIdentifierType() : decl.getIdentifierType();
+            if (rt == null) {
+                return false;
+            }
+            if (!compilerContext.types().forName("java.lang.AutoCloseable").isAssignableFrom(rt)) {
+                // a resource Java cannot close by itself: the user's `using(R r, Consumer<R> body)` runs the body
+                JTypePattern bodyLambda = JTypePattern.of(new JType[]{null}, JTypeUtils.forVoid(compilerContext.types()));
+                JMethod hook = compilerContext.lookupHookFunction(new String[]{"using", "tryWith"},
+                        new JTypePattern[]{JTypePattern.of(rt), bodyLambda}, node.getStartToken(), node);
+                if (hook == null) {
+                    compilerContext.getLog().jerror("S044", null, node.getStartToken(),
+                            "no `try` resource is defined for " + rt.getName() + ": define `fun void using(" + rt.getSimpleName()
+                            + " resource, Consumer<" + rt.getSimpleName() + "> body)` (or make it an AutoCloseable)");
+                }
+                node.setResourceHook(hook);
+            }
         }
         List<JType> visitedExceptions = new ArrayList<>();
         for (HNTryCatch.CatchBranch aCatch : node.getCatches()) {
@@ -357,7 +381,7 @@ public class HStage05CallResolver extends HStageType2 {
         if (t == null) {
             return false;
         }
-        if (t.isType() && !compilerContext.types().forName("java.lang.Throwable").isAssignableFrom(t.getType())) {
+        if (!node.isYield() && t.isType() && !compilerContext.types().forName("java.lang.Throwable").isAssignableFrom(t.getType())) {
             compilerContext.getLog().jerror("S000", null, node.getStartToken(), "throw requires a Throwable, found " + t.getType().getName());
         }
         return true;
@@ -435,9 +459,66 @@ public class HStage05CallResolver extends HStageType2 {
             }
             HNElementExpr.get(node).setType(t);
         } else {
+            if (node.getExpr() != null && node.getCaseHooks() == null) {
+                JTypePattern subject = compilerContext.getTypePattern(showFinalErrors, node.getExpr());
+                if (subject == null) {
+                    return false;
+                }
+                if (subject.isType() && !isNativeSwitchType(subject.getType(), compilerContext)) {
+                    // a subject Java cannot switch on: each `case v:` asks the user's `caseOf(S subject, V value)`
+                    List<List<JMethod>> hooks = new ArrayList<>();
+                    for (HNSwitch.SwitchBranch branch : node.getCases()) {
+                        List<JMethod> forCase = new ArrayList<>();
+                        if (branch instanceof HNSwitch.SwitchCase) {
+                            for (HNode when : ((HNSwitch.SwitchCase) branch).getWhenNodes()) {
+                                JTypePattern wt = compilerContext.getTypePattern(showFinalErrors, when);
+                                if (wt == null) {
+                                    return false;
+                                }
+                                JMethod hook = compilerContext.lookupHookFunction(new String[]{"caseOf", "case"},
+                                        new JTypePattern[]{subject, wt}, when.getStartToken(), when);
+                                forCase.add(hook);
+                            }
+                        } else {
+                            compilerContext.getLog().jerror("X000", null, branch.getStartToken(),
+                                    "only `case v:` is available on a subject of type " + subject.getType().getName());
+                        }
+                        hooks.add(forCase);
+                    }
+                    boolean any = false;
+                    boolean missing = false;
+                    for (List<JMethod> h : hooks) {
+                        for (JMethod m : h) {
+                            any |= m != null;
+                            missing |= m == null;
+                        }
+                    }
+                    if (any && missing) {
+                        compilerContext.getLog().jerror("S044", null, node.getStartToken(),
+                                "a `case` has no `caseOf(" + subject.getType().getSimpleName() + " subject, V value)` for its value's type");
+                    }
+                    // with no caseOf at all the switch keeps its own meaning (type cases such as `case List:` exist)
+                    if (any) {
+                        node.setCaseHooks(hooks);
+                    }
+                }
+            }
             HNElementExpr.get(node).setType(JTypeUtils.forVoid(compilerContext.types()));
         }
         return true;
+    }
+
+    private static boolean isNativeSwitchType(JType t, HLJCompilerContext compilerContext) {
+        if (t.isPrimitive()) {
+            return true;
+        }
+        JType unboxed = t.toPrimitive();
+        if (unboxed != null && unboxed.isPrimitive()) {
+            return true;// Integer, Character...
+        }
+        String n = t.getName();
+        return n.equals("java.lang.String") || n.equals("java.lang.Object")
+                || compilerContext.types().forName("java.lang.Enum").isAssignableFrom(t);
     }
 
     private boolean onDeclareTokenTuple(HNDeclareTokenTuple node, HLJCompilerContext compilerContext) {
@@ -504,23 +585,18 @@ public class HStage05CallResolver extends HStageType2 {
         if (exprTypePattern.isType() && JTypeUtils.isBooleanResolvableType(exprTypePattern)) {
             ((HNElementExpr) node.getElement()).setType(JTypeUtils.forVoid(compilerContext.types()));
         } else {
-            JType exprType = compilerContext.types().forName("java.util.function.Supplier<" + exprTypePattern.getType().getName() + ">");
-            JType blockType = compilerContext.types().forName("java.util.function.Supplier<" + blockTypePattern.getType().getName() + ">");
-            FindMatchFailInfo failInfo = new FindMatchFailInfo("<while> function");
-            JInvokable fct = compilerContext.lookupFunctionMatch(
-                    JOnError.TRACE, "While",
-                    HFunctionType.NORMAL, new JTypePattern[]{
-                        JTypePattern.of(exprType),
-                        JTypePattern.of(blockType)
-                    },
-                    node.getStartToken(), failInfo
-            );
-            if (fct != null) {
-                setElement(node, new HNElementWhenDo("while", fct, exprTypePattern.getType(), blockTypePattern.getType(),
-                        new HNIf.WhenDoBranchNode[]{
-                            new HNIf.WhenDoBranchNode(expr, block, null)
-                        }, null));
+            // a condition of another type: the user's `whileDo(Supplier<T> cond, Runnable body)` for that type decides the loop
+            JTypePattern condLazy = JTypePattern.of(new JType[0], exprTypePattern.getType());
+            JTypePattern bodyLazy = JTypePattern.of(new JType[0], JTypeUtils.forVoid(compilerContext.types()));
+            JMethod hook = compilerContext.lookupHookFunction(new String[]{"whileDo", "while"},
+                    new JTypePattern[]{condLazy, bodyLazy}, node.getStartToken(), node);
+            if (hook == null) {
+                compilerContext.getLog().jerror("S044", null, expr.getStartToken(),
+                        "no `while` is defined for a condition of type " + exprTypePattern.getType().getName()
+                        + ": define `fun void whileDo(Supplier<" + exprTypePattern.getType().getSimpleName() + "> c, Runnable body)`");
             }
+            node.setHook(hook);
+            ((HNElementExpr) node.getElement()).setType(JTypeUtils.forVoid(compilerContext.types()));
         }
         return true;
     }
@@ -543,12 +619,56 @@ public class HStage05CallResolver extends HStageType2 {
         if (node.getInitExprs() != null && initToL == null) {
             return false;
         }
-        if (bodyToL == null) {
+        List<HNThrow> yields = new ArrayList<>();
+        if (node.isExpressionMode() && node.getBody() instanceof HNBlock) {
+            collectYields(node.getBody(), yields);
+        }
+        if (!yields.isEmpty() && node.isIteratorType() && isValuePosition(node)) {
+            // `for(x : xs) -> { … yield e; … }` whose value is used: the list of every yielded value
+            JTypePattern common = null;
+            for (HNThrow y : yields) {
+                JTypePattern yt = compilerContext.getTypePattern(showFinalErrors, y.getExceptionInstance());
+                if (yt == null || !yt.isType()) {
+                    return false;
+                }
+                JTypePattern boxed = JTypePattern.of(yt.getType().boxed());
+                common = common == null ? boxed : JTypeUtils.firstCommonSuperTypePattern(common, boxed, compilerContext.types());
+            }
+            JType list = compilerContext.types().forName("java.util.List");
+            ((HNElementExpr) node.getElement()).setType(list.parametrize(common.getType()));
+        } else if (node.isExpressionMode() && bodyToL != null && bodyToL.isType() && !JTypeUtils.isVoid(bodyToL.getType())
+                && !(node.getBody() instanceof HNBlock)
+                && node.isIteratorType() && isValuePosition(node)) {
+            // `for(x : xs) -> e` whose value is used: the list of the values of e (a map)
+            JType list = compilerContext.types().forName("java.util.List");
+            ((HNElementExpr) node.getElement()).setType(list.parametrize(bodyToL.getType().boxed()));
+        } else if (bodyToL == null) {
             ((HNElementExpr) node.getElement()).setType(JTypeUtils.forVoid(compilerContext.types()));
         } else {
             ((HNElementExpr) node.getElement()).setType(bodyToL);
         }
         return true;
+    }
+
+    /** the `yield`s that belong to this for: those of nested for expressions and of lambdas are theirs */
+    private static void collectYields(JNode n, List<HNThrow> out) {
+        if (n instanceof HNThrow && ((HNThrow) n).isYield()) {
+            out.add((HNThrow) n);
+            return;
+        }
+        if (n instanceof HNLambdaExpression || (n instanceof HNFor && ((HNFor) n).isExpressionMode())) {
+            return;
+        }
+        for (JNode c : n.getChildrenNodes()) {
+            if (c != null) {
+                collectYields(c, out);
+            }
+        }
+    }
+
+    private static boolean isValuePosition(HNode node) {
+        JNode p = node.getParentNode();
+        return !(p instanceof HNBlock) && p != null;
     }
 
     private boolean onContinue(HNContinue node, HLJCompilerContext compilerContext) {
@@ -635,32 +755,32 @@ public class HStage05CallResolver extends HStageType2 {
         if (condType == null) {
             condType = JTypePattern.of(JTypeUtils.forBoolean(compilerContext.types()));
         }
-        if (!JTypeUtils.isBooleanResolvableType(condType)) {
-            JType branchesArrayType = compilerContext.types().forName("net.hl.lang.Branch<" + condType.getType().getName()
-                    + ","
-                    + resultType.getType().getName()
-                    + ">");
-            JType elseType = compilerContext.types().forName("java.util.function.Supplier<" + resultType.getType().getName() + ">");
-            FindMatchFailInfo failInfo = new FindMatchFailInfo("<if> function");
-            JInvokable fct = compilerContext.lookupFunctionMatch(
-                    JOnError.TRACE, "if",
-                    HFunctionType.SPECIAL, new JTypePattern[]{
-                        JTypePattern.of(branchesArrayType.toArray()),
-                        JTypePattern.of(elseType)
-                    },
-                    node.getStartToken(), failInfo
-            );
-            if (fct != null) {
-                setElement(nonStd.get(0), new HNElementWhenDo("if", fct, condType.getType(),
-                        resultType.getType(), nonStd.toArray(new HNIf.WhenDoBranchNode[0]), node.getElseNode()));
+        // a condition that is not a boolean selects the user's `if` for its type: ifElse(T cond, Supplier<R> then, Supplier<R> else)
+        // (Runnable for a statement); an `else if` chain is resolved branch by branch, each by the type of its own condition
+        boolean valueForm = !(node.getParentNode() instanceof HNBlock) && !(node.getParentNode() instanceof HNIf)
+                && !(node.getParentNode() instanceof HNIf.WhenDoBranchNode);
+        List<JMethod> hooks = new ArrayList<>();
+        for (HNIf.WhenDoBranchNode branch : node.getBranches()) {
+            JTypePattern wt = compilerContext.getTypePattern(showFinalErrors, (HNode) branch.getWhenNode());
+            if (wt == null || !wt.isType() || JTypeUtils.isBooleanResolvableType(wt)) {
+                hooks.add(null);
+                continue;
             }
+            JType branchResult = valueForm ? resultType.getType() : JTypeUtils.forVoid(compilerContext.types());
+            JTypePattern lazy = JTypePattern.of(new JType[0], branchResult);
+            JMethod hook = compilerContext.lookupHookFunction(new String[]{"ifElse", "if"},
+                    new JTypePattern[]{wt, lazy, lazy}, branch.getStartToken(), branch);
+            if (hook == null) {
+                compilerContext.getLog().jerror("S044", null, branch.getWhenNode().getStartToken(),
+                        "no `if` is defined for a condition of type " + wt.getType().getName()
+                        + ": define `fun R ifElse(" + wt.getType().getSimpleName() + " c, Supplier<R> then, Supplier<R> otherwise)`"
+                        + " (or with Runnable for a statement)");
+            }
+            hooks.add(hook);
         }
-        if (!std.isEmpty() || nonStd.isEmpty()) {
-            HNElementExpr element = (HNElementExpr) node.getElement();
-            element.setType(resultType);
-        } else {
-            setElement(node, nonStd.get(0).getElement());
-        }
+        node.setHooks(hooks, valueForm);
+        HNElementExpr element = (HNElementExpr) node.getElement();
+        element.setType(resultType);
         return true;
     }
 
@@ -1215,6 +1335,44 @@ public class HStage05CallResolver extends HStageType2 {
         return true;
     }
 
+    /**
+     * A domain that is not iterable can still be looped over when the user defines `forEach(Domain d, Consumer<E> body)` for it:
+     * the element type is the Consumer's argument (resolved against the domain's own type arguments when it is a type variable).
+     * Records the hook on the enclosing `for`; null when there is none.
+     */
+    private JType forEachHookElement(HNDeclareIdentifier id, JType domain, HLJCompilerContext compilerContext) {
+        JNode p = id.getParentNode();
+        if (!(p instanceof HNFor)) {
+            return null;
+        }
+        JTypePattern body = JTypePattern.of(new JType[]{null}, JTypeUtils.forVoid(compilerContext.types()));
+        net.thevpc.jeep.JMethod hook = compilerContext.lookupHookFunction(new String[]{"forEach", "for"},
+                new JTypePattern[]{JTypePattern.of(domain), body}, id.getStartToken(), id);
+        if (hook == null || hook.getArgTypes().length != 2) {
+            return null;
+        }
+        JType[] consumerArgs = hook.getArgTypes()[1].getActualTypeArguments();
+        if (consumerArgs.length != 1) {
+            return null;
+        }
+        JType e = consumerArgs[0];
+        if (e instanceof JTypeVariable) {
+            JType[] declared = hook.getArgTypes()[0].getActualTypeArguments();
+            JType[] actual = domain.getActualTypeArguments();
+            for (int i = 0; i < declared.length && i < actual.length; i++) {
+                if (declared[i].getName().equals(e.getName())) {
+                    e = actual[i];
+                    break;
+                }
+            }
+            if (e instanceof JTypeVariable) {
+                e = JTypeUtils.forObject(compilerContext.types());
+            }
+        }
+        ((HNFor) p).setHook(hook);
+        return e;
+    }
+
     private void applyDeclareTokenType(HNDeclareIdentifier node, JTypePattern identifierType, HLJCompilerContext compilerContext) {
         applyDeclareTokenType(node.getIdentifierToken(), identifierType, compilerContext);
         node.setEffectiveIdentifierType(identifierType.getType());
@@ -1243,7 +1401,10 @@ public class HStage05CallResolver extends HStageType2 {
                             lv.setEffectiveType(identifierType.getType());
                         } else if (id.getAssignOperator().isImage(":")) {
                             ElementTypeAndConstraint cc = HTypeUtils.resolveIterableComponentType(identifierType.getType(), compilerContext.types());
-                            if (cc == null) {
+                            JType hooked = cc == null ? forEachHookElement(id, identifierType.getType(), compilerContext) : null;
+                            if (hooked != null) {
+                                lv.setEffectiveType(hooked);
+                            } else if (cc == null) {
                                 compilerContext.getLog().jerror("S000", null, identifierToken.getStartToken(), "expected iterable/iterator type");
                             } else {
                                 lv.setEffectiveType(cc.valType);
@@ -1458,31 +1619,244 @@ public class HStage05CallResolver extends HStageType2 {
      * first(l) with {@code <T> T first(List<T>)} and {@code l : List<String>} is a String: the method's type variables
      * are bound by matching the declared parameter types against the argument types.
      */
-    private void inferGenericReturn(HNElement ee, HLJCompilerContext compilerContext) {
+    /** set by {@link #inferGenericReturn}: a variable of the result still waits for the type of a lambda body */
+    private boolean inferPending;
+
+    /** a call seen through its generic declaration: the method, its return type, its parameters (aligned with the nodes) and its own variables */
+    private static final class GenericView {
+        JMethod jm;
+        JType ret;
+        JType[] params;
+        HNode[] nodes;
+        JTypeVariable[] vars;
+        boolean varArg;
+    }
+
+    private GenericView genericView(HNElement ee) {
         if (!(ee instanceof HNElementMethod) || ((HNElementMethod) ee).getInvokable() == null) {
-            return;
+            return null;
         }
         HNElementMethod em = (HNElementMethod) ee;
         if (!(em.getInvokable() instanceof JMethod)) {
-            return;
+            return null;
         }
         JMethod jm = (JMethod) em.getInvokable();
         JTypeVariable[] vars = jm.getTypeParameters();
-        JType ret = jm instanceof DefaultJRawMethod ? ((DefaultJRawMethod) jm).getGenericReturnType() : jm.getReturnType();
+        JMethod generic = jm;
+        boolean converted = false;
+        for (int k = 0; k < 4; k++) {
+            // the call may go through wrappers (varargs packing, argument conversions such as int -> Integer): the generic
+            // declaration is the innermost method
+            if (generic instanceof net.thevpc.jeep.impl.functions.JMethodWithVarArg) {
+                generic = ((net.thevpc.jeep.impl.functions.JMethodWithVarArg) generic).getMethod();
+            } else if (generic instanceof net.thevpc.jeep.impl.functions.ConvertedJMethod2
+                    && ((net.thevpc.jeep.impl.functions.ConvertedJMethod2) generic).getOther() instanceof JMethod) {
+                generic = (JMethod) ((net.thevpc.jeep.impl.functions.ConvertedJMethod2) generic).getOther();
+                converted = true;
+            } else {
+                break;
+            }
+        }
+        JType ret = generic instanceof DefaultJRawMethod ? ((DefaultJRawMethod) generic).getGenericReturnType() : jm.getReturnType();
         HNode[] nodes = em.getArgNodes();
-        JType[] params = jm.getSignature().argTypes();
-        if (vars.length == 0 || ret == null || nodes == null || nodes.length != params.length) {
+        JType[] params = !converted ? jm.getSignature().argTypes()
+                : generic instanceof DefaultJRawMethod && ((DefaultJRawMethod) generic).getGenericSignature() != null
+                ? ((DefaultJRawMethod) generic).getGenericSignature().argTypes()
+                : generic.getSignature().argTypes();
+        if (converted && nodes != null && !generic.isStatic() && nodes.length == params.length + 1) {
+            // the nodes of an instance call start with the receiver, the declared parameters do not
+            JType[] withReceiver = new JType[params.length + 1];
+            System.arraycopy(params, 0, withReceiver, 1, params.length);
+            params = withReceiver;
+        }
+        if (vars.length == 0 && ret != null) {
+            // a reflective method does not list its own <T>: they are the type variables its signature mentions
+            // (`static <T> List<T> asList(T... a)`, `<R,A> R collect(Collector<? super T,A,R> c)`), minus the declaring class's own
+            java.util.Set<JTypeVariable> found = new java.util.LinkedHashSet<>();
+            collectTypeVariables(ret, found, 0);
+            for (JType p : params) {
+                collectTypeVariables(p, found, 0);
+            }
+            java.util.Set<String> ofClass = new java.util.HashSet<>();
+            if (!generic.isStatic() && generic.getDeclaringType() != null) {
+                for (JTypeVariable v : generic.getDeclaringType().getTypeParameters()) {
+                    ofClass.add(v.getName());
+                }
+            }
+            found.removeIf(v -> v.getName().startsWith("?") || ofClass.contains(v.getName()));
+            vars = found.toArray(new JTypeVariable[0]);
+        }
+        GenericView g = new GenericView();
+        g.jm = jm;
+        g.ret = ret;
+        g.params = params;
+        g.nodes = nodes;
+        g.vars = vars;
+        g.varArg = ((converted ? generic : jm).getSignature().isVarArgs()
+                || (generic instanceof DefaultJRawMethod && ((DefaultJRawMethod) generic).getHostMethod() != null
+                && ((DefaultJRawMethod) generic).getHostMethod().isVarArgs())) && params.length > 0 && params[params.length - 1].isArray();
+        return g;
+    }
+
+    /**
+     * `stream.max(Comparator.comparingInt(j -> j.cost))`: the argument is a generic call whose lambda cannot know its parameter
+     * (`T`) by itself. The parameter the argument is passed to (`Comparator<? super Job>`) says what the argument's result must be
+     * (`Comparator<T>`), hence `T = Job`; the lambdas of the argument are then typed with that.
+     */
+    private void propagateExpectedTypes(HNElement outer, HLJCompilerContext compilerContext) {
+        GenericView og = genericView(outer);
+        if (og == null || og.nodes == null || og.nodes.length != og.params.length) {
+            return;
+        }
+        // the outer call's own variables, from its other arguments (`Collections.sort(jobs, …)`: T = Job)
+        Map<String, JType> outerBound = new LinkedHashMap<>();
+        for (int j = 0; j < og.nodes.length; j++) {
+            JTypePattern at = compilerContext.getTypePattern(false, og.nodes[j]);
+            if (at != null && at.isType() && og.params[j] != null) {
+                bindTypeVariables(og.params[j], at.getType(), og.vars, outerBound, 0);
+            }
+        }
+        for (int i = 0; i < og.nodes.length; i++) {
+            HNode arg = og.nodes[i];
+            if (!(arg.getElement() instanceof HNElementMethod) || og.params[i] == null) {
+                continue;
+            }
+            JType expected = og.params[i];
+            for (Map.Entry<String, JType> b : outerBound.entrySet()) {
+                expected = expected.replaceParameter(b.getKey(), b.getValue());
+            }
+            HNElementMethod inner = (HNElementMethod) arg.getElement();
+            GenericView ig = genericView(inner);
+            if (ig == null || ig.ret == null || ig.nodes == null || ig.nodes.length != ig.params.length) {
+                continue;
+            }
+            boolean hasLambda = false;
+            for (HNode n : ig.nodes) {
+                hasLambda |= n instanceof HNLambdaExpression;
+            }
+            if (!hasLambda) {
+                continue;
+            }
+            Map<String, JType> free = new LinkedHashMap<>();
+            unifyExpected(ig.ret, expected, free, 0);
+            if (free.isEmpty()) {
+                continue;
+            }
+            for (int k = 0; k < ig.nodes.length; k++) {
+                if (!(ig.nodes[k] instanceof HNLambdaExpression) || ig.params[k] == null) {
+                    continue;
+                }
+                JType p = ig.params[k];
+                for (Map.Entry<String, JType> b : free.entrySet()) {
+                    p = p.replaceParameter(b.getKey(), b.getValue());
+                }
+                inferType(ig.nodes[k], p, compilerContext);
+            }
+            JType result = ig.ret;
+            for (Map.Entry<String, JType> b : free.entrySet()) {
+                result = result.replaceParameter(b.getKey(), b.getValue());
+            }
+            if (result != ig.ret) {
+                inner.setInferredReturnType(result);
+            }
+        }
+    }
+
+    /** binds the free variables of {@code produced} (`Comparator<T>`) from the type {@code expected} (`Comparator<? super Job>`) at the same positions */
+    private static void unifyExpected(JType produced, JType expected, Map<String, JType> free, int depth) {
+        if (produced == null || expected == null || depth > 8) {
+            return;
+        }
+        if (produced instanceof JTypeVariable && !produced.getName().startsWith("?")) {
+            JType e = expected;
+            if (e instanceof JTypeVariable && e.getName().startsWith("?")) {
+                JTypeVariable w = (JTypeVariable) e;
+                JType[] b = w.lowerBounds() != null && w.lowerBounds().length > 0 ? w.lowerBounds() : w.upperBounds();
+                e = b != null && b.length > 0 ? b[0] : null;
+            }
+            if (e != null && !(e instanceof JTypeVariable) && !free.containsKey(produced.getName())) {
+                free.put(produced.getName(), e);
+            }
+            return;
+        }
+        if (produced.isParametrizedType() && expected.isParametrizedType()
+                && produced.getRawType() != null && produced.getRawType().getName().equals(expected.getRawType().getName())) {
+            JType[] pa = produced.getActualTypeArguments();
+            JType[] ea = expected.getActualTypeArguments();
+            for (int i = 0; i < pa.length && i < ea.length; i++) {
+                unifyExpected(pa[i], ea[i], free, depth + 1);
+            }
+        }
+    }
+
+    private void inferGenericReturn(HNElement ee, HLJCompilerContext compilerContext) {
+        inferPending = false;
+        GenericView g = genericView(ee);
+        if (g == null) {
+            return;
+        }
+        HNElementMethod em = (HNElementMethod) ee;
+        JMethod jm = g.jm;
+        JTypeVariable[] vars = g.vars;
+        JType ret = g.ret;
+        HNode[] nodes = g.nodes;
+        JType[] params = g.params;
+        boolean varArg = g.varArg;
+        if (vars.length == 0 || ret == null || nodes == null
+                || (nodes.length != params.length && !(varArg && nodes.length >= params.length - 1))) {
             return;
         }
         Map<String, JType> bound = new LinkedHashMap<>();
+        Map<String, JType> freeOfArguments = new LinkedHashMap<>();
         for (int i = 0; i < nodes.length; i++) {
             JTypePattern at = compilerContext.getTypePattern(false, nodes[i]);
+            if (at != null && at.isLambda() && i < params.length && params[i] != null) {
+                // `twice.andThen(x -> x + 1)`: the variable in the functional interface's result position is what the lambda returns
+                JType lambdaResult = at.getLambdaReturnType();
+                if (lambdaResult == null && nodes[i] instanceof HNLambdaExpression && ((HNLambdaExpression) nodes[i]).isImmediateBody()) {
+                    JTypePattern bt = compilerContext.getTypePattern(false, ((HNLambdaExpression) nodes[i]).getBody());
+                    if (bt != null && bt.isType()) {
+                        lambdaResult = bt.getType();
+                    }
+                }
+                JType fr = functionalResultArgument(params[i]);
+                if (fr != null) {
+                    if (lambdaResult != null) {
+                        bindTypeVariables(fr, lambdaResult, vars, bound, 0);
+                    } else {
+                        inferPending = true;// the lambda's body is not typed yet: look again later
+                    }
+                }
+                continue;
+            }
             if (at != null && at.isType()) {
-                bindTypeVariables(params[i], at.getType(), vars, bound, 0);
+                JType p;
+                if (varArg && i >= params.length - 1) {
+                    // `Arrays.asList("a","b")`: each trailing argument is an element of the T... parameter (a single array argument is the array itself)
+                    boolean asArray = nodes.length == params.length && at.getType().isArray();
+                    p = asArray ? params[params.length - 1] : params[params.length - 1].componentType();
+                } else {
+                    p = params[i];
+                }
+                bindTypeVariables(p, at.getType(), vars, bound, 0);
+                // the argument may itself be a generic call with variables of its own (`Collectors.toList()`: Collector<T,?,List<T>>)
+                // that this parameter pins down (`Collector<? super Job,A,R>`: T = Job)
+                if (nodes[i].getElement() instanceof HNElementMethod) {
+                    unifyExpected(at.getType(), p, freeOfArguments, 0);
+                }
             }
         }
         if (bound.isEmpty()) {
             return;
+        }
+        if (!freeOfArguments.isEmpty()) {
+            for (Map.Entry<String, JType> b : bound.entrySet()) {
+                JType v = b.getValue();
+                for (Map.Entry<String, JType> fr : freeOfArguments.entrySet()) {
+                    v = v.replaceParameter(fr.getKey(), fr.getValue());
+                }
+                b.setValue(v);
+            }
         }
         JType result = ret;
         for (Map.Entry<String, JType> b : bound.entrySet()) {
@@ -1490,6 +1864,54 @@ public class HStage05CallResolver extends HStageType2 {
         }
         if (result != ret) {
             em.setInferredReturnType(result);
+        }
+    }
+
+    /** `Function<? super T,? extends V>` -> `? extends V`: the type argument standing in the result position of the functional method */
+    private static JType functionalResultArgument(JType fi) {
+        if (fi == null || !fi.isParametrizedType() || fi.getRawType() == null) {
+            return null;
+        }
+        JMethod abstractMethod = null;
+        for (JMethod m : fi.getRawType().getDeclaredMethods()) {
+            if (m.isAbstract() && !m.isStatic()) {
+                if (abstractMethod != null) {
+                    return null;
+                }
+                abstractMethod = m;
+            }
+        }
+        JType declaredResult = abstractMethod == null ? null
+                : abstractMethod instanceof DefaultJRawMethod ? ((DefaultJRawMethod) abstractMethod).getGenericReturnType()
+                : abstractMethod.getReturnType();
+        if (declaredResult == null || !(declaredResult instanceof JTypeVariable)) {
+            return null;
+        }
+        String rv = declaredResult.getName();
+        JTypeVariable[] tps = fi.getRawType().getTypeParameters();
+        JType[] args = fi.getActualTypeArguments();
+        for (int i = 0; i < tps.length && i < args.length; i++) {
+            if (tps[i].getName().equals(rv)) {
+                return args[i];
+            }
+        }
+        return null;
+    }
+
+    private static void collectTypeVariables(JType t, java.util.Set<JTypeVariable> out, int depth) {
+        if (t == null || depth > 6) {
+            return;
+        }
+        if (t instanceof JTypeVariable) {
+            out.add((JTypeVariable) t);
+            return;
+        }
+        if (t.isArray()) {
+            collectTypeVariables(t.componentType(), out, depth + 1);
+            return;
+        }
+        for (JType a : t.getActualTypeArguments()) {
+            collectTypeVariables(a, out, depth + 1);
         }
     }
 
@@ -1586,6 +2008,8 @@ public class HStage05CallResolver extends HStageType2 {
         return t;
     }
 
+    private boolean forceFreeVariables;
+
     protected void inferType(HNode node, JType type, HLJCompilerContext compilerContext) {
         JTypePattern t = compilerContext.getTypePattern(false, node);
         if (t.isLambda()) {
@@ -1597,7 +2021,16 @@ public class HStage05CallResolver extends HStageType2 {
             if (atypes != null) {
                 for (int i = 0; i < arguments.size(); i++) {
                     //TODO may be call : atypes.acceptAndExpand()
-                    applyDeclareTokenType(arguments.get(i), JTypePattern.of(wildcardBound(atypes.argType(i), compilerContext)), compilerContext);
+                    if (arguments.get(i).getIdentifierTypeNode() != null) {
+                        continue;// `(Job j) -> …`: the declared type is the parameter's type, not the interface's variable
+                    }
+                    JType paramType = wildcardBound(atypes.argType(i), compilerContext);
+                    if (paramType instanceof net.thevpc.jeep.JTypeVariable && !forceFreeVariables && !showFinalErrors) {
+                        // `Comparator.comparingInt(j -> j.cost)`: T is not known yet, the call this one is an argument of tells it
+                        // (see propagateExpectedTypes); at the end the variable's bound is used
+                        continue;
+                    }
+                    applyDeclareTokenType(arguments.get(i), JTypePattern.of(paramType), compilerContext);
                 }
             }
         }
@@ -1762,8 +2195,23 @@ public class HStage05CallResolver extends HStageType2 {
             setElement(childNodeIdent, ee);
             setElement(parentNodeParsPostfix, childNodeIdent.getElement());
             inferLambdaArguments(ee, compilerContext);
+            propagateExpectedTypes(ee, compilerContext);
             inferGenericReturn(ee, compilerContext);
             if (ee.getTypePattern() == null) {
+                return false;
+            }
+            if (inferPending && !showFinalErrors) {
+                // dependants must not see the half-inferred type (`Function<Integer,V>`): untyped until the lambda body is.
+                // Except the call this one is an argument of: it is that call that tells the lambda its parameter type
+                HNode top = parentNodeParsPostfix;
+                if (top.getParentNode() instanceof HNOpDot && ((HNOpDot) top.getParentNode()).getRight() == top) {
+                    top = (HNode) top.getParentNode();
+                }
+                boolean asArgument = top.getParentNode() instanceof HNParsPostfix
+                        && ((HNParsPostfix) top.getParentNode()).getLeft() != top;
+                if (!asArgument) {
+                    parentNodeParsPostfix.setElement(new HNElementExpr());
+                }
                 return false;
             }
             return true;
@@ -1776,6 +2224,27 @@ public class HStage05CallResolver extends HStageType2 {
             return true;
         }
         boolean lhs = false;
+        if (dotBase == null && node.getParentNode() instanceof HNSwitch.SwitchCase
+                && node.getParentNode().getParentNode() instanceof HNSwitch) {
+            // `case LOW:` of a switch on an enum: the constant of the subject's own type
+            HNode subject = ((HNSwitch) node.getParentNode().getParentNode()).getExpr();
+            JTypePattern st = subject == null ? null : compilerContext.getTypePattern(showFinalErrors, subject);
+            if (st == null) {
+                return false;
+            }
+            if (st.isType()) {
+                JField constant = null;
+                try {
+                    constant = st.getType().getDeclaredField(node.getName());
+                } catch (JEvalException notThere) {
+                    constant = null;
+                }
+                if (constant != null && compilerContext.types().forName("java.lang.Enum").isAssignableFrom(st.getType())) {
+                    setElement(node, new HNElementField(constant));
+                    return true;
+                }
+            }
+        }
         if (dotBase != null) {
             HNElementKind kind = dotBase.getElement().getKind();
             if (kind != HNElementKind.PACKAGE && kind != HNElementKind.TYPE) {
@@ -1788,11 +2257,47 @@ public class HStage05CallResolver extends HStageType2 {
                 node.getParentNode(), null);
         if (e != null) {
             setElement(node, e);
+            if ((e.getKind() == HNElementKind.FIELD || e.getKind() == HNElementKind.LOCAL_VAR) && e.getTypePattern() == null) {
+                // a variable whose type is still being inferred (`var h=m(3)` before `fun m` is typed): look again later
+                return false;
+            }
         }
         return e != null;
     }
 
+    /** the `return` statements of a lambda body, not those of lambdas nested in it */
+    private static void collectReturns(JNode n, List<HNReturn> out) {
+        if (n instanceof HNReturn) {
+            out.add((HNReturn) n);
+            return;
+        }
+        if (n instanceof HNLambdaExpression) {
+            return;
+        }
+        for (JNode c : n.getChildrenNodes()) {
+            if (c != null) {
+                collectReturns(c, out);
+            }
+        }
+    }
+
     private boolean onLambdaExpression(HNLambdaExpression node, HLJCompilerContext compilerContext) {
+        if (showFinalErrors && node.getElement() instanceof HNElementLambda
+                && ((HNElementLambda) node.getElement()).getInferredType() != null) {
+            // nothing told the lambda its parameter types (the variable stayed free): they are the variable's bounds
+            boolean missing = false;
+            for (HNDeclareIdentifier a : node.getArguments()) {
+                missing |= a.getEffectiveIdentifierType() == null && a.getIdentifierType() == null;
+            }
+            if (missing) {
+                forceFreeVariables = true;
+                try {
+                    inferType(node, ((HNElementLambda) node.getElement()).getInferredType(), compilerContext);
+                } finally {
+                    forceFreeVariables = false;
+                }
+            }
+        }
         List<HNDeclareIdentifier> arguments = node.getArguments();
         boolean ok = true;
         List<JType> argTypes = new ArrayList<>();
@@ -1809,6 +2314,29 @@ public class HStage05CallResolver extends HStageType2 {
         }
         HNode b = node.getBody();
         JTypePattern t = compilerContext.getTypePattern(false, b);
+        if (b instanceof HNBlock && !node.isSetUserObject("constructBody")) {
+            // a block lambda returns what its `return`s return (none: void), so `() -> { …; return n; }` is a Callable, not a Runnable
+            List<HNReturn> returns = new ArrayList<>();
+            collectReturns(b, returns);
+            JTypePattern common = null;
+            boolean unknown = false;
+            for (HNReturn r : returns) {
+                if (r.getExpr() == null) {
+                    continue;
+                }
+                JTypePattern rt = compilerContext.getTypePattern(false, r.getExpr());
+                if (rt == null || !rt.isType()) {
+                    unknown = true;
+                } else {
+                    common = common == null ? rt : JTypeUtils.firstCommonSuperTypePattern(common, rt, compilerContext.types());
+                }
+            }
+            if (!unknown && common != null) {
+                t = common;
+            } else if (!unknown && !returns.isEmpty() || (!unknown && returns.isEmpty() && t != null && false)) {
+                t = JTypePattern.of(JTypeUtils.forVoid(compilerContext.types()));
+            }
+        }
         if (t == null) {
             ok = false;
 //            return false;

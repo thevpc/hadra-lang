@@ -392,6 +392,11 @@ public class HStage04DefinitionResolver extends HStageType2 {
     }
 
     private boolean onTypeToken(HNTypeToken node, HLJCompilerContext compilerContext) {
+        if (!(node.getTypenameOrVar() instanceof JTypeName)) {
+            // `? extends CharSequence`: a wildcard is resolved with the type that carries it, not on its own
+            node.setElement(new HNElementNonExpr());
+            return true;
+        }
         JType type = null;
         try {
             type = compilerContext.lookupType(node.getTypename());
@@ -466,7 +471,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
                                     prefix.stream()
                                             .map(x -> x.getIdentifierTypeNode().getTypename())
                                             .toArray(JTypeName[]::new)
-                            )),
+                            ), jType),
                             prefix.stream()
                                     .map(HNDeclareIdentifier::getIdentifierName)
                                     .toArray(String[]::new),
@@ -558,7 +563,9 @@ public class HStage04DefinitionResolver extends HStageType2 {
                         HIndexedField ii = new HIndexedField(jField, HSharedUtils.getSourceName(identifier));
                         compilerContext.indexer().indexField(ii);
                     }
-                    identifierToken.setElement(new HNElementField(jField));
+                    HNElementField fieldElement = new HNElementField(jField);
+                    fieldElement.setDeclaration(identifierToken);
+                    identifierToken.setElement(fieldElement);
                 }
             }
 //            identifier.setFields(fields);

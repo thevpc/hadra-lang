@@ -83,7 +83,12 @@ public class HGenCompilationUnitContext {
                     if (sb.length() > 0) {
                         sb.insert(0, ".");
                     }
-                    sb.insert(0, type.getSimpleName());
+                    String simple = type.getSimpleName();
+                    if (type.getDeclaringType() != null && simple.indexOf('$') >= 0) {
+                        // a nested class named by its binary name (Map$Entry) is written Entry: the declaring type is added below
+                        simple = simple.substring(simple.lastIndexOf('$') + 1);
+                    }
+                    sb.insert(0, simple);
                     JType dt = type.getDeclaringType();
                     if (dt == null) {
                         String ns = type.getPackageName();

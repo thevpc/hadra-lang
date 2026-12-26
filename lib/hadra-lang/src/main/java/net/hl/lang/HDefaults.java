@@ -32,6 +32,7 @@ public class HDefaults {
             } else if (Collection.class.isAssignableFrom(aClass)) {
                 int index = 0;
                 StringBuilder sb = new StringBuilder();
+                sb.append("[");
                 for (Object o : ((Collection) any)) {
                     if (index > 0) {
                         sb.append(",");

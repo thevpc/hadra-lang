@@ -46,7 +46,18 @@ public class JConstructorFromIndex extends DefaultJConstructor {
                 return all;
             }
         });
-        setGenericSignature(JSignature.of(declaringType.getTypes(),"",ctr.getParameterTypes()));
+        String[] pts = ctr.getParameterTypes();
+        boolean varArg = pts.length > 0 && pts[pts.length - 1].endsWith("...");
+        JType[] pargs = new JType[pts.length];
+        for (int i = 0; i < pts.length; i++) {
+            String n = pts[i];
+            if (varArg && i == pts.length - 1) {
+                n = n.substring(0, n.length() - 3) + "[]";
+            }
+            // a parameter typed T is the class's type variable (class Box<T>(T value)), which forName cannot know
+            pargs[i] = JMethodFromIndex.resolve(n, declaringType, declaringType.getTypes(), new JTypeVariable[0]);
+        }
+        setGenericSignature(JSignature.of("", pargs, varArg));
     }
 
 

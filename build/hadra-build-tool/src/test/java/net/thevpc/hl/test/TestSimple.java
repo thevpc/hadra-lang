@@ -21,6 +21,7 @@ public class TestSimple {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("needs the Nuts dependency resolver and the network (import package $\"...${var}\")")
     public void testCompiler0019() {
         Assertions.assertEquals(0,
                 TestHelper.compileOnlySuccessResource("testCompilerSuccess0019_nulls.hl")

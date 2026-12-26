@@ -8,14 +8,27 @@ The compiler in `build/hadra-build-tool` implements the **legacy dialect** (the 
 `src/test/resources/net/hl/test/compiler/success`): `fun`, `init(...)` constructors,
 `class A : B`, `$"…"` interpolation, `int[10] a(2)`, `@(private static)`, … .
 
-The **Standard Dialect v1** decided in `spec/HL-DIALECT-V1-DECISIONS.md` and `spec/HL-GRAMMAR.md`
-(`type class`, `def op`, templates, lexicons, `@value`, contracts, `fun this(...)`, …) is **not
-implemented at all**: nothing parses it. `examples/shopkit/shopkit.hl` is a design probe in that
-syntax and cannot be compiled. A first project written today is a legacy-dialect project.
+**Standard Dialect v1** (`spec/HL-DIALECT-V1-DECISIONS.md`, `spec/HL-GRAMMAR.md`) is being brought in **as a front end that rewrites the source text into the
+legacy dialect before parsing** (`HDialectV1`, opt-in per file with a first statement `@dialect v1;`; a file without it is not touched). What is read today:
+
+| v1 | read as |
+|---|---|
+| `type class A(..) : B {…}`, `type interface`, `type enum` | `class` / `interface` / `enum` |
+| `fun this(Int x) -> this(x, 0);` and `fun this(…) {…}` | `init(int x) { this(x, 0); }` |
+| `var Int b = 4, c = 5;`, `var Customer ana("c1");`, `var List<Int> xs = …` | `int b = 4; int c = 5;`, `Customer ana("c1");`, … (`var` then a type then a name; `var x = …` and `var (a,b) = …` are unchanged) |
+| `Int Long Bool Double Float Char Byte Short Void` | the primitives (`Integer`, `Boolean`… as a type argument) |
+| `String? s` | `String s` (nullability is not checked) |
+| `def op Money (this + Money other) body`, `(this * Int)`, `(this < Money)`, `(-this)` | `fun Money plus(Money other) body`, `mul`, `lt`, `minus()` (an unnamed operand is `value`) |
+| `@value @const @readonly @immutable @open @export` | accepted and dropped (the checks they promise are **not** done) |
+
+**Not read yet** (they fail to parse or are ignored): `type alias`, `type enum X += {…}`, `def lexicon`, `def precedence`, `def role/contract/layers`, operators with the
+left operand of another type / postfix / around / mixfix patterns, `@project`/`@deps`/`@use syntax` directives, patterns in `is`/`case`, `case … ->`,
+`?:` and `??` forms, `val`-free immutability checks, `@value` semantics (field-wise `==`, `===`, generated `hashCode`), contracts, lexicons, the unparenthesised-`for i:a`
+spelling, `\for`/`\if` member generation. `examples/shopkit/shopkit.hl` still cannot be compiled. A first project today is a legacy-dialect project, or a v1 file using only the table above.
 
 ## 2. What is verified: programs compiled, run, and their output compared
 
-`TestEndToEnd` (43 programs, all passing) compiles HL to Java, compiles that with
+`TestEndToEnd` (75 programs, all passing) compiles HL to Java, compiles that with
 `javac` against the library, runs `main` and checks stdout (helper: `RunHelper`). Passing:
 
 | area | verified |
@@ -34,12 +47,160 @@ syntax and cannot be compiled. A first project written today is a legacy-dialect
 
 * **Generics in generated Java:** declared types keep their arguments (`List<String> l`) and generic classes are built with the diamond (`new ArrayList<>()`); own generic classes **and methods** work, including bounds and return-type inference (`fun <T> T first(List<T> l)`; `first(l).length()` knows it is a String). A method bound written `T extends Comparable<T>` is emitted as the raw `Comparable` in the Java (compiles, unchecked).
 * `if` is also an expression (`fun int sign(int x)-> if(x>0) 1 else if(x<0) -1 else 0;`, `int y=if(c) 1 else 2;`), emitted as a Java conditional; it needs an `else` and expression branches (a block branch is a statement). There is no `?:` ternary in this dialect.
+* **Conditions need no parentheses** (decided, HL-GRAMMAR §5.5): `if a b else c`, `x = if a>0 10 else 20`, `else if a>1 { … }`. Implemented in
+  `HParser.parseConditionWithSplit` for `if`/`else if`: longest condition first; when it swallows the body (what follows cannot start
+  one) shorter conditions are tried silently (the log is muted, a token limit ends the stream) and the best is replayed for real;
+  a split that leaves a body starting with a name/literal is preferred over one starting with `-`/`+`/`(`/`[`; several valid splits
+  give warning `HL-W-COND-SPLIT`. **Not yet** for `while`, `switch`, and the loops.
+* **Redefinable `if`** (HL-SPEC §9; implemented as the *method* lowering strategy): a condition that is not a boolean selects the
+  user's `ifElse` for its static type. Define `fun <R> R ifElse(T c, Supplier<R> then, Supplier<R> otherwise)` (value) and/or
+  `fun void ifElse(T c, Runnable then, Runnable otherwise)` (statement); `if c A else B` becomes `Owner.ifElse(c, () -> A, () -> B)`.
+  Each branch of an `else if` chain is resolved by the type of its own condition (boolean and custom conditions mix); later
+  branches sit inside the else lambda, so they are evaluated lazily. Overloads are chosen like any call, by the condition type
+  (`Maybe`, `Count`, ... each get their own). The name `if` is an alias of `ifElse` (Java has no method called `if`).
+  **Two lowering strategies** (SPEC §9.6): without a marker the hook is *called* with lambdas (value and statement forms; a branch cannot
+  assign a captured local or leave the construct with `return`/`break`/`continue`). Mark the definition `@inline` and the statement form is
+  *expanded in place*: `{ T $c = cond; $label: { <your body> } }`, your `t.run()`/`e.run()` replaced by the caller's branch code generated in the
+  caller's scope, your own `return` becoming `break $label`. So branches keep `break`, `continue`, `return` and mutable locals. An `@inline`
+  definition must be in the same project (its body is expanded from source) and must have a block body and the shape
+  `(T c, Runnable t, Runnable e)`; otherwise the call strategy is used. The value form is always the call strategy.
+  **Not yet:** inline for the value form (needs hoisting), `while`, `for`, `switch`, `try`, the `for` expression and `yield`, quantifiers,
+  user-declared clauses and import/scoping of overrides, a construct registry (TODO.md, SPEC §9.6-9.8).
+* **Your own constructs** (SPEC §9.6, DECISIONS §13): any `@inline` function whose `Runnable` parameters are given lambdas is **expanded at the call**
+  (statement position, `void` result). `@construct` makes such a function also *syntax*:
+  ```
+  @construct fun void retry(int times, Runnable body, Runnable else_){ for(int k=0;k<times;k++){ body.run(); } else_.run(); }
+  retry 3 { work(); } else { giveUp(); }      // = retry(3, () -> { work(); }, () -> { giveUp(); }), expanded inline
+  ```
+  Non-`Runnable` parameters are the head (one expression, or several in parentheses: `between (3, 4) { … } below { … }`); the first `Runnable`
+  is the body block, the others are optional clauses named by the parameter (a trailing `_` is dropped, so `else_` is the clause `else`);
+  an absent clause is an empty block; `@construct("name")` aliases the syntax. Inside the blocks `break`, `continue`, `return` and assignments
+  to the caller's locals mean what they say. The registry is a text scan of the project's sources (`HConstructRegistry`), shared by all of them.
+  **Value constructs:** a `Supplier<…>` parameter is a *value block* `{ expr }` (no `;`, exactly one expression) and the construct may sit in
+  expression position: `int a = firstOr 7 { calls++ };`, `r = firstOr 9 { 3 };` — expanded inline into a result variable, so the
+  body keeps `return`/mutable captures (tests `userConstructWithAValue…`). Value constructs are expanded in declarations and assignments only.
+  **Not yet:** scoped import of constructs (all are project-wide), value constructs nested inside larger expressions (`1 + firstOr 7 {…}`),
+  clause words that are not plain tokens, user constructs in libraries (the definition must be source of the same project), and
+  overriding the *standard* `while`/`for`/`switch`/`try`.
+* **`for` as an expression, and `yield`** (TODO.md §2, legacy spelling): `var ys = for(x : xs) -> x*2;` is a `List` of the values (a map), and
+  `var zs = for(x : xs) -> { for(w : ws) { yield x*w; } };` collects every `yield e;` of the body, nested loops included (flat);
+  the element type is the common type of the yields, a filter (`for(x : xs; cond)`) selects. It is expanded in place into a list filled
+  by a loop, so `break`/`continue`/`return` keep their meaning. Only as a whole declaration initialiser or assignment right-hand side;
+  `yield` targets the nearest value `for` (not through lambdas). **Not yet:** `yield *xs` (splice), last-expression bodies in a block,
+  `for i:a, j:b` flat form, `by` ranges, overriding `for` per type, a `for` value nested in a bigger expression.
+* **Quantifiers as a means, not keywords** (TODO.md §3): mark any function `@quantifier` (or `@quantifier("forall")` to give it another word) and
+  `name(i : domain [if cond] [, j : domain2 …]) -> body` becomes `name(domain, i -> cond, i -> body)`: the domain, an optional
+  `Predicate` (overload taking the condition), and the body as a function of the binder; further binders nest left to right.
+  `sum(i : 1..n if i % 2 == 0) -> i*i` works with your own `fun int sum(Iterable<Integer> d, Predicate<Integer> c, Function<Integer,Integer> f)`;
+  `forall`, `exists`, `max`, `prod` are the same shape — the library defines them, the compiler knows none. `IntRange` is now `Iterable<Integer>`
+  so a range is a domain. Call strategy only (lambdas), registry is the same text scan as constructs. **Not yet:** the `∑ ∏ ∫` glyph
+  spellings (alias must be a plain word), `by` ranges, `;` options, typed binders with generics, the domain/condition seeing earlier
+  binders is by nesting only, expression-tree bodies.
+  Also fixed on the way: a call such as `println(f(i : xs) -> …)` was mis-read as a tuple declaration and reported errors from that guess.
+  `int += Integer` (a boxed right side of a compound assignment) now resolves; Java unboxes it.
+* **Redefinable `while`**: `while cond body` with a non-boolean condition calls the user's `whileDo(Supplier<T> c, Runnable body)` for that type
+  (the condition is a supplier because a loop re-evaluates it); the condition needs no parentheses (same split rule as `if`). Without `@inline` it
+  is a call with lambdas; with `@inline` it is expanded in place, so `break`/`continue`/`return` in the body act on the definition's own loop.
+  `fun void whileDo(Supplier<Budget> c, Runnable body){ Budget b=c.get(); while(b.spend()){ body.run(); } }` + `while b { … }`.
+  **Inline expansions are hygienic now**: locals the definition declares are renamed (`b$3`), so they cannot capture or shadow the caller's.
+  **Not yet:** `do … while`.
+  Fixed on the way: `if(b>@0)` (an annotation without a name) looped forever and ran out of memory (found by the parser fuzz test once `while` shared the split path).
+* **Redefinable `for(x : domain)`**: a domain that is not natively iterable (not an array, string, range, `Iterable`, `Iterator`, stream) is looped
+  over with the user's `forEach(Domain d, Consumer<E> body)`; the loop variable's type is the Consumer's argument (a type variable is
+  resolved against the domain's own type arguments). `fun void forEach(Countdown c, Consumer<Integer> body){ for(int i=c.from;i>0;i--){ body.accept(i); } }`
+  then `for(x : cd) { … }`. Without `@inline` the body is a lambda; with `@inline` it is expanded at each `body.accept(e)` with `x` bound to
+  `e`, so `break`/`continue`/`return` work. A `for` filter (`; cond`) wraps the body. **Not yet:** tuple loop variables, several loop
+  variables, the C-style `for(;;)`, and a hook for the `for` expression.
+* **`try` as an expression**: `int a = try Integer.parseInt(s) catch 0;`, several typed catches (`catch(NumberFormatException e) 7 catch(RuntimeException) 8`) and a
+  `finally` work as a declaration initialiser or assignment right-hand side (a result variable set by the body or the catch that ran). A body
+  that is a block stays the statement form. `0038` still fails because it is not a valid program (`int(str)` with no `str`, `y="one"` to an
+  int, magic loggers); it is a design note, not a regression test.
+* **Ranges and array selectors**: `int[] a=3..9;` (a range stands for its elements when the variable is an `int[]`), slices `arr[3..9]`, slice assignment
+  `arr[3..5]=other` (the target slice starts at its own `from`; before, the copy always started at index 0 and a negative end was computed
+  with the wrong sign) and predicate selectors `arr[(i)->i%2==0]=other` are covered by `rangesAsArraysAndArraySelectors`. `0019/0020` still
+  fail only on `import package $"commons-lang:commons-lang#${commonVersion}"` (a dependency whose coordinate is computed from a variable of the
+  package block: it needs the Nuts dependency resolver and the network, so it is out of scope for the offline compiler).
+* **`var` inferred through a later function** (`var h=m(3); fun m(int x)-> x+1;`, former legacy `0008`): a name that resolves to a variable whose type is still
+  being inferred is now retried instead of accepted untyped, so the statement using it is no longer stuck. Initialisers still run in
+  textual order, as in Java (`var h0=h; var h=3;` gives `h0 == 0`).
+* **First real project: `doc/examples/inventory/`** (`Item.hl`, `Store.hl`, `main.hl`; run by `TestExampleInventory`): classes, an interface, collections,
+  `for` expressions with a filter, a user `@quantifier`, `try` as a value, tuple destructuring, `else if` chains, exceptions. Writing it found
+  defects that no isolated test had, all fixed: `if(c) return x; else …` failed to parse (the `;` of a `return` body hid the `else`);
+  an unqualified call of the class's own method (`total()`) was reported ambiguous (the same method found twice is one candidate);
+  `return for(…) -> e` / `return try e catch x` (so a function written `fun List<T> f() -> for(…) -> …`) was not expanded; and
+  `println(list)` printed `a,b]` without its opening bracket (`HDefaults.format`).
+  What the project taught about the dialect itself: **`it` is a keyword** (do not name a loop variable `it`); **`package` declares the project (one
+  per project, the Java package comes from it), so classes of one project cannot be put in different packages** — the example declares
+  `package inv.shop:inventory;` once; a list literal `[1,2,3]` is an array, not a `List` (declare `List<Integer> xs=[1,2,3];`);
+  a tuple declaration is `var (a,b)=…`, not `(var a, var b)=…`.
+* **Second project: `doc/examples/pipeline/`** (`Result.hl`, `main.hl`; `TestExamplePipeline`): a generic class with a primary constructor and static generic
+  factories, an abstract class with subclasses calling `super(...)`, a static counter, `@construct retry`. It found: `class Box<T>(T value)` failed
+  (`type not found T`: the primary constructor's signature was resolved without the class's type variables); `super(...)`/`this(...)` in a
+  constructor was never generated (the callee became `new T(args)` and the postfix was rejected) and, once generated, javac refused it inside the
+  `try` that wraps every body (it is now hoisted out as the first statement); and a **field of a superclass was invisible by its simple name** in a
+  subclass (`name` inside `Derived : Base`; methods were already inherited). All fixed.
+  Dialect notes from it: there is **no `?:` ternary** (use `if c a else b` as an expression); **`Result<U>(v, null)` as an expression is read as comparisons**
+  — write `Result(v, null)` and let the target type decide; a static generic factory is `static fun <U> Result<U> ok(U v)`.
+* **Enums** (were not implemented at all; found by the third project, `doc/examples/ledger/`): `enum Kind { INCOME, EXPENSE, TRANSFER }`, with a constructor
+  and members: `enum Level(String label, int weight) { LOW("low", 1), HIGH("high", 9); fun String show() -> label; }`. `Kind.valueOf("X")`, `Kind.values()`,
+  `name()`, `ordinal()`, `==`, enums as map keys, and `switch(x) { case LOW: … }` (the case label is the constant of the subject's own type). How: the parser reads the
+  constants back as `@enumconstant static final Kind A = Kind(args);` plus synthetic `valueOf`/`values` (resolved, never printed), the type extends `java.lang.Enum`
+  for the resolver, and the Java generator prints a real Java `enum` (constants first, constructor without `public`, no `extends Enum`).
+  **A `switch` case body** may now be followed by its own `;` and by a Java-style `break;` (cases do not fall through, the break is implicit), so
+  `case A: return 1;` and `case A: f(); break;` both work. **An interface method with a body is a Java default method** (`fun double tax(double a) -> a * rate();`).
+  A primary constructor parameter typed with another class of the project (`class Entry(String l, Kind k)`) kept resolving after the generic-constructor fix.
+  Not yet: enum constants with their own bodies, `EnumMap`-style helpers, `case A, B:` with several labels on enums (untested).
+* **Fourth project: `doc/examples/wordstat/`** (`Text.hl`, `main.hl`; `TestExampleWordstat`): `java.nio` file I/O, `Files.write(path, Arrays.asList(...))`, a user exception
+  (`class UsageError : RuntimeException`), static utility classes, `try/catch/finally`, `main(String[] args)`. It found: a source class extending a JDK
+  class by its simple name (`: RuntimeException`) did not count as a `Throwable` (so `throw`/`catch` of it was refused: the index resolved the
+  parent without `java.lang`); `Arrays.asList("a","b")` as an argument or a receiver was a `List<Object>` (a reflective method does not list its
+  own `<T>`, and a varargs/converted call hides the declaration: the type variables are now read from the signature and bound from each trailing argument);
+  and the Java for a loop over `map.entrySet()` imported `java.util.Map.Map$Entry`.
+  **Known gaps seen on the way:** `List.of(1,2,3).get(0) + 1` still types the list as `List<Object>` (the `of` overload chosen is the varargs
+  one reached through an argument conversion; `Arrays.asList` and `List.of("a")` of references are fine). **Wildcards in a project's own signatures did not work** and now do (`fun int f(Iterable<? extends CharSequence> x)`, `List<?>`, `List<? super Integer>`):
+  the textual type-name parser in Jeep stored `extends` as the *lower* bound and `super` as the upper one (and `JTypeNameBounded.toString` was swapped the same
+  way, so round trips looked right), and a bare `?` came back as `null`. Both are fixed in Jeep. Beware: a local variable named `it` is a keyword clash
+  (`Iterable<? extends X> it = …` fails for that reason, not for the wildcard). Fixed meanwhile: a `for` body that is an expression (`for(e : l) n++;`) lost its `;`.
+* **Redefinable `switch`**: a `switch(subject)` on a type Java cannot switch on (not a primitive, boxed value, `String` or enum) asks the user's
+  `caseOf(S subject, V value)` — a boolean overloaded by the case value's type — for each value (`case a | b:` is either): `fun boolean caseOf(Shape s, String kind) -> s.kind == kind;`,
+  `fun boolean caseOf(Shape s, double min) -> s.size >= min;` then `switch(s){ case "circle": … case 100.0: … default: … }`. It is lowered to
+  `{ S $s = subject; if(caseOf($s, v)) {…} else if … else {default} }`, so `return` and `continue` keep their meaning; a *`break`* inside a case body
+  would leave the enclosing loop, not the switch (the trailing `break;` of a case is dropped as usual). With no `caseOf` at all a switch keeps its own meaning
+  (`case List:` type cases). Statement form only.
+* **Redefinable `try` resource**: `try (r = expr) { body }` with a resource that is not an `AutoCloseable` runs the user's `using(R r, Consumer<R> body)` (also named `tryWith`),
+  as a call or, with `@inline`, expanded so `return`/`break`/`continue` in the body work; `catch`/`finally` clauses still apply around it. A real
+  `AutoCloseable` is still a Java try-with-resources — which was generated wrongly before (`try((T x=…;))`) and now works, with `finally`.
+  **Not yet:** the exception clauses themselves (`catch`) as a protocol, `try` as a value with a hooked resource, tuple/several resources.
+* **Fifth project: `doc/examples/jobs/`** (`main.hl`; `TestExampleJobs`): streams (`mapToInt`, `filter/map/collect(Collectors.toList())`, `sorted`, `joining`, `max`), `Function`/`BiFunction`/`Supplier`
+  with `andThen`, an `ExecutorService` with `Future`s, `AtomicInteger`, `ConcurrentHashMap`, `forEach`. Found and fixed: a Jeep crash on a parameterized type with fewer
+  arguments than its raw type has parameters; **generic inference through a call chain** — `collect(Collectors.toList())` was `R`, `twice.andThen(x -> x + 1)` was
+  `Function<Integer,V>` (instance methods' own `<R,A,V>` are now read from the signature too, arguments of an instance call are lined up with the receiver, and the
+  variable in a functional interface's result position is bound to what the lambda returns; a call whose lambda body is not typed yet waits and is retried);
+  a **block lambda that `return`s a value is a `Callable`**, not a `Runnable` (`pool.submit(() -> { …; return n; })`); a lambda parameter with a declared type
+  (`(Job j) -> …`) kept its declared type instead of the interface's variable; and **top-level code and `main` may call anything that throws a checked
+  exception** (`future.get()`; they are generated `throws Exception`).
+  **Nested generic calls** (was the one gap left by this project, now closed): `stream.max(Comparator.comparingInt(j -> j.cost))`,
+  `sorted(Comparator.comparing(j -> j.name))`, `Collections.sort(jobs, Comparator.comparing(j -> j.name))`. The lambda of an argument that is itself a generic
+  call cannot know its parameter (`T`) alone; it waits (a free variable is not applied to the lambda), and the call it is an argument of supplies it:
+  the parameter it is passed to (`Comparator<? super Job>`, with the outer call's own variables bound from its other arguments) pins the
+  argument's result (`Comparator<T>`), so `T = Job`. A variable nothing pins stays free until the end, then its bound is used (as before). The same works the
+  other way for results: `collect(Collectors.toList())` is a `List<Job>` (`Collector<? super Job,A,R>` pins the `T` of `toList()`), so
+  `….collect(Collectors.toList()).get(0).name` resolves. `List.of(1,2,3)` of primitives is still `List<Object>`.
+* **Sixth project: `doc/examples/calc/`** (`Stack.hl`, `Eval.hl`, `main.hl`; `TestExampleCalc`): a generic linked stack of generic nodes, an enum with behaviour and a static factory,
+  a tokenizer, a shunting-yard evaluator with recursion through two stacks. It found three defects, fixed: a class referring to its own generic type in its primary
+  constructor (`class Node<T>(T value, Node<T> next)`) failed with `type not found Node`; a **field of a generic type that mentions the class's variable**
+  (`Node<T> head` in `Holder<T>`) was erased to `Node<Object>` in the Java (Jeep's `DefaultJField` kept only a bare `T`); and **a class of the project's own package lost to an
+  on-demand import of the same simple name** (`class Stack` beside `import java.util.*` resolved to `java.util.Stack`, as the opposite of Java's rule).
+* **`continue` was compiled to `break`** (every `continue` ended its loop): fixed, regression test `continueSkipsToTheNextIteration`.
 * `switch`: only the `case n:` form; `case n ->` does not parse. Cases do not fall through (a `break` is added).
 * Field modifiers: `static int K` works; `@static int K` is accepted too; `@(static) int K` does not parse.
-* Legacy tests that still fail (12 of 131, none new): `0008` (inference cycle through `var`), `0013/0019/0020/0021`
-  (tuple type syntax, null-safety operators, array selectors),
-  `0038` (`try int(str) catch 0`), `TestGenerateJava 0047/0013`, `TestSimple 0019`, and the three `TestCompilerJarSuccess`
-  runs of the same files. Several use syntax that was never finished; they need to be curated, not just fixed.
+* **The suite is green: 215 tests, 0 failures, 7 skipped, each `@Disabled` with its reason.** Skipped: `0019`/`0020` (plain, jar, and `TestSimple 0019`),
+  which use `import package $"commons-lang:commons-lang#${commonVersion}"` and need the Nuts dependency resolver and the network; `0038`
+  (`try int(str) catch 0`), which is not a valid program (undefined `str`, an int assigned a string, implicit loggers); and
+  `TestGenerateJava 0047`, whose resource does not exist. `TestGenerateJava` now asks for `JAVA` + `COMPILE` (the generator is only enabled
+  with both) and `0013` points at the real tuple file. The tuple file passes after: a parameterized `Tuple2<int,int>` is a tuple by its raw name
+  (`var (f,g)=n()`, nested tuples); a global list `int d,e;` is `static`; two destructurings in one method no longer share a temporary;
+  a class method may call a top-level function; and `int h,i=a;` repeats a plain name instead of reading `h`.
 * Not tested at all: imports of third-party jars (multi-file source projects are covered, via `HL.setProjectRoot`; with several sources a project root is required), the `hl` command line, the IDE
   completion (`TestCompletion` passes but covers one case), anything concurrent.
 

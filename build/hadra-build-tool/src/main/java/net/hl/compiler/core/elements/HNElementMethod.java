@@ -170,7 +170,7 @@ public class HNElementMethod extends HNElementInvokable implements Cloneable{
                         JeepUtils.arrayAppend(JTypePattern.class, this.getArg0Type(), this.getArgTypes())
                 );
                 this.setArg0TypeProcessed(true);
-            } else if (this.getArg0Kind() == HNElementMethod.Arg0Kind.BASE) {
+            } else if (this.getArg0Kind() == HNElementMethod.Arg0Kind.BASE || this.getArg0Kind() == HNElementMethod.Arg0Kind.FIRST_ARG) {
                 this.setArgNodes(
                         JeepUtils.arrayAppend(HNode.class, dotBase, this.getArgNodes()==null?new HNode[0]:this.getArgNodes())
                 );
@@ -185,6 +185,8 @@ public class HNElementMethod extends HNElementInvokable implements Cloneable{
     public enum Arg0Kind {
         NONE,
         BASE,
+        /** `s.cap()` calls the project function `cap(String s)`: the base is the first argument of a plain call */
+        FIRST_ARG,
         THIS,
     }
 }

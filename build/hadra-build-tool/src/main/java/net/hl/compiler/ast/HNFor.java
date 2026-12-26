@@ -152,6 +152,7 @@ public class HNFor extends HNode {
             this.iteratorType = o.iteratorType;
             this.label = o.label;
             this.expressionMode = o.expressionMode;
+            this.hook = o.hook;
         }
     }
 
@@ -173,6 +174,18 @@ public class HNFor extends HNode {
             return ((HNode) bloc).getExitPoints();
         }
         return super.getExitPoints();
+    }
+
+    /** the user's `forEach(Domain d, Consumer<E> body)` for a domain that is not natively iterable (null otherwise) */
+    private net.thevpc.jeep.JMethod hook;
+
+    public net.thevpc.jeep.JMethod getHook() {
+        return hook;
+    }
+
+    public HNFor setHook(net.thevpc.jeep.JMethod hook) {
+        this.hook = hook;
+        return this;
     }
 
     public boolean isExpressionMode() {

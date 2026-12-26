@@ -14,6 +14,7 @@
         <module>lib/hadra-lang</module>
         <module>ide-support/hl4nb</module>
         <module>ide-support/hl4swing</module>
+        <module>ide-support/lsp-hadra</module>
         <module>build/hadra-maven-plugin</module>
         <module>build/hadra-build-tool</module>
         <module>build/hl</module>
