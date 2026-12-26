@@ -29,6 +29,9 @@ public class AnnInfo {
     public AnnInfo(HNAnnotationCall a) {
         if(a.getName() instanceof HNTypeTokenSpecialAnnotation){
             this.fullName=((HNTypeTokenSpecialAnnotation)(a.getName())).getStartToken().sval;
+        }else if(a.getName() instanceof net.hl.compiler.ast.HNTypeToken){
+            // `@open`, `@export`: any annotation is known by the name it was written with
+            this.fullName=((net.hl.compiler.ast.HNTypeToken)a.getName()).getTypename()==null?String.valueOf(a.getName()):((net.hl.compiler.ast.HNTypeToken)a.getName()).getTypename().toString();
         }else{
             throw new IllegalArgumentException("unsupported");
         }

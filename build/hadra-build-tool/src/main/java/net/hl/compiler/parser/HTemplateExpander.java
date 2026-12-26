@@ -31,12 +31,27 @@ import java.util.regex.Pattern;
 public class HTemplateExpander {
     private static final Pattern CLASS_TEMPLATE = Pattern.compile("(?<![\\w$.])class\\s+([A-Za-z_$][\\w$]*)\\s*<");
     private static final int MAX_ROUNDS = 16;
+    private static final Map<String, String> PRIMITIVES = new HashMap<>();
+
+    static {
+        PRIMITIVES.put("Long", "long");
+        PRIMITIVES.put("Integer", "int");
+        PRIMITIVES.put("Double", "double");
+        PRIMITIVES.put("Float", "float");
+        PRIMITIVES.put("Short", "short");
+        PRIMITIVES.put("Byte", "byte");
+        PRIMITIVES.put("Boolean", "boolean");
+        PRIMITIVES.put("Character", "char");
+    }
 
     private static class Param {
         String text;
         String name;
         boolean isStatic;
         boolean isValue;
+        String bound;
+        String defaultExpr;
+        String valueType;
     }
 
     private static class Template {
@@ -49,9 +64,91 @@ public class HTemplateExpander {
         String body;
     }
 
+    /**
+     * `type enum X += { C("c") }` (kept by the dialect front end as `/*@enumext X|C("c")*\/ `) adds constants to an `@open` enum declared in the
+     * project: they are appended to the constant list of that declaration, in the order the extensions appear. A target that is not there, or is
+     * not `@open`, is an error (an enum nobody opened cannot grow).
+     */
+    static List<String> mergeEnumExtensions(List<String> sources) {
+        Pattern ext = Pattern.compile("/\\*@enumext ([\\w.$]+)\\|(.*?)\\*/", Pattern.DOTALL);
+        boolean any = false;
+        for (String s : sources) {
+            any |= s.contains("/*@enumext ");
+        }
+        if (!any) {
+            return sources;
+        }
+        List<String> out = new ArrayList<>(sources);
+        for (int si = 0; si < sources.size(); si++) {
+            Matcher m = ext.matcher(sources.get(si));
+            while (m.find()) {
+                String target = m.group(1);
+                String simple = target.substring(target.lastIndexOf('.') + 1);
+                String constants = m.group(2).trim();
+                if (constants.endsWith(",")) {
+                    constants = constants.substring(0, constants.length() - 1).trim();
+                }
+                boolean merged = false;
+                for (int ti = 0; ti < out.size() && !merged; ti++) {
+                    String text = out.get(ti);
+                    String masked = mask(text);
+                    Matcher decl = Pattern.compile("(?<![\\w$.])class\\s+" + Pattern.quote(simple) + "(?![\\w$])").matcher(masked);
+                    while (decl.find() && !merged) {
+                        String head = text.substring(Math.max(0, decl.start() - 80), decl.start());
+                        if (!head.contains("@enum")) {
+                            continue;
+                        }
+                        if (!head.contains("@open")) {
+                            throw new IllegalStateException("HL-E-OPEN-CONFLICT: enum " + target + " is not @open, it cannot be extended");
+                        }
+                        int brace = masked.indexOf('{', decl.end());
+                        int close = matching(masked, brace, '{', '}');
+                        if (brace < 0 || close < 0) {
+                            continue;
+                        }
+                        int semi = -1;
+                        int depth = 0;
+                        for (int k = brace + 1; k < close; k++) {
+                            char c = masked.charAt(k);
+                            if (c == '(' || c == '{') {
+                                depth++;
+                            } else if (c == ')' || c == '}') {
+                                depth--;
+                            } else if (c == ';' && depth == 0) {
+                                semi = k;
+                                break;
+                            }
+                        }
+                        int at = semi >= 0 ? semi : close;
+                        String before = text.substring(brace + 1, at).trim();
+                        String add = (before.isEmpty() ? "" : (before.endsWith(",") ? " " : ", ")) + constants + (semi >= 0 ? "" : ";");
+                        // the constants already written may end with a trailing comma
+                        out.set(ti, text.substring(0, at) + add + text.substring(at));
+                        merged = true;
+                    }
+                }
+                if (!merged) {
+                    throw new IllegalStateException("HL-E-OPEN-CONFLICT: enum " + target + " is not declared in this project");
+                }
+            }
+        }
+        // the extension declarations themselves are not code
+        for (int si = 0; si < out.size(); si++) {
+            Matcher m = ext.matcher(out.get(si));
+            StringBuffer sb = new StringBuffer();
+            while (m.find()) {
+                m.appendReplacement(sb, Matcher.quoteReplacement(blank(m.group())));
+            }
+            m.appendTail(sb);
+            out.set(si, sb.toString());
+        }
+        return out;
+    }
+
     /** @return the sources with templates expanded (the same list when there is no template) */
     public static List<String> expand(List<String> sources) {
-        List<String> current = new ArrayList<>(sources);
+        List<String> current = mergeEnumExtensions(new ArrayList<>(sources));
+        HContractChecker.check(current);
         if (findTemplates(current).isEmpty()) {
             return current;
         }
@@ -97,6 +194,7 @@ public class HTemplateExpander {
             return null;
         }
         boolean[] anyUsage = {false};
+        HTemplateEval eval = new HTemplateEval(sources);
         Map<String, Template> byName = new LinkedHashMap<>();
         for (Template t : templates) {
             byName.put(t.name, t);
@@ -127,9 +225,36 @@ public class HTemplateExpander {
                         continue;
                     }
                     List<String> args = splitTop(sources.get(si).substring(open + 1, close));
-                    if (args.size() != t.params.size()) {
+                    if (args.size() > t.params.size()) {
                         continue;
                     }
+                    if (args.size() < t.params.size()) {
+                        // trailing parameters with a default take it
+                        boolean covered = true;
+                        for (int k = args.size(); k < t.params.size(); k++) {
+                            covered &= t.params.get(k).defaultExpr != null;
+                        }
+                        if (!covered) {
+                            continue;
+                        }
+                        args = new ArrayList<>(args);
+                        Map<String, Object> env = new HashMap<>();
+                        for (int k = 0; k < args.size(); k++) {
+                            env.put(t.params.get(k).name, args.get(k).trim());
+                        }
+                        for (int k = args.size(); k < t.params.size(); k++) {
+                            Param dp = t.params.get(k);
+                            String v;
+                            try {
+                                v = String.valueOf(eval.eval(dp.defaultExpr, env));
+                            } catch (HTemplateEval.Failure f) {
+                                throw new IllegalStateException("template " + t.name + ": default of " + dp.name + ": " + f.getMessage());
+                            }
+                            env.put(dp.name, v);
+                            args.add(v);
+                        }
+                    }
+                    final List<String> finalArgs = args;
                     List<String> staticArgs = new ArrayList<>();
                     List<String> genericArgs = new ArrayList<>();
                     for (int k = 0; k < args.size(); k++) {
@@ -140,7 +265,7 @@ public class HTemplateExpander {
                     if (!sources.get(t.source).contains("class " + instanceName + "<") && !sources.get(t.source).contains("class " + instanceName + " ")
                             && !sources.get(t.source).contains("class " + instanceName + "{")) {
                         instances.computeIfAbsent(t.source, k -> new LinkedHashMap<>())
-                                .computeIfAbsent(instanceName, k -> instantiate(t, instanceName, args));
+                                .computeIfAbsent(instanceName, k -> instantiate(t, instanceName, finalArgs, eval));
                     }
                     replacementSpans.get(si).add(new int[]{mt.start(), close + 1});
                     replacementTexts.get(si).add(instanceName + (genericArgs.isEmpty() ? "" : "<" + join(", ", genericArgs.toArray(new String[0])) + ">"));
@@ -192,21 +317,44 @@ public class HTemplateExpander {
         return false;
     }
 
-    private static String instantiate(Template t, String instanceName, List<String> args) {
+    private static String instantiate(Template t, String instanceName, List<String> args, HTemplateEval eval) {
         Map<String, String> subst = new LinkedHashMap<>();
+        Map<String, Object> env = new HashMap<>();
         List<String> keptParams = new ArrayList<>();
         for (int k = 0; k < t.params.size(); k++) {
             Param p = t.params.get(k);
             if (p.isStatic) {
-                subst.put(p.name, args.get(k).trim());
+                String arg = args.get(k).trim();
+                if (p.bound != null && !p.isValue) {
+                    // `\E : Entity`: the argument must be an Entity (checked when the argument is a class of the project)
+                    Boolean ok = eval.isSubtype(arg, p.bound.replaceAll("<.*", "").trim());
+                    if (Boolean.FALSE.equals(ok)) {
+                        throw new IllegalStateException("HL-E-TEMPLATE-BOUND: " + t.name + "<" + arg + ">: " + arg + " is not a " + p.bound.trim());
+                    }
+                }
+                env.put(p.name, arg.startsWith("\"") && arg.endsWith("\"") && arg.length() >= 2 ? arg.substring(1, arg.length() - 1) : arg);
+                boolean quote = p.isValue && "String".equals(p.valueType) && !arg.startsWith("\"");
+                subst.put(p.name, quote ? "\"" + arg + "\"" : arg);
             } else {
                 keptParams.add(p.text);
             }
         }
         String header = t.header;
         String body = t.body;
-        header = splice(header, subst);
-        body = splice(body, subst);
+        try {
+            header = eval.render(header, env);
+            body = eval.render(body, env);
+        } catch (HTemplateEval.Failure f) {
+            throw new IllegalStateException("template " + t.name + " for " + instanceName + ": " + f.getMessage());
+        }
+        // `T[N]` with T = Long is an array of primitives (the point of an all-static template: nothing is boxed)
+        for (Map.Entry<String, String> e : subst.entrySet()) {
+            String prim = PRIMITIVES.get(e.getValue());
+            if (prim != null) {
+                body = body.replaceAll("(?<![\\w$.])" + Pattern.quote(e.getKey()) + "(\\s*\\[)", prim + "$1");
+                header = header.replaceAll("(?<![\\w$.])" + Pattern.quote(e.getKey()) + "(\\s*\\[)", prim + "$1");
+            }
+        }
         header = replaceWords(header, subst);
         body = replaceWords(body, subst);
         StringBuilder sb = new StringBuilder("class ").append(instanceName);
@@ -269,6 +417,13 @@ public class HTemplateExpander {
                 for (String raw : splitTop(text.substring(open + 1, close))) {
                     params.add(parseParam(raw.trim()));
                 }
+                // `@template` in front of the class makes every parameter static (no erased generics left)
+                Matcher marker = Pattern.compile("@template\\s*$").matcher(m.substring(0, mt.start()));
+                if (marker.find()) {
+                    for (Param p : params) {
+                        p.isStatic = true;
+                    }
+                }
                 boolean anyStatic = params.stream().anyMatch(p -> p.isStatic);
                 int brace = indexOfTop(m, close + 1, '{');
                 if (!anyStatic || brace < 0) {
@@ -304,6 +459,11 @@ public class HTemplateExpander {
         Param p = new Param();
         p.text = raw;
         String s = raw;
+        int eqAt = topLevelEquals(s);
+        if (eqAt >= 0) {
+            p.defaultExpr = s.substring(eqAt + 1).trim();
+            s = s.substring(0, eqAt).trim();
+        }
         boolean marked = false;
         if (s.startsWith("\\")) {
             marked = true;
@@ -312,19 +472,41 @@ public class HTemplateExpander {
             marked = true;
             s = s.substring("@static".length()).trim();
         }
-        Matcher valueParam = Pattern.compile("^[A-Za-z_$][\\w$.]*(\\[\\])*\\s+([A-Za-z_$][\\w$]*)$").matcher(s);
-        if (!s.contains("extends") && valueParam.matches()) {
+        Matcher valueParam = Pattern.compile("^([A-Za-z_$][\\w$.]*(?:\\[\\])*)\\s+([A-Za-z_$][\\w$]*)$").matcher(s);
+        if (!s.contains("extends") && !s.contains(":") && valueParam.matches()) {
             // `int N`: a typed name is a static value
             p.isStatic = true;
             p.isValue = true;
+            p.valueType = valueParam.group(1);
             p.name = valueParam.group(2);
         } else if (marked) {
             p.isStatic = true;
-            p.name = s.replaceAll("\\s+extends\\s+.*$", "").trim();
+            Matcher bound = Pattern.compile("^([A-Za-z_$][\\w$]*)\\s*(?:extends|:)\\s*(.+)$").matcher(s);
+            if (bound.matches()) {
+                p.name = bound.group(1);
+                p.bound = bound.group(2).trim();
+            } else {
+                p.name = s.trim();
+            }
         } else {
             p.name = s.replaceAll("\\s+extends\\s+.*$", "").trim();
         }
         return p;
+    }
+
+    private static int topLevelEquals(String s) {
+        int depth = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '(' || c == '<' || c == '[') {
+                depth++;
+            } else if (c == ')' || c == '>' || c == ']') {
+                depth--;
+            } else if (c == '=' && depth == 0 && (i + 1 >= s.length() || s.charAt(i + 1) != '=')) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** strings and comments replaced by spaces (same length, newlines kept) so structure can be scanned safely */

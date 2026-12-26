@@ -125,4 +125,52 @@ public class TestModuleBlock {
         Assertions.assertEquals("test", b.deps.get(1).scope);
         Assertions.assertTrue(HModulePom.generate(b, "shopkit.hl").contains("<artifactId>shopkit</artifactId>"));
     }
+
+    @Test
+    public void propsExpandInDependencyVersions() {
+        HModuleBlock b = HModuleBlock.parseHeader("def module \"g:a#1.0\" { deps { \"x:y#${v}\"; \"x:z#${project.version}\" } props { v = \"2.5\" } }");
+        Assertions.assertEquals("x:y#2.5", b.resolved(b.deps.get(0)).coordinate.toString());
+        Assertions.assertEquals("x:z#1.0", b.resolved(b.deps.get(1)).coordinate.toString());
+        HModuleBlock missing = HModuleBlock.parseHeader("def module \"g:a#1.0\" { deps { \"x:y#${nope}\" } }");
+        IllegalArgumentException e = Assertions.assertThrows(IllegalArgumentException.class, () -> missing.resolved(missing.deps.get(0)));
+        Assertions.assertTrue(e.getMessage().contains("HL-E-PROP"), e.getMessage());
+    }
+
+    @Test
+    public void blocksOfOneProjectMergeAndConflictsAreErrors() {
+        java.util.List<String> files = java.util.Arrays.asList("a.hl", "b.hl");
+        HModuleBlock a = HModuleBlock.parseHeader("def module \"g:m#1\" { deps { \"x:y#1.0\"; \"x:t#2.0\" for test } }");
+        HModuleBlock same = HModuleBlock.parseHeader("def module \"g:m#1\" { deps { \"x:y#1.0\"; \"x:t#2.0\"; \"x:w#3\" } }");
+        java.util.List<HModuleBlock.Merged> merged = HModuleBlock.merge(files, java.util.Arrays.asList(a, same));
+        Assertions.assertEquals(3, merged.size());
+        Assertions.assertEquals("compile", merged.get(1).dep.scope, "the widest scope wins");
+        Assertions.assertEquals("b.hl", merged.get(2).file);
+        HModuleBlock other = HModuleBlock.parseHeader("def module \"g:m#1\" { deps { \"x:y#9.9\" } }");
+        IllegalStateException conflict = Assertions.assertThrows(IllegalStateException.class,
+                () -> HModuleBlock.merge(files, java.util.Arrays.asList(a, other)));
+        Assertions.assertTrue(conflict.getMessage().contains("HL-E-DEP-CONFLICT") && conflict.getMessage().contains("a.hl") && conflict.getMessage().contains("b.hl"), conflict.getMessage());
+        HModuleBlock elsewhere = HModuleBlock.parseHeader("def module \"g:other#1\" { }");
+        IllegalStateException identity = Assertions.assertThrows(IllegalStateException.class,
+                () -> HModuleBlock.merge(files, java.util.Arrays.asList(a, elsewhere)));
+        Assertions.assertTrue(identity.getMessage().contains("HL-E-MODULE-IDENTITY"), identity.getMessage());
+    }
+
+    @Test
+    public void theBackendHeaderCarriesTheMergedDependencies() {
+        java.util.List<String> raw = java.util.Arrays.asList(
+                "def module \"g:m#1\" { deps { \"x:y#1.0\" } }\npackage a.b;\n",
+                "def module \"g:m#1\" { deps { \"x:w#${w}\" } props { w = \"3\" } }\npackage a.b;\n");
+        String before = System.getProperty("hl.skipDeps");
+        System.clearProperty("hl.skipDeps");
+        HDialectV1.beginProject(raw);
+        try {
+            String first = HDialectV1.rewriteWithMap(raw.get(0), true).text;
+            Assertions.assertTrue(first.contains("import package x:y#1.0") && first.contains("import package x:w#3"), first);
+        } finally {
+            HDialectV1.endProject();
+            if (before != null) {
+                System.setProperty("hl.skipDeps", before);
+            }
+        }
+    }
 }

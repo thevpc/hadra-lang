@@ -26,6 +26,9 @@ public class TestShowJava {
         if (System.getProperty("show.rewrite") != null) {
             System.out.println("REWRITE-BEGIN\n" + net.hl.compiler.parser.HDialectV1.rewrite(src[0]) + "\nREWRITE-END");
         }
+        if (System.getProperty("show.expand") != null) {
+            System.out.println("EXPAND-BEGIN\n" + String.join("\n=====\n", net.hl.compiler.stages.HStage01Parser.preprocessSourceTexts(java.util.Arrays.asList(src), null)) + "\nEXPAND-END");
+        }
         RunHelper.Result r = RunHelper.runSources(src);
         System.out.println("SHOW-BEGIN\nhlErrors=" + r.hlErrors + " javac=" + r.javaDiagnostics + " thrown=" + r.thrown + "\nERRORS:\n" + r.errors + "\nstdout=" + r.stdout + "\n" + r.generatedJava + "\nSHOW-END");
         if (r.thrown != null) {

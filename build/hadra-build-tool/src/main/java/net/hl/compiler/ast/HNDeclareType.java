@@ -23,6 +23,8 @@ public class HNDeclareType extends HNode implements HNDeclare {
     private String globalName;
     /** class Box<T, U extends Number>: plain data, not child nodes (a child type token would be resolved as a type) */
     private JTypeNameOrVariable[] typeParameters = new JTypeNameOrVariable[0];
+    /** the parsed type-parameter tokens (kept for IDE/LSP source ranges; not child nodes) */
+    private HNTypeToken[] genericVariables = new HNTypeToken[0];
     private String metaPackageName;
 
     /**
@@ -272,6 +274,7 @@ public class HNDeclareType extends HNode implements HNDeclare {
             this.immediateBody = o.immediateBody;
             this.globalName = o.globalName;
             this.typeParameters = o.typeParameters;
+            this.genericVariables = o.genericVariables;
             this.declaringType = o.declaringType; //without copy or bind
             this.nonInternalDeclaringType = o.nonInternalDeclaringType;//without copy or bind
         }
@@ -303,6 +306,15 @@ public class HNDeclareType extends HNode implements HNDeclare {
 
     public HNDeclareType setTypeParameters(JTypeNameOrVariable[] typeParameters) {
         this.typeParameters = typeParameters == null ? new JTypeNameOrVariable[0] : typeParameters;
+        return this;
+    }
+
+    public HNTypeToken[] getGenericVariables() {
+        return genericVariables;
+    }
+
+    public HNDeclareType setGenericVariables(HNTypeToken[] genericVariables) {
+        this.genericVariables = genericVariables == null ? new HNTypeToken[0] : genericVariables;
         return this;
     }
 

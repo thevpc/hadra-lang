@@ -584,4 +584,178 @@ public class TestEndToEnd {
         expect("@dialect prelude;\n@value type class P(Int x, String n) { }\n@value type class Q(Int y);\n"
                 + "var P a = P(1, \"a\");\nvar P b = P(1, \"a\");\nprintln(a.equals(b));\nprintln(a.hashCode() == b.hashCode());\nprintln(a.equals(P(2, \"a\")));\nprintln(Q(3).equals(Q(3)));", "true\ntrue\nfalse\ntrue\n");
     }
+
+    @Test
+    public void dialectV1DefaultParametersBecomeOverloads() {
+        expect("@dialect prelude;\ntype class A(Int base) {\n    var Int n = 0;\n    fun this() -> this(10);\n"
+                + "    @static fun Int sum(Int a, Int b = 2, Int c = 3) -> a + b + c;\n    fun Void bump(Int by = 1) { n += by; }\n}\n"
+                + "var A a = A();\na.bump();\na.bump(5);\nprintln(a.n + \" \" + A.sum(1) + \" \" + A.sum(1, 1) + \" \" + A.sum(1, 1, 1));", "6 6 5 3\n");
+    }
+
+    @Test
+    public void compoundMinusAssignOnMember() {
+        expect("class P(int stock) { }\nP p = P(5);\np.stock -= 2;\nprintln(p.stock);", "3\n");
+    }
+
+    @Test
+    public void dialectV1MethodReferences() {
+        expect("@dialect prelude;\nimport java.util.*;\ntype class O(Int c) {\n    fun Int total() -> c;\n    fun O plus(O o) -> O(c + o.c);\n    @static fun Int dbl(Int x) -> x * 2;\n}\n"
+                + "var List<O> l = List.of(O(1), O(2), O(3));\nprintln(l.stream().map(O::total).reduce(0, Integer::sum));\n"
+                + "println(l.stream().reduce(O(0), O::plus).c);\nprintln(l.stream().map(O::total).map(O::dbl).toList());\nprintln(l.stream().map(O::total).map(String::valueOf).toList());",
+                "6\n6\n[2,4,6]\n[1,2,3]\n");
+    }
+
+    @Test
+    public void dialectV1ReceiverLambdasAndInitializerBlocks() {
+        expect("@dialect prelude;\nimport java.util.*;\ntype class Rb(@final String title) {\n    @private var List<String> rows = ArrayList();\n"
+                + "    fun void row(String label, Int v) { rows.add(label + \"=\" + v); }\n    fun void section(String name, Rb.() -> void body) { rows.add(name + \":\"); this.body(); }\n"
+                + "    fun String build() -> title + \" \" + String.join(\",\", rows);\n}\n"
+                + "fun String report(String title, Rb.() -> void body) {\n    var b = Rb(title);\n    b.body();\n    return b.build();\n}\n"
+                + "type class Box(Int n) { var Int total = 0; fun void add(Int k) { total += k; } }\n"
+                + "println(report(\"Q\") {\n    section(\"S\") {\n        row(\"a\", 1);\n    }\n    row(\"b\", 2);\n});\n"
+                + "var Box bx(1) { add(2); add(3); }\nprintln(bx.total);", "Q S:,a=1,b=2\n5\n");
+    }
+
+    @Test
+    public void dialectV1PrefixedLiteralsAndDynamicCall() {
+        expect("@dialect prelude;\nvar Object x = d\"2026-12-23\";\nprintln(t\"10:30\".getHour());\nprintln(x.#(\"get\" + \"Year\")());\nprintln(x.#(\"plusDays\")(1));",
+                "10\n2026\n2026-12-24\n");
+    }
+
+    @Test
+    public void dialectV1RangeStepAndCount() {
+        expect("@dialect prelude;\nvar Int step = 4;\nfor (i : 0..<12 step 3) { println(i); }\nfor (i : 1..9 count 3) { println(i); }\nprintln(step + 1);", "0\n3\n6\n9\n1\n5\n9\n5\n");
+    }
+
+    @Test
+    public void dialectV1TypePatternsGuardsAndSubjectlessSwitch() {
+        expect("@dialect prelude;\nfun String f(Object o) {\n  return switch (o) { case is String s -> \"str \" + s; case is Integer n if n > 3 -> \"big \" + n; case is Integer n -> \"small \" + n; default -> \"other\"; };\n}\n"
+                + "println(f(\"a\")); println(f(9)); println(f(1)); println(f(2.5));\n"
+                + "var Int x = 7;\nvar String r = switch { if x > 9 -> \"huge\"; if x > 5 -> \"gt\"; default -> \"le\"; };\nprintln(r);\n"
+                + "var Object p = \"abc\";\nif (p is String s) { println(s.length()); }\nif !(p is Integer n) { println(\"not int\"); }",
+                "str a\nbig 9\nsmall 1\nother\ngt\n3\nnot int\n");
+    }
+
+    @Test
+    public void dialectV1PrimaryConstructorsTemplatesAndChains() {
+        expect("@dialect prelude;\n@abstract type class E(@final String id) { fun String toString() -> \"E#\" + id; }\ntype class P(String id, @final String name, var Int n = 5) : E(id);\n"
+                + "var P p = P(\"a\", \"b\");\nprintln(p);\nprintln(p.name + p.n);\n"
+                + "var Int[] a = [1,2,3,4,5];\nprintln(a[$ - 1]);\nprintln(a[2..].sum());\nprintln($\"last ${a[$ - 1]}\");\nvar Int r = 5;\nif 0 < r <= 10 { println(\"in\"); }\n"
+                + "var String z = null;\nprintln(z?.length() ?? 0);\nprintln($\"${1857L}\");",
+                "E#a\nb5\n5\n12\nlast 5\nin\n0\n1857\n");
+    }
+
+    @Test
+    public void dialectV1OpenEnumExtension() {
+        expectSources("A A\nB B\nC C\nD D\n",
+                "@dialect prelude;\n@open type enum St(String label) {\n    A(\"a\"), B(\"b\");\n    fun String show() -> label.toUpperCase();\n}\n",
+                "@dialect prelude;\ntype enum St += { C(\"c\"), D(\"d\") }\nfor (s : St.values()) { println(s.name() + \" \" + s.show()); }\n");
+    }
+
+    @Test
+    public void dialectV1ClosedEnumCannotBeExtended() {
+        RunHelper.Result r = RunHelper.runSources(
+                "@dialect prelude;\ntype enum St(String label) {\n    A(\"a\");\n}\n",
+                "@dialect prelude;\ntype enum St += { C(\"c\") }\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+    }
+
+    private static final String CONTRACT_HEAD = "@dialect prelude;\ndef role Domain = extends Entity;\ndef role Storage = named \"*Repo\";\n"
+            + "def contract Shop {\n    Domain  may use only (Domain, Plain) because \"the domain must not know storage\";\n    Storage may use only (Domain, Storage, Plain);\n}\n"
+            + "@abstract type class Entity(@final String id);\ntype class Customer(String id) : Entity(id);\n"
+            + "type class CustomerRepo { fun Customer find() -> Customer(\"x\"); }\n";
+
+    @Test
+    public void dialectV1ContractAcceptsTheAllowedDirection() {
+        expect(CONTRACT_HEAD + "type class Order(String id) : Entity(id) { fun String who(Customer c) -> c.id; }\nprintln(CustomerRepo().find().id);", "x\n");
+    }
+
+    @Test
+    public void dialectV1ContractRejectsADomainClassUsingStorage() {
+        RunHelper.Result r = RunHelper.run(CONTRACT_HEAD + "type class Order(String id) : Entity(id) { fun Void go(CustomerRepo r) { } }\nprintln(1);");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-CONTRACT") && r.errors.contains("Order"), r.errors);
+    }
+
+    @Test
+    public void dialectV1ContractWaiverIsAcceptedForTheDeclarationItMarks() {
+        expect(CONTRACT_HEAD + "@allow(Shop, \"legacy\", until = d\"2027-01-01\")\ntype class Order(String id) : Entity(id) { fun Void go(CustomerRepo r) { } }\nprintln(2);", "2\n");
+    }
+
+    @Test
+    public void dialectV1PostfixAroundAndMixfixOperators() {
+        expect("@dialect prelude;\ntype class Num(Long v) {\n    def op Num (this !)      -> Num(fact(v));\n    def op Num (| this |)    -> Num(v < 0 ? -v : v);\n"
+                + "    def op Long (this [ Int , Int ]) -> v * value + value2;\n    fun Long fact(Long n) -> n <= 1 ? 1 : n * fact(n - 1);\n    fun String toString() -> \"N\" + v;\n}\n"
+                + "var Num a = Num(5);\nprintln(a!);\nvar Num b = Num(-7);\nprintln(|b|);\nprintln(a[3, 4]);\nprintln(a != Num(1) ? \"ne\" : \"eq\");",
+                "N120\nN7\n19\nne\n");
+    }
+
+    @Test
+    public void dialectV1RegexRangeNullAndWildcardCases() {
+        expect("@dialect prelude;\nfun String kind(String s) {\n    return switch (s) { case null -> \"nil\"; case p\"[0-9]+\" -> \"digits\"; case p\"[a-z]+\" -> \"letters\"; case _ -> \"mixed\"; };\n}\n"
+                + "println(kind(\"123\")); println(kind(\"abc\")); println(kind(\"a1\")); println(kind(null));\n"
+                + "var Int n = 42;\nswitch (n) { case 0..<10 -> println(\"small\"); case 10..<100 -> println(\"medium\"); default -> println(\"large\"); }",
+                "digits\nletters\nmixed\nnil\nmedium\n");
+    }
+
+    @Test
+    public void dialectV1AliasDeclaredInAnotherFile() {
+        expectSources("1\n",
+                "@dialect prelude;\nimport java.util.*;\n@export type alias Names = List<String>;\n",
+                "@dialect prelude;\nimport java.util.*;\nvar Names ns = ArrayList();\nns.add(\"x\");\nprintln(ns.size());\n");
+    }
+
+    @Test
+    public void dialectV1NullSafetyRefusesNullForANonNullableType() {
+        String head = "@dialect prelude;\n@nullsafety on;\n";
+        expect(head + "var String? a = null;\nvar String b = \"x\";\nprintln(a ?? b);", "x\n");
+        for (String bad : new String[]{"var String b = null;\nprintln(1);", "fun String f() -> null;\nprintln(1);", "var String b = \"x\";\nb = null;\nprintln(1);"}) {
+            RunHelper.Result r = RunHelper.run(head + bad);
+            Assertions.assertFalse(r.ok(), bad);
+            Assertions.assertTrue(r.errors.contains("HL-E-NULL"), r.errors);
+        }
+        expect("@dialect prelude;\nvar String b = \"x\";\nb = null;\nprintln(1);", "1\n");// no directive, no check
+    }
+
+    @Test
+    public void dialectV1NullSafetyRefusesDereferenceBeforeATest() {
+        String head = "@dialect prelude;\n@nullsafety on;\n";
+        expect(head + "var String? a = \"xy\";\nif (a != null) { println(a.length()); }\nprintln(a?.length());", "2\n2\n");
+        RunHelper.Result r = RunHelper.run(head + "var String? a = \"xy\";\nprintln(a.length());");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NULL") && r.errors.contains("may be null"), r.errors);
+    }
+
+    @Test
+    public void dialectV1OneJavaPackagePerFile() {
+        expectSources("shop.model.Item 3\n",
+                "@dialect prelude;\npackage shop.app;\nimport shop.model.*;\nvar i = Item(3);\nprintln(i.getClass().getName() + \" \" + i.qty);\n",
+                "@dialect prelude;\npackage shop.model;\ntype class Item(Int qty);\n");
+    }
+
+    @Test
+    public void dialectV1TemplateBoundIsChecked() {
+        String head = "@dialect prelude;\n@abstract type class Entity(@final String id);\ntype class Cust(String id) : Entity(id);\ntype class Plain(String id);\n"
+                + "@template type class Repo<\\E : Entity> { fun String kind() -> \"repo of \\{E}\"; }\n";
+        expect(head + "println(Repo<Cust>().kind());", "repo of Cust\n");
+        RunHelper.Result r = RunHelper.run(head + "println(Repo<Plain>().kind());");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-TEMPLATE-BOUND"), r.errors);
+    }
+
+    @Test
+    public void dialectV1TuplePatternsAndTupleTypes() {
+        expect("@dialect prelude;\nfun (Int, Int) pt(Int a, Int b) -> (a, b);\nfun String where(Tuple p) {\n"
+                + "    return switch (p) { case (0, 0) -> \"origin\"; case (0, _) -> \"y-axis\"; case (1..5, _) -> \"near\"; default -> \"far\"; };\n}\n"
+                + "println(where(pt(0, 0))); println(where(pt(0, 9))); println(where(pt(3, 1))); println(where(pt(9, 9)));",
+                "origin\ny-axis\nnear\nfar\n");
+    }
+
+    @Test
+    public void dialectV1TuplePatternBindings() {
+        expect("@dialect prelude;\nfun (Int, Int) pt(Int a, Int b) -> (a, b);\nfun void show(Object p) {\n"
+                + "    switch (p) { case (0, Int y) -> { println(\"axis \" + y); } case (Int x, Int y) -> { println(\"pt \" + (x + y)); } }\n}\n"
+                + "show(pt(0, 7)); show(pt(2, 3));",
+                "axis 7\npt 5\n");
+    }
 }

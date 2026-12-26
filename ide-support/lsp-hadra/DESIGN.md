@@ -247,10 +247,42 @@ read-only external symbols:
 - parameterized local types (for example `Box<String>`) are matched against
   project declarations by their raw type, so definition/references/rename keep
   editing only the local type name;
-- `module.hl` workspace/module build descriptors are excluded from compiler
-  source analysis (the code parser cannot validate module coordinates/deps yet),
-  so opening them produces no false compiler diagnostics; module-specific LSP
-  support can later build on `HModuleBlock` without a parallel parser.
+- class and method type parameters (`T`, `U`, `R`) are collected from the
+  compiler's generic variable tokens as local `typeParameter` symbols, so
+  definition/references/rename and `typeParameter` semantic tokens work within
+  their declaration scope (the compiler AST retains class generic tokens for
+  this purpose);
+- supertype/interface clauses (`HNExtends`) use the compiler-resolved type
+  element, so definition/references/rename on local supertypes and hover on
+  external supertypes work; synthetic extends nodes that reuse a declaration
+  token are skipped so they cannot shadow the type declaration (for example
+  the generated `extends java.lang.Enum` of an enum);
+- primitive and Standard Dialect alias types (`Int`, `Bool`, `Void`, ...)
+  resolve as compiler type elements too, so they participate in hover and
+  semantic type highlighting after v1 rewriting;
+- compiler `HNAnnotationCall` names (for example `@construct`, `@quantifier`)
+  become read-only external `decorator` symbols with hover/references and
+  semantic `decorator` highlighting; occurrences are kept only when the mapped
+  original source range really matches the annotation token (dialect-generated
+  annotations such as `@enum` do not paint the original `type` keyword), and
+  annotation argument expressions are still visited normally;
+- `module.hl` workspace/module build descriptors are excluded from code
+  source analysis (code stages cannot validate module coordinates/deps);
+  instead the plugin asks `HLSPCompiler.diagnoseModule` which runs the
+  compiler's own `HModuleBlock` parser and reports positioned
+  `HL_MODULE` diagnostics (bad coordinates/scopes/sections/duplicate sections/
+  unclosed blocks) directly. Other features (symbols/completion/hover) remain
+  intentionally empty until the module AST carries member positions;
+- synthetic compiler nodes (generated enum `valueOf`/`values` helpers and their
+  parameters) reuse the enum's declaration token; the model skips declarations
+  whose token already belongs to another symbol, skips compiler-internal
+  annotation markers (`enumconstant`, `enumsynthetic`, `ctorparam`) as
+  decorators, and deduplicates identifier occurrences by
+  range/declaration, so enum names stay resolvable and rename emits one edit
+  per token;
+- enum constants marked `@enumconstant` by the compiler AST are exposed as
+  `enumMember` symbols/tokens (outline, semantic highlighting, completion)
+  instead of plain fields.
 
 ## 5. Testing
 
@@ -269,7 +301,14 @@ read-only external symbols:
     `String.length`, `Math.max`) for hover, references, semantic tokens and
     safe rename refusal, plus parameterized local-type resolution/rename;
   - workspace `module.hl` descriptors staying separate from sibling code
-    sources and producing no false diagnostics;
+    sources, producing no false diagnostics when valid, and producing located
+    `HL_MODULE` diagnostics through `HModuleBlock` when malformed;
+  - enum declarations/constants resolving without synthetic helper symbols or
+    duplicate rename edits;
+  - class/method type-parameter resolution, rename, completion and semantic
+    tokens, plus extends-clause type resolution and primitive type-token
+    highlighting;
+  - annotation names resolving as hoverable highlightable decorators;
   - an overridable construct example (`@construct fun ...`) showing
     diagnostics parse it, symbols/completion see the function, and definition/
     references/rename work on the declaration and construct head;

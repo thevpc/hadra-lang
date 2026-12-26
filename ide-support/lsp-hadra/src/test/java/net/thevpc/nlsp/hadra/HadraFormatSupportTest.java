@@ -285,10 +285,98 @@ class HadraFormatSupportTest {
         assertTrue(member.stream().anyMatch(i -> i.label().equals("positive")), "member: " + member);
         assertTrue(member.stream().anyMatch(i -> i.label().equals("twice")), "member: " + member);
 
+        List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("type")
+                && t.range().equals(Range.of(2, 6, 2, 10))), "Bool type token: " + tokens);
+        Hover boolHover = SUPPORT.hover(document, Position.of(2, 7));
+        assertNotNull(boolHover);
+        assertTrue(boolHover.contents().contains("type boolean"), boolHover.contents());
+
         List<Diagnostic> bad = SUPPORT.diagnose(doc("v1-error.hl",
                 "@dialect prelude;\ntype class Box(Int value) { }\nBox b = Box(5);\nInt z = b.missing();\n"));
         Diagnostic diag = diagnosticWithCode(bad, "S044");
         assertEquals(Range.of(3, 10, 3, 17), diag.range());
+    }
+
+    @Test
+    void annotationNamesAreHighlightedAsDecorators() {
+        String text = """
+                @construct fun void retry(int times, Runnable body, Runnable else_) {
+                    body.run();
+                    else_.run();
+                }
+                """;
+        TextDocument document = doc("annotation.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty(), "diagnostics: " + SUPPORT.diagnose(document));
+
+        Hover hover = SUPPORT.hover(document, Position.of(0, 3));
+        assertNotNull(hover);
+        assertTrue(hover.contents().contains("annotation @construct"), hover.contents());
+
+        List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("decorator")
+                && t.range().equals(Range.of(0, 1, 0, 10))), "decorator token: " + tokens);
+    }
+
+    @Test
+    void typeParametersResolveAsLocalSymbols() {
+        String text = """
+                class Box<T> {
+                  T value;
+                  fun <U> U id(U v) -> v;
+                }
+                """;
+        TextDocument document = doc("typeparams.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty());
+
+        List<Location> classT = SUPPORT.definition(document, Position.of(1, 3));
+        assertEquals(1, classT.size());
+        assertEquals(Range.of(0, 10, 0, 11), classT.get(0).range());
+        List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
+        assertTrue(tokens.stream().anyMatch(t -> t.type().equals("typeParameter")
+                && t.range().equals(Range.of(1, 2, 1, 3))), "field type T: " + tokens);
+
+        WorkspaceEdit renameT = SUPPORT.rename(document, Position.of(1, 3), "E");
+        assertNotNull(renameT);
+        assertEquals(2, renameT.changes().get(document.uri()).size());
+
+        List<Location> methodU = SUPPORT.definition(document, Position.of(2, 11));
+        assertEquals(1, methodU.size());
+        assertEquals(Range.of(2, 7, 2, 8), methodU.get(0).range());
+        WorkspaceEdit renameU = SUPPORT.rename(document, Position.of(2, 11), "V");
+        assertNotNull(renameU);
+        assertEquals(3, renameU.changes().get(document.uri()).size());
+
+        TextDocument completing = doc("typeparams-complete.hl", "class Box<T> { T value; T }");
+        List<CompletionItem> items = SUPPORT.complete(completing, Position.of(0, 27));
+        assertTrue(items.stream().anyMatch(i -> i.label().equals("T")),
+                "type parameter completion: " + items);
+    }
+
+    @Test
+    void extendsClauseTypesResolveAndRename() {
+        String text = """
+                class Base { }
+                class Sub : Base { }
+                """;
+        TextDocument document = doc("extends.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty());
+
+        List<Location> declDef = SUPPORT.definition(document, Position.of(0, 7));
+        assertEquals(1, declDef.size());
+        assertEquals(Range.of(0, 6, 0, 10), declDef.get(0).range());
+
+        Position baseUse = Position.of(1, 13);
+        List<Location> def = SUPPORT.definition(document, baseUse);
+        assertEquals(1, def.size());
+        assertEquals(Range.of(0, 6, 0, 10), def.get(0).range());
+
+        List<Location> refs = SUPPORT.references(document, Position.of(0, 6), true);
+        assertEquals(2, refs.size(), "refs: " + refs);
+
+        WorkspaceEdit rename = SUPPORT.rename(document, baseUse, "Parent");
+        assertNotNull(rename);
+        assertEquals(2, rename.changes().get(document.uri()).size());
     }
 
     @Test
@@ -307,8 +395,20 @@ class HadraFormatSupportTest {
         assertEquals(Range.of(1, 10, 1, 14), kind.selectionRange());
         assertEquals(List.of("INCOME", "EXPENSE", "TRANSFER"),
                 kind.children().stream().map(DocumentSymbol::name).toList());
+        assertEquals(List.of(SymbolKind.ENUM_MEMBER, SymbolKind.ENUM_MEMBER, SymbolKind.ENUM_MEMBER),
+                kind.children().stream().map(DocumentSymbol::kind).toList());
+        List<SemanticToken> constants = SUPPORT.semanticTokens(document);
+        assertTrue(constants.stream().anyMatch(t -> t.type().equals("enumMember")
+                && t.range().equals(Range.of(1, 17, 1, 23))), "enum constant token: " + constants);
         assertFalse(symbols.stream().anyMatch(s -> s.name().equals("valueOf") || s.name().equals("values")),
                 "synthetic enum helpers: " + symbols);
+
+        List<Location> declDef = SUPPORT.definition(document, Position.of(1, 11));
+        assertEquals(1, declDef.size());
+        assertEquals(Range.of(1, 10, 1, 14), declDef.get(0).range());
+        WorkspaceEdit declRename = SUPPORT.rename(document, Position.of(1, 11), "Type");
+        assertNotNull(declRename);
+        assertEquals(3, declRename.changes().get(document.uri()).size());
 
         List<Location> def = SUPPORT.definition(document, Position.of(2, 10));
         assertEquals(1, def.size());
@@ -316,7 +416,7 @@ class HadraFormatSupportTest {
 
         WorkspaceEdit rename = SUPPORT.rename(document, Position.of(2, 10), "Type");
         assertNotNull(rename);
-        assertEquals(2, rename.changes().get(document.uri()).size());
+        assertEquals(3, rename.changes().get(document.uri()).size());
 
         List<Location> constantDef = SUPPORT.definition(document, Position.of(2, 15));
         assertEquals(1, constantDef.size());
@@ -454,6 +554,20 @@ class HadraFormatSupportTest {
         assertTrue(SUPPORT.diagnose(moduleDoc).isEmpty(),
                 "module diagnostics: " + SUPPORT.diagnose(moduleDoc));
         assertEquals(Collections.emptyList(), SUPPORT.documentSymbols(moduleDoc));
+
+        TextDocument brokenModule = new TextDocument(module.toUri().toString(), "hl", 2, """
+                def module "com.example:app#1.0" {
+                    deps {
+                        "not-a-coordinate"
+                    }
+                }
+                """);
+        List<Diagnostic> moduleErrors = SUPPORT.diagnose(brokenModule);
+        assertEquals(1, moduleErrors.size(), "module errors: " + moduleErrors);
+        assertEquals("HL_MODULE", moduleErrors.get(0).code());
+        assertEquals(Range.of(2, 8, 2, 26), moduleErrors.get(0).range());
+        assertTrue(moduleErrors.get(0).message().contains("invalid coordinate"),
+                moduleErrors.get(0).message());
 
         TextDocument mainDoc = new TextDocument(main.toUri().toString(), "hl", 1, mainText);
         assertTrue(SUPPORT.diagnose(mainDoc).isEmpty(),

@@ -27,6 +27,11 @@ public interface IntRange extends ComparableRange<Integer>, Iterable<Integer> {
 
     boolean contains(int value);
 
+    /** `case 0..<100` over a `long` subject */
+    default boolean contains(long value) {
+        return value >= Integer.MIN_VALUE && value <= Integer.MAX_VALUE && contains((int) value);
+    }
+
     /** a range is iterable, so it can be the domain of a quantifier or any Iterable parameter */
     @Override
     default java.util.Iterator<Integer> iterator() {

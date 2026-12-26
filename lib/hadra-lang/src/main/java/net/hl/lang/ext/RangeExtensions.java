@@ -22,6 +22,16 @@ public class RangeExtensions {
     public static IntRange newRangeII(int from, int to) {
         return new DefaultIntRange(from, to, false, false);
     }
+
+    /** `1..9 step 2` */
+    public static IntRange step(IntRange range, int step) {
+        return net.hl.lang.defaults.SteppedIntRange.step(range, step);
+    }
+
+    /** `1..9 count 3` */
+    public static IntRange count(IntRange range, int count) {
+        return net.hl.lang.defaults.SteppedIntRange.count(range, count);
+    }
     //endregion
 
     //region Double Range extension points

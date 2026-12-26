@@ -74,10 +74,62 @@ public final class HSyncMaven {
         return out;
     }
 
+    /** the merged dependencies of the `.hl` files directly in {@code dir} (one module = one directory tree of one project), one line per entry */
+    public static String deps(Path dir) throws IOException {
+        List<String> files = new ArrayList<>();
+        List<HModuleBlock> blocks = new ArrayList<>();
+        try (java.util.stream.Stream<Path> s = Files.walk(dir)) {
+            List<Path> all = new ArrayList<>();
+            // a directory with a `module.hl` of its own below this one is another module: not ours
+            List<Path> childModules = new ArrayList<>();
+            try (java.util.stream.Stream<Path> m = Files.walk(dir)) {
+                m.filter(f -> f.getFileName().toString().equals("module.hl") && !f.getParent().equals(dir)).forEach(f -> childModules.add(f.getParent()));
+            }
+            s.filter(f -> f.toString().endsWith(".hl") && childModules.stream().noneMatch(f::startsWith)).sorted().forEach(all::add);
+            for (Path f : all) {
+                String text = new String(Files.readAllBytes(f), java.nio.charset.StandardCharsets.UTF_8);
+                HModuleBlock b = HModuleBlock.parseHeader(text);
+                if (b != null) {
+                    files.add(dir.relativize(f).toString());
+                    blocks.add(b);
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (HModuleBlock.Merged m : HModuleBlock.merge(files, blocks)) {
+                sb.append(String.format("%-60s %-9s %s%n", m.dep.coordinate, m.dep.scope + (m.dep.optional ? "?" : ""), m.file));
+            }
+        } catch (IllegalStateException e) {
+            throw new IllegalStateException(e.getMessage());
+        }
+        return sb.toString();
+    }
+
     public static void main(String[] args) throws IOException {
-        if (args.length < 2 || !(args[0].equals("sync") || args[0].equals("check"))) {
-            System.err.println("usage: HSyncMaven sync|check <dir>...");
-            System.exit(2);
+        int code = run(args);
+        if (code != 0) {
+            System.exit(code);
+        }
+    }
+
+    /** `sync|check|deps <dir>...`: the process exit code (0 ok, 1 drift or conflict, 2 usage) */
+    public static int run(String[] args) throws IOException {
+        if (args.length < 2 || !(args[0].equals("sync") || args[0].equals("check") || args[0].equals("deps"))) {
+            System.err.println("usage: HSyncMaven sync|check|deps <dir>...");
+            return 2;
+        }
+        if (args[0].equals("deps")) {
+            // `hl deps`: the merged dependency list of each module directory, with the file each entry comes from
+            for (int i = 1; i < args.length; i++) {
+                try {
+                    System.out.print(deps(Paths.get(args[i])));
+                } catch (IllegalStateException e) {
+                    System.err.println(e.getMessage());
+                    return 1;
+                }
+            }
+            return 0;
         }
         int bad = 0;
         for (int i = 1; i < args.length; i++) {
@@ -91,8 +143,6 @@ public final class HSyncMaven {
                 bad += d.size();
             }
         }
-        if (bad > 0) {
-            System.exit(1);
-        }
+        return bad > 0 ? 1 : 0;
     }
 }

@@ -2,9 +2,9 @@
 
 `shopkit.hl` is a single-file order-management project written in the Standard Dialect v1 as
 decided (declaration heads `var` / `fun` / `type` / `def`, DECISIONS §11) in `HL-DIALECT-V1-DECISIONS.md` and `HL-GRAMMAR.md`. Its module block, directives and pom are read and tested by the compiler
-(`TestModuleBlock`, `TestExamplesCompliance`); the body is **not compiled yet** (templates, lexicons, contracts, receiver lambdas and the dynamic call are not
-implemented, see `doc/STATUS.md` §1). Its purpose is to stress the spec; the second half of this
-file lists what the spec could not answer.
+(`TestModuleBlock`, `TestExamplesCompliance`), and the body **compiles and runs** (`TestExampleShopkit`: templates, lexicons, contracts, receiver lambdas, the dynamic
+call, patterns; see `doc/STATUS.md` §1 for what each construct becomes). Its purpose was to stress the spec; the second half of this
+file lists what the spec could not answer, and it is still the list to read.
 
 ## 1. Feature coverage
 

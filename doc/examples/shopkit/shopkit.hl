@@ -1,8 +1,7 @@
 // ShopKit — a single-file HL project written in the Standard Dialect v1 as currently
-// decided (declaration heads: var, fun, type, def). It is a design probe: the module block, its
-// pom (`hl sync-maven`) and the directives are checked by tests (TestModuleBlock, TestExamplesCompliance);
-// the body uses features the compiler does not read yet (templates, lexicons, contracts, receiver
-// lambdas, the dynamic call): see doc/STATUS.md §1.
+// decided (declaration heads: var, fun, type, def). It started as a design probe and is now a program:
+// TestExampleShopkit compiles and runs it, TestModuleBlock / TestExamplesCompliance check the module block
+// and its pom (`hl sync-maven`). Features, and what the compiler does with each: doc/STATUS.md §1.
 // Tags: [D8.9] = HL-DIALECT-V1-DECISIONS.md section, [G6.5] = HL-GRAMMAR.md section.
 // Everything this file needed that the spec does not yet define is listed in NOTES.md.
 

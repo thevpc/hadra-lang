@@ -7,6 +7,7 @@ import net.hl.compiler.core.elements.*;
 import net.hl.compiler.core.invokables.HLJCompilerContext;
 import net.hl.compiler.core.types.HLJTypes;
 import net.hl.compiler.index.HIndexerImpl;
+import net.hl.compiler.module.HModuleBlock;
 import net.hl.compiler.parser.HConstructRegistry;
 import net.hl.compiler.parser.HDialectV1;
 import net.hl.compiler.parser.HTemplateExpander;
@@ -431,6 +432,8 @@ public final class HLSPCompiler {
                     kind = "constructor";
                 } else if ("field".equals(s.kind)) {
                     kind = "field";
+                } else if ("typeParameter".equals(s.kind)) {
+                    kind = "typeParameter";
                 } else {
                     if (s.outline) {
                         kind = "variable";
@@ -573,6 +576,38 @@ public final class HLSPCompiler {
     }
 
     private HLSPCompiler() {
+    }
+
+    /**
+     * Validates a Standard Dialect v1 module descriptor (`module.hl` with a
+     * `def module` header) through the compiler's {@code HModuleBlock} parser,
+     * returning compiler-positioned diagnostics without running the code
+     * compiler stages (dependencies are build metadata, not code).
+     */
+    public static List<Diagnostic> diagnoseModule(Source source) {
+        if (source == null || source.text == null || source.text.isBlank()) {
+            return Collections.emptyList();
+        }
+        try {
+            HModuleBlock block = HModuleBlock.parseHeader(source.text);
+            if (block == null) {
+                String text = source.text;
+                int start = 0;
+                while (start < text.length() && Character.isWhitespace(text.charAt(start))) {
+                    start++;
+                }
+                int end = Math.min(text.length(), start + 1);
+                return List.of(new Diagnostic(source.name, "HL_MODULE",
+                        "module descriptor must start with a def module block", start, end, true));
+            }
+            return Collections.emptyList();
+        } catch (HModuleBlock.ParseException ex) {
+            return List.of(new Diagnostic(source.name, "HL_MODULE", ex.getMessage(),
+                    ex.start, ex.end, true));
+        } catch (IllegalArgumentException ex) {
+            return List.of(new Diagnostic(source.name, "HL_MODULE", ex.getMessage(), 0,
+                    Math.min(1, source.text.length()), true));
+        }
     }
 
     public static Snapshot compile(HadraLanguage language, List<Source> inputSources, String rootId) {
@@ -757,6 +792,7 @@ public final class HLSPCompiler {
         Symbol methodSymbol;
         boolean inMethod;
         String ownerType;
+        final Map<String, Symbol> typeVariables = new LinkedHashMap<>();
 
         Ctx() {
         }
@@ -766,6 +802,7 @@ public final class HLSPCompiler {
             this.methodSymbol = parent.methodSymbol;
             this.inMethod = parent.inMethod;
             this.ownerType = parent.ownerType;
+            this.typeVariables.putAll(parent.typeVariables);
         }
     }
 
@@ -805,9 +842,23 @@ public final class HLSPCompiler {
         }
 
         Snapshot snapshot() {
+            deduplicateOccurrences();
             return new Snapshot(sources, sourceTexts, unitsByName, diagnostics,
                     symbols, symbolsById, occurrences, symbolsByDeclKey,
                     language, indexer, rootId, mappings);
+        }
+
+        void deduplicateOccurrences() {
+            Map<String, Occurrence> unique = new LinkedHashMap<>();
+            for (Occurrence o : occurrences) {
+                String key = o.sourceName + ":" + o.start + ":" + o.end + ":" + o.declarationId;
+                Occurrence existing = unique.get(key);
+                if (existing == null || (o.declaration && !existing.declaration)) {
+                    unique.put(key, o);
+                }
+            }
+            occurrences.clear();
+            occurrences.addAll(unique.values());
         }
 
         void build() {
@@ -823,6 +874,13 @@ public final class HLSPCompiler {
         void visit(JNode node, String sourceName, Ctx ctx) {
             if (node == null) {
                 return;
+            }
+            if (node instanceof HNAnnotationCall) {
+                visitAnnotationCall((HNAnnotationCall) node, sourceName, ctx);
+                return;
+            }
+            if (node instanceof HNode) {
+                visitAnnotations((HNode) node, sourceName, ctx);
             }
             if (node instanceof HNDeclareType) {
                 declareType((HNDeclareType) node, sourceName, ctx);
@@ -849,15 +907,6 @@ public final class HLSPCompiler {
                 }
                 return;
             }
-            if (node instanceof HNAnnotationCall) {
-                HNAnnotationCall ann = (HNAnnotationCall) node;
-                if (ann.getArgs() != null) {
-                    for (HNode arg : ann.getArgs()) {
-                        visit(arg, sourceName, ctx);
-                    }
-                }
-                return;
-            }
             if (node instanceof HNImport || node instanceof HNMetaPackageId
                     || node instanceof HNMetaPackageGroup || node instanceof HNMetaPackageArtifact
                     || node instanceof HNMetaPackageVersion) {
@@ -865,6 +914,10 @@ public final class HLSPCompiler {
             }
             if (node instanceof HNTypeToken) {
                 visitTypeToken((HNTypeToken) node, sourceName, ctx);
+                return;
+            }
+            if (node instanceof HNExtends) {
+                visitExtends((HNExtends) node, sourceName, ctx);
                 return;
             }
             if (node instanceof HNIdentifier) {
@@ -930,6 +983,7 @@ public final class HLSPCompiler {
             child.typeSymbol = sym;
             child.inMethod = false;
             child.ownerType = node.getFullName();
+            declareTypeParameters(node.getGenericVariables(), sourceName, sym, child);
             if (node.getExtends() != null) {
                 for (HNExtends ex : node.getExtends()) {
                     visit(ex, sourceName, child);
@@ -1019,6 +1073,7 @@ public final class HLSPCompiler {
             Ctx child = new Ctx(ctx);
             child.methodSymbol = sym;
             child.inMethod = true;
+            declareTypeParameters(node.getGenericVariables(), sourceName, sym, child);
             for (HNDeclareIdentifier arg : node.getArguments()) {
                 HNDeclareTokenIdentifier[] tokens = HNodeUtils.flatten(arg.getIdentifierToken());
                 for (HNDeclareTokenIdentifier tokenNode : tokens) {
@@ -1049,6 +1104,52 @@ public final class HLSPCompiler {
             }
         }
 
+        void declareTypeParameters(HNTypeToken[] variables, String sourceName, Symbol parent, Ctx target) {
+            if (variables == null) {
+                return;
+            }
+            for (HNTypeToken variable : variables) {
+                if (variable == null) {
+                    continue;
+                }
+                JToken token = variable.getNameToken();
+                if (token == null || isGeneratedToken(sourceName, token)) {
+                    continue;
+                }
+                String name = variable.getTypenameOrVar() == null ? null : variable.getTypenameOrVar().name();
+                if (name == null || name.isEmpty()) {
+                    name = token.image;
+                }
+                if (name == null || name.isEmpty() || isSyntheticToken(name, token)
+                        || hasOtherDeclarationAt(sourceName, token, name)) {
+                    continue;
+                }
+                int start = tokenStart(sourceName, token, 0);
+                int end = tokenEnd(sourceName, token, start + name.length());
+                Symbol sym = addSymbol(name, "typeParameter", "typeParameter " + name, sourceName,
+                        parent == null ? null : parent.id,
+                        parent == null ? target.ownerType : parent.ownerType,
+                        "", start, end, start, end, -1, false);
+                addDeclaration(sym, sourceName, token);
+                target.typeVariables.put(name, sym);
+                if (variable.vars() != null) {
+                    for (HNTypeToken bound : variable.vars()) {
+                        visitTypeToken(bound, sourceName, target);
+                    }
+                }
+                if (variable.getUpperBounds() != null) {
+                    for (HNTypeToken bound : variable.getUpperBounds()) {
+                        visitTypeToken(bound, sourceName, target);
+                    }
+                }
+                if (variable.getLowerBounds() != null) {
+                    for (HNTypeToken bound : variable.getLowerBounds()) {
+                        visitTypeToken(bound, sourceName, target);
+                    }
+                }
+            }
+        }
+
         void declareIdentifier(HNDeclareIdentifier node, String sourceName, Ctx ctx) {
             String kind;
             boolean outline;
@@ -1056,7 +1157,7 @@ public final class HLSPCompiler {
                 kind = "variable";
                 outline = false;
             } else if (ctx.typeSymbol != null) {
-                kind = "field";
+                kind = isEnumConstant(node, ctx) ? "enumMember" : "field";
                 outline = true;
             } else {
                 kind = "variable";
@@ -1087,7 +1188,8 @@ public final class HLSPCompiler {
                                 : (ctx.methodSymbol != null && !outline ? ctx.methodSymbol.id : null),
                         owner, typeName, start, end, start, end, -1, outline);
                 addDeclaration(sym, sourceName, tok);
-                if (ctx.typeSymbol != null && "field".equals(kind)) {
+                if (ctx.typeSymbol != null
+                        && ("field".equals(kind) || "enumMember".equals(kind))) {
                     fieldsByOwnerName.computeIfAbsent(ctx.typeSymbol.name + "|" + name,
                             k -> new ArrayList<>()).add(sym);
                 }
@@ -1102,6 +1204,34 @@ public final class HLSPCompiler {
             if (node.getInitializerStatement() != null && node.getInitializerStatement() != node.getInitValue()) {
                 visit(node.getInitializerStatement(), sourceName, child);
             }
+        }
+
+        boolean isEnumConstant(HNDeclareIdentifier node, Ctx ctx) {
+            if (ctx.typeSymbol == null || !"enum".equals(ctx.typeSymbol.kind)
+                    || node.getAnnotations() == null) {
+                return false;
+            }
+            for (HNAnnotationCall annotation : node.getAnnotations()) {
+                if ("enumconstant".equals(annotationName(annotation))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        String annotationName(HNAnnotationCall annotation) {
+            if (annotation == null || annotation.getName() == null) {
+                return null;
+            }
+            HNode name = annotation.getName();
+            if (name instanceof HNTypeToken) {
+                JTypeNameOrVariable variable = ((HNTypeToken) name).getTypenameOrVar();
+                if (variable != null && variable.name() != null) {
+                    return variable.name();
+                }
+            }
+            JToken token = name.getStartToken();
+            return token == null ? null : token.image;
         }
 
         void declareTokenVariable(HNDeclareTokenIdentifier tokenNode, String sourceName, Ctx ctx,
@@ -1142,6 +1272,61 @@ public final class HLSPCompiler {
             symbolsByDeclKey.computeIfAbsent(sourceName + ":" + start, k -> new ArrayList<>()).add(sym);
         }
 
+        void visitAnnotations(HNode node, String sourceName, Ctx ctx) {
+            if (node == null) {
+                return;
+            }
+            HNAnnotationCall[] annotations = null;
+            try {
+                annotations = node.getAnnotations();
+            } catch (Throwable ignored) {
+                annotations = null;
+            }
+            if (annotations != null) {
+                for (HNAnnotationCall annotation : annotations) {
+                    visitAnnotationCall(annotation, sourceName, ctx);
+                }
+            }
+        }
+
+        void visitAnnotationCall(HNAnnotationCall annotation, String sourceName, Ctx ctx) {
+            if (annotation == null) {
+                return;
+            }
+            HNode nameNode = annotation.getName();
+            JToken startToken = nameNode == null ? null : nameNode.getStartToken();
+            JToken endToken = nameNode == null ? null : nameNode.getEndToken();
+            String annotationName = annotationName(annotation);
+            if (startToken != null && !isGeneratedToken(sourceName, startToken)
+                    && !"enumconstant".equals(annotationName)
+                    && !"enumsynthetic".equals(annotationName)
+                    && !"ctorparam".equals(annotationName)) {
+                String name = annotationName == null || annotationName.isEmpty()
+                        ? startToken.image : annotationName;
+                if (name != null && !name.isEmpty()) {
+                    Symbol target = external("decorator|" + name, name, "decorator",
+                            "annotation @" + name, null, "", -1);
+                    if (target != null) {
+                        int start = tokenStart(sourceName, startToken, 0);
+                        int end = tokenEnd(sourceName, endToken,
+                                start + Math.max(1, name.length()));
+                        String originalText = sourceTexts.get(sourceName);
+                        boolean mapped = originalText == null
+                                || (start >= 0 && end <= originalText.length()
+                                && originalText.substring(start, end).equals(startToken.image));
+                        if (mapped) {
+                            occurrences.add(new Occurrence(sourceName, start, end, target.id, false));
+                        }
+                    }
+                }
+            }
+            if (annotation.getArgs() != null) {
+                for (HNode arg : annotation.getArgs()) {
+                    visit(arg, sourceName, ctx);
+                }
+            }
+        }
+
         void visitTypeToken(HNTypeToken node, String sourceName, Ctx ctx) {
             if (node == null) {
                 return;
@@ -1151,7 +1336,16 @@ public final class HLSPCompiler {
             JToken nameToken = node.getNameToken();
             if (full != null && nameToken != null && !isGeneratedToken(sourceName, nameToken)) {
                 Symbol target = findType(full);
-                if (target == null && type != null && !type.isPrimitive() && !"void".equals(full)) {
+                if (target == null && ctx != null) {
+                    target = ctx.typeVariables.get(full);
+                    if (target == null && type instanceof JTypeVariable) {
+                        target = ctx.typeVariables.get(((JTypeVariable) type).getVName());
+                    }
+                    if (target == null && nameToken.image != null) {
+                        target = ctx.typeVariables.get(nameToken.image);
+                    }
+                }
+                if (target == null && type != null) {
                     target = externalTypeSymbol(type);
                 }
                 if (target != null) {
@@ -1174,6 +1368,37 @@ public final class HLSPCompiler {
             if (node.getUpperBounds() != null) {
                 for (HNTypeToken arg : node.getUpperBounds()) {
                     visitTypeToken(arg, sourceName, ctx);
+                }
+            }
+        }
+
+        void visitExtends(HNExtends node, String sourceName, Ctx ctx) {
+            if (node == null) {
+                return;
+            }
+            Symbol target = resolveElement(node.getElement(), sourceName);
+            if (target == null) {
+                target = externalSymbol(node.getElement());
+            }
+            if (target == null && node.getFullName() != null) {
+                target = findType(node.getFullName());
+                if (target == null) {
+                    target = findType(node.getName());
+                }
+            }
+            JToken token = node.getStartToken();
+            if (target != null && token != null && !isGeneratedToken(sourceName, token)
+                    && !isSyntheticToken(node.getName(), token)) {
+                int start = tokenStart(sourceName, token, 0);
+                String name = node.getName();
+                int length = name == null || name.isEmpty() ? token.image.length() : name.length();
+                int end = tokenEnd(sourceName, token, start + length);
+                occurrences.add(new Occurrence(sourceName, start, end, target.id, false));
+            }
+            List<JNode> children = node.getChildrenNodes();
+            if (children != null) {
+                for (JNode child : children) {
+                    visit(child, sourceName, ctx);
                 }
             }
         }
@@ -1212,8 +1437,7 @@ public final class HLSPCompiler {
                 JType type = element instanceof HNElementType
                         ? ((HNElementType) element).getValue()
                         : ((HNElementIdentifierDef) element).getValue();
-                return type == null || type.isPrimitive() || "void".equals(type.getName())
-                        ? null : externalTypeSymbol(type);
+                return type == null ? null : externalTypeSymbol(type);
             }
             if (element instanceof HNElementMethod) {
                 HNElementMethod e = (HNElementMethod) element;
@@ -1287,17 +1511,20 @@ public final class HLSPCompiler {
             if (full == null || full.isEmpty()) {
                 return null;
             }
+            boolean primitive = type.isPrimitive() || "void".equals(full);
             JType raw = type.getRawType();
             String rawFull = raw == null || raw.getName() == null ? stripTypeArguments(full) : raw.getName();
             String kind;
-            if (type.isInterface()) {
+            if (primitive) {
+                kind = "type";
+            } else if (type.isInterface()) {
                 kind = "interface";
             } else if (type.getKind() == JTypeKind.ENUM) {
                 kind = "enum";
             } else {
                 kind = "class";
             }
-            String simple = raw == null ? null : raw.getSimpleName();
+            String simple = primitive ? rawFull : (raw == null ? null : raw.getSimpleName());
             if (simple == null || simple.isEmpty() || simple.indexOf('<') >= 0) {
                 simple = rawFull;
                 int dot = simple.lastIndexOf('.');
@@ -1305,8 +1532,9 @@ public final class HLSPCompiler {
                     simple = simple.substring(dot + 1);
                 }
             }
-            String detail = "type " + kind + " " + full;
-            return external("type|" + kind + "|" + full, simple, kind, detail, rawFull, "", -1);
+            String detail = primitive ? "type " + full : "type " + kind + " " + full;
+            return external("type|" + kind + "|" + full, simple, kind, detail,
+                    primitive ? null : rawFull, "", -1);
         }
 
         static String stripTypeArguments(String name) {

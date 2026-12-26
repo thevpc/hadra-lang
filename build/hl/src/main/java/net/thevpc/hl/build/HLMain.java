@@ -18,6 +18,9 @@ public class HLMain {
     private static final String PREFERRED_ALIAS = "hl";
     boolean noMoreOptions = false;
     HL hl;
+    /** `hl sync-maven|check-maven|deps [dir…]`: the module commands, run instead of a compilation */
+    String moduleCommand;
+    java.util.List<String> moduleDirs = new java.util.ArrayList<>();
 
     public static void main(String[] args) {
         NApplication.builder(args).run();
@@ -27,6 +30,7 @@ public class HLMain {
     private NCmdLine parseCmdLine() {
         NCmdLine cmdLine = NApplication.of().cmdLine();
         cmdLine.matcher()
+                .when("--contracts").asFlag(a -> { })
                 .when("--clean").and(c -> !noMoreOptions).asFlag(a -> hl.setTask(HTask.CLEAN, a.booleanValue()))
                 .when("--java").and(c -> !noMoreOptions).asFlag(a -> hl.setTask(HTask.JAVA, a.booleanValue()))
                 .when("--c").and(c -> !noMoreOptions).asFlag(a -> hl.setTask(HTask.C, a.booleanValue()))
@@ -37,7 +41,12 @@ public class HLMain {
                 .when("--root", "-r").and(c -> !noMoreOptions).asEntry(a -> hl.setProjectRoot(a.stringValue()))
                 .whenNonOption().asArg(a -> {
                     String s = a.stringValue();
-                    if (isURL(s)) {
+                    if (moduleCommand == null && !noMoreOptions && (s.equals("sync-maven") || s.equals("check-maven") || s.equals("deps") || s.equals("check"))) {
+                        moduleCommand = s;
+                        noMoreOptions = true;
+                    } else if (moduleCommand != null) {
+                        moduleDirs.add(s);
+                    } else if (isURL(s)) {
                         hl.addSourceFileURL(s);
                     } else {
                         hl.addSourceFile(s);
@@ -58,6 +67,36 @@ public class HLMain {
     public void run() {
         hl = HL.create();
         NCmdLine cmdLine = parseCmdLine();
+        if ("check".equals(moduleCommand)) {
+            // `hl check --contracts <file>…`: the roles of the classes and the edges between roles
+            java.util.List<String> texts = new java.util.ArrayList<>();
+            try {
+                for (String f : moduleDirs) {
+                    if (!f.startsWith("--")) {
+                        texts.add(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(f)), java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (java.io.IOException ex) {
+                throw new NExecutionException(NMsg.ofP(ex.getMessage()), 201);
+            }
+            System.out.print(net.hl.compiler.stages.HStage01Parser.contractReport(texts));
+            return;
+        }
+        if (moduleCommand != null) {
+            java.util.List<String> a = new java.util.ArrayList<>();
+            a.add(moduleCommand.equals("sync-maven") ? "sync" : moduleCommand.equals("check-maven") ? "check" : "deps");
+            a.addAll(moduleDirs.isEmpty() ? java.util.Collections.singletonList(".") : moduleDirs);
+            int code;
+            try {
+                code = net.hl.compiler.module.HSyncMaven.run(a.toArray(new String[0]));
+            } catch (java.io.IOException ex) {
+                throw new NExecutionException(NMsg.ofP(ex.getMessage()), 201);
+            }
+            if (code != 0) {
+                throw new NExecutionException(NMsg.ofP("hl " + moduleCommand + " failed"), code);
+            }
+            return;
+        }
         final HProject e = hl.compile();
         if (!e.isSuccessful()) {
             String m = "compilation failed with ";

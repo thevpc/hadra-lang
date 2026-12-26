@@ -3,6 +3,8 @@ package net.hl.compiler.parser;
 import net.hl.compiler.module.HModuleBlock;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +27,8 @@ import java.util.Map;
  * Not read yet: {@code def op}, {@code def lexicon}, {@code @value}, {@code type alias}, {@code type enum +=}, patterns, roles and contracts.
  */
 public final class HDialectV1 {
+    private static int tuplePatterns = 0;
+
     private HDialectV1() {
     }
 
@@ -140,15 +144,28 @@ public final class HDialectV1 {
         for (int i = 0; i < rewritten.size(); i++) {
             String t = rewritten.get(i);
             if (i != keeper && (t.contains(PKG_MARK) || t.contains(MOD_MARK))) {
-                t = blankHeader(t, PKG_MARK);
-                t = blankHeader(t, MOD_MARK);
+                t = blankHeader(t, PKG_MARK, true);
+                t = blankHeader(t, MOD_MARK, false);
             }
             out.add(t);
         }
         return out;
     }
 
-    private static String blankHeader(String t, String mark) {
+    /** what a file that declares its own package leaves in place of the header the backend cannot take: a `v1pkg` comment tag (see HStage03Indexer) */
+    public static final String PKG_TAG = "/*@v1pkg ";
+
+    /** the package a blanked header declared, or null: {@link #PKG_TAG} at the start of a source text */
+    public static String declaredPackage(String text) {
+        int a = text.indexOf(PKG_TAG);
+        if (a < 0) {
+            return null;
+        }
+        int b = text.indexOf("*/", a);
+        return b < 0 ? null : text.substring(a + PKG_TAG.length(), b).trim();
+    }
+
+    private static String blankHeader(String t, String mark, boolean keepPackage) {
         int m = t.indexOf(mark);
         if (m < 0) {
             return t;
@@ -157,11 +174,21 @@ public final class HDialectV1 {
         if (start < 0) {
             return t.replace(mark, "");
         }
-        StringBuilder sb = new StringBuilder(t.substring(0, start));
+        StringBuilder blank = new StringBuilder();
         for (int k = start; k < m + mark.length(); k++) {
-            sb.append(t.charAt(k) == '\n' ? '\n' : ' ');
+            blank.append(t.charAt(k) == '\n' ? '\n' : ' ');
         }
-        return sb.append(t.substring(m + mark.length())).toString();
+        if (keepPackage) {
+            // `package a.b:b;/*v1pkg*/` -> `/*@v1pkg a.b*/` padded with blanks (same length, so the dialect maps stay valid)
+            String header = t.substring(start, m);
+            int colon = header.indexOf(':');
+            String pkg = header.substring("package ".length(), colon < 0 ? header.length() : colon).trim();
+            String tag = PKG_TAG + pkg + "*/";
+            if (!pkg.isEmpty() && tag.length() <= blank.length() && blank.substring(0, tag.length()).indexOf("\n") < 0) {
+                blank.replace(0, tag.length(), tag);
+            }
+        }
+        return t.substring(0, start) + blank + t.substring(m + mark.length());
     }
 
     public static String rewrite(String text) {
@@ -188,6 +215,9 @@ public final class HDialectV1 {
         int angle = 0;
         // `[@export] type alias Name = Type;` : the backend has no alias, so the declaration goes and every use of the name is the target type
         Map<String, String> aliases = new HashMap<>();
+        if (PROJECT_ALIASES.get() != null) {
+            aliases.putAll(PROJECT_ALIASES.get());// declared in another file of the project
+        }
         List<int[]> aliasRanges = new ArrayList<>();
         for (int i = 0; i + 3 < toks.size(); i++) {
             Tok t = toks.get(i);
@@ -211,6 +241,17 @@ public final class HDialectV1 {
             }
         }
         valueClasses(toks, headerEnd, text, edits);
+        emptyBodies(toks, headerEnd, edits);
+        primaryParameters(toks, headerEnd, edits);
+        defaultParameters(toks, headerEnd, text, edits);
+        methodReferences(toks, headerEnd, text, edits);
+        dynamicCalls(toks, headerEnd, text, edits);
+        rangeModifiers(toks, headerEnd, edits);
+        indexPlaceholders(toks, headerEnd, text, edits);
+        tupleTypes(toks, headerEnd, text, edits);
+        userOperators(toks, headerEnd, text, edits);
+        nullSafety(toks, headerEnd, text);
+        receiverLambdas(toks, headerEnd, text, edits);
         for (int i = 0; i < toks.size(); i++) {
             Tok t = toks.get(i);
             Tok prev = i > 0 ? toks.get(i - 1) : null;
@@ -281,10 +322,34 @@ public final class HDialectV1 {
                     int close = matching(toks, j);
                     if (close > 0) {
                         int end = close;
+                        if (next.text.equals("allow") && j + 1 < close && toks.get(j + 1).word) {
+                            // a waiver of contract `Name` for the declaration that follows (the checker reads it)
+                            edit(edits, t.start, toks.get(close).end, "/*@allow " + toks.get(j + 1).text + "|waiver*/");
+                            i = close;
+                            continue;
+                        }
                         if (next.text.equals("locale") && close + 1 < toks.size() && toks.get(close + 1).text.equals(";")) {
                             end = close + 1;
                         }
                         edit(edits, t.start, toks.get(end).end, "");
+                        i = end;
+                        continue;
+                    }
+                }
+            }
+            if (t.word && t.text.equals("type") && next != null && next.text.equals("enum") && (prev == null || !prev.text.equals("."))
+                    && i + 4 < toks.size() && toks.get(i + 2).word) {
+                // `type enum Name += { C("x") }`: constants added to an @open enum; the expander merges them into the enum's own declaration
+                int q = i + 3;
+                while (q + 1 < toks.size() && toks.get(q).text.equals(".") && toks.get(q + 1).word) {
+                    q += 2;
+                }
+                if (q + 2 < toks.size() && toks.get(q).text.equals("+") && toks.get(q + 1).text.equals("=") && toks.get(q + 2).text.equals("{")) {
+                    int end = matchingBrace(toks, q + 2);
+                    if (end > 0) {
+                        String name = text.substring(toks.get(i + 2).start, toks.get(q - 1).end).replace(" ", "");
+                        String consts = text.substring(toks.get(q + 2).end, toks.get(end).start).trim();
+                        edit(edits, t.start, toks.get(end).end, "/*@enumext " + name + "|" + consts + "*/");
                         i = end;
                         continue;
                     }
@@ -300,6 +365,150 @@ public final class HDialectV1 {
             if (t.word && t.text.equals("type") && next != null && (next.text.equals("class") || next.text.equals("interface"))
                     && (prev == null || !prev.text.equals("."))) {
                 edit(edits, t.start, t.end, "");
+                continue;
+            }
+            if (t.word && t.text.equals("switch") && next != null && next.text.equals("{") && (prev == null || !prev.text.equals("."))) {
+                edit(edits, next.start, next.start, "(true) ");// the subject-less switch (`if cond -> …` clauses) has an implicit subject
+            }
+            if (t.word && t.text.equals("case") && next != null && next.text.equals("(") && (prev == null || !prev.text.equals("."))) {
+                // a tuple pattern `case (0, _, 1..3) ->`: a parenthesised list (a comma at its top level) before the arrow or colon
+                int close = matching(toks, i + 1);
+                boolean comma = false;
+                int d = 0;
+                for (int q = i + 2; q < close && close > 0; q++) {
+                    String x = toks.get(q).text;
+                    if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                        d++;
+                    } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                        d--;
+                    } else if (x.equals(",") && d == 0) {
+                        comma = true;
+                    }
+                }
+                if (close > 0 && comma && close + 1 < toks.size() && (toks.get(close + 1).text.equals(":") || toks.get(close + 1).text.equals("-")
+                        && close + 2 < toks.size() && toks.get(close + 2).text.equals(">"))) {
+                    StringBuilder items = new StringBuilder();
+                    StringBuilder binds = new StringBuilder();
+                    int from2 = i + 2;
+                    int dd = 0;
+                    for (int q = i + 2; q <= close; q++) {
+                        String x = toks.get(q).text;
+                        if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                            dd++;
+                        } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                            dd--;
+                        }
+                        if (q == close || (x.equals(",") && dd == 0)) {
+                            String item = text.substring(toks.get(from2).start, toks.get(q - 1).end).trim();
+                            String[] two = item.split("\\s+");
+                            if (two.length == 2 && two[0].matches("[A-Za-z_][\\w.<>\\[\\]]*") && two[1].matches("[A-Za-z_]\\w*") && !two[0].equals("_")) {
+                                // a binding `Int x`: matches anything, and `x` is declared at the start of the arm
+                                binds.append(" ").append(two[0]).append(" ").append(two[1]).append(" = (").append(two[0]).append(") $tVAR.valueAt(").append(items.toString().split("\\.add\\(", -1).length - 1).append(");");
+                                item = "_";
+                            }
+                            items.append(".add(").append(item.equals("_") ? "HDefaults.ANY" : item).append(")");
+                            from2 = q + 1;
+                        }
+                    }
+                    String var = "$t" + (++tuplePatterns);
+                    edit(edits, t.start, toks.get(close).end, "is net.hl.lang.Tuple " + var + " if HDefaults.tuplePattern()" + items + ".test(" + var + ")");
+                    if (binds.length() > 0) {
+                        int arm = close + 1;
+                        if (toks.get(arm).text.equals("-")) {
+                            arm += 2;
+                        } else {
+                            arm++;
+                        }
+                        if (arm < toks.size() && toks.get(arm).text.equals("{")) {
+                            edit(edits, toks.get(arm).end, toks.get(arm).end, binds.toString().replace("$tVAR", var));
+                        } else {
+                            throw new IllegalStateException("HL-E-PATTERN-BIND: a tuple pattern with bindings needs a block arm `case (Int x, _) -> { … }`");
+                        }
+                    }
+                    i = close;
+                    continue;
+                }
+            }
+            if (t.word && t.text.equals("case") && next != null && next.text.equals("_") && i + 2 < toks.size()
+                    && (toks.get(i + 2).text.equals("-") || toks.get(i + 2).text.equals(":"))) {
+                edit(edits, t.start, next.end, "default");// the wildcard pattern matches whatever is left
+                i++;
+                continue;
+            }
+            if (t.word && t.text.equals("case") && next != null && next.word && next.text.equals("is")) {
+                edit(edits, t.start, t.end, "");// `case is String s ->`: the legacy switch has `is` clauses of its own
+                continue;
+            }
+            if (t.word && t.text.equals("def") && next != null && (next.text.equals("lexicon") || next.text.equals("role")
+                    || next.text.equals("contract") || next.text.equals("precedence") || next.text.equals("layers"))
+                    && i + 2 < toks.size() && toks.get(i + 2).word) {
+                // architecture and naming declarations carry no code: read as a whole and dropped (the lexicon is handed to the template expander)
+                int j = i + 2;
+                while (j < toks.size() && !toks.get(j).text.equals(";") && !toks.get(j).text.equals("{")) {
+                    j++;
+                }
+                if (j < toks.size() && toks.get(j).text.equals("{")) {
+                    int e = matchingBrace(toks, j);
+                    j = e < 0 ? toks.size() - 1 : e;
+                }
+                if (j < toks.size()) {
+                    String replacement = "";
+                    if (next.text.equals("role")) {
+                        // `def role Domain = extends Entity;` travels to the contract checker as a comment
+                        int eq = i + 3;
+                        if (eq < j && toks.get(eq).text.equals("=")) {
+                            replacement = "/*@role " + toks.get(i + 2).text + "|" + text.substring(toks.get(eq).end, toks.get(j).start).trim() + "*/";
+                        }
+                    } else if (next.text.equals("contract")) {
+                        int ob = i + 3;
+                        if (ob < toks.size() && toks.get(ob).text.equals("{")) {
+                            replacement = "/*@contract " + toks.get(i + 2).text + "|" + text.substring(toks.get(ob).end, toks.get(j).start).trim() + "*/";
+                        }
+                    } else if (next.text.equals("layers")) {
+                        // `def layers App strict { Controller > Service > Repo }`: strict = the next layer down only, relaxed = any lower one
+                        int ob = i + 3;
+                        while (ob < j && !toks.get(ob).text.equals("{")) {
+                            ob++;
+                        }
+                        boolean strict = i + 3 < j && toks.get(i + 3).text.equals("strict");
+                        List<String> layers = new ArrayList<>();
+                        for (int q = ob + 1; q < j; q++) {
+                            if (toks.get(q).word) {
+                                layers.add(toks.get(q).text);
+                            }
+                        }
+                        StringBuilder rules = new StringBuilder();
+                        for (int q = 0; q < layers.size(); q++) {
+                            rules.append(layers.get(q)).append(" may use only (").append(layers.get(q));
+                            for (int r = q + 1; r < layers.size() && (!strict || r == q + 1); r++) {
+                                rules.append(", ").append(layers.get(r));
+                            }
+                            rules.append(", Plain);");
+                        }
+                        replacement = "/*@contract " + toks.get(i + 2).text + "|" + rules + "*/";
+                    }
+                    if (next.text.equals("lexicon")) {
+                        // the entries travel to the template expander as a comment: `/*@lexicon plural|Person=People*/`
+                        StringBuilder lex = new StringBuilder("/*@lexicon " + toks.get(i + 2).text);
+                        java.util.regex.Matcher pair = java.util.regex.Pattern.compile("\"([^\"|=*]*)\"\\s*:\\s*\"([^\"|*]*)\"")
+                                .matcher(text.substring(toks.get(i + 2).end, toks.get(j).end));
+                        while (pair.find()) {
+                            lex.append('|').append(pair.group(1)).append('=').append(pair.group(2));
+                        }
+                        replacement = lex.append("*/").toString();
+                    }
+                    edit(edits, t.start, toks.get(j).end, replacement);
+                    i = j;
+                    continue;
+                }
+            }
+            if (t.word && next != null && next.text.startsWith("\"") && t.end == next.start && (prev == null || !prev.text.equals("."))
+                    && (t.text.equals("d") || t.text.equals("t") || t.text.equals("p"))) {
+                // prefixed literals of the standard library: d"2026-12-23" is a date, t"10:30" a time, p"[0-9]+" a regex pattern
+                String factory = t.text.equals("d") ? "dateLiteral(" : t.text.equals("t") ? "timeLiteral(" : "patternLiteral(";
+                edit(edits, t.start, t.end, factory);
+                edit(edits, next.end, next.end, ")");
+                i++;
                 continue;
             }
             if (t.word && t.text.equals("def") && next != null && next.text.equals("op")) {
@@ -324,7 +533,7 @@ public final class HDialectV1 {
                 int typeEnd = typeEnd(toks, i + 1);
                 if (typeEnd > i + 1 && typeEnd < toks.size() && toks.get(typeEnd).word) {
                     Tok after = typeEnd + 1 < toks.size() ? toks.get(typeEnd + 1) : null;
-                    if (after != null && (after.text.equals("=") || after.text.equals("(") || after.text.equals(";") || after.text.equals(","))) {
+                    if (after != null && (after.text.equals("=") || after.text.equals("(") || after.text.equals(";") || after.text.equals(",") || after.text.equals(")"))) {
                         edit(edits, t.start, t.end, "");// `var T x ...` is `T x ...`
                         // `var T a = 1, b = 2;` declares two variables of the same type: each gets its own statement
                         String typeText = text.substring(toks.get(i + 1).start, toks.get(typeEnd - 1).end);
@@ -407,7 +616,17 @@ public final class HDialectV1 {
         // -Dhl.skipDeps=true (offline builds, tests) none is imported
         List<HModuleBlock.Dep> imported = new ArrayList<>();
         if (!Boolean.getBoolean("hl.skipDeps")) {
-            for (HModuleBlock.Dep d : block.deps) {
+            List<HModuleBlock.Dep> source = new ArrayList<>();
+            if (MERGED.get() != null) {
+                for (HModuleBlock.Merged m : MERGED.get()) {
+                    source.add(m.dep);// every file of the project: one list, conflicts already refused
+                }
+            } else {
+                for (HModuleBlock.Dep d : block.deps) {
+                    source.add(block.resolved(d));
+                }
+            }
+            for (HModuleBlock.Dep d : source) {
                 if (d.coordinate.version != null) {
                     imported.add(d);
                 }
@@ -725,7 +944,7 @@ public final class HDialectV1 {
         String paramName = "value";
         if (p.size() == 2 && p.get(0).text.equals("-") && p.get(1).text.equals("this")) {
             name = "minus";
-        } else if (p.size() >= 3 && p.get(0).text.equals("this")) {
+        } else if (p.size() >= 3 && p.get(0).text.equals("this") && !p.get(1).text.equals("[")) {
             StringBuilder op = new StringBuilder();
             int k = 1;
             while (k < p.size() && !p.get(k).word) {
@@ -765,12 +984,44 @@ public final class HDialectV1 {
             }
             name = "_reverse_" + base;
             paramType = typeText(text.substring(toks.get(typeStart).start, toks.get(typeStop - 1).end));
+        } else if (p.size() >= 2 && p.get(0).text.equals("this") && !p.get(1).text.equals("[") && allSymbols(p, 1, p.size())) {
+            // postfix `(this !)`: the member `postfixBang()`; the use `n!` is rewritten to `n.postfixBang()`
+            name = "postfix" + symbolName(p, 1, p.size());
+        } else if (p.size() >= 3 && p.get(0).text.equals("|") && p.get(1).text.equals("this") && p.get(2).text.equals("|")) {
+            name = "aroundBars";// `(| this |)`: `|x|` is `(x).aroundBars()`
+        } else if (p.size() >= 4 && p.get(0).text.equals("this") && p.get(1).text.equals("[") && p.get(p.size() - 1).text.equals("]")) {
+            // mixfix `(this [ Int , Int ])`: `m[i, j]` is the index operation with two indexes
+            name = "getAt";
+            StringBuilder params = new StringBuilder();
+            int idx = 0;
+            int q = open + 3;
+            int stop = close - 1;
+            while (q < stop) {
+                int te = typeEnd(toks, q);
+                if (te == q || te > stop) {
+                    return from;
+                }
+                String type = typeText(text.substring(toks.get(q).start, toks.get(te - 1).end));
+                String pn = idx == 0 ? "value" : "value" + (idx + 1);
+                if (te < stop && toks.get(te).word) {
+                    pn = toks.get(te).text;
+                    te++;
+                }
+                params.append(idx > 0 ? ", " : "").append(type).append(' ').append(pn);
+                idx++;
+                q = te;
+                if (q < stop && toks.get(q).text.equals(",")) {
+                    q++;
+                }
+            }
+            paramType = params.toString();
+            paramName = "";
         } else {
             return from;
         }
         Tok def = toks.get(from);
         String returnType = typeText(text.substring(toks.get(i).start, toks.get(retEnd - 1).end));
-        edit(edits, def.start, toks.get(close).end, "fun " + returnType + " " + name + "(" + (paramType == null ? "" : paramType + " " + paramName) + ")");
+        edit(edits, def.start, toks.get(close).end, "fun " + returnType + " " + name + "(" + (paramType == null ? "" : paramType + (paramName.isEmpty() ? "" : " " + paramName)) + ")");
         return close;
     }
 
@@ -943,7 +1194,1234 @@ public final class HDialectV1 {
             }
             String code = "fun " + eq + "; } fun " + hc + "); } ";
             boolean semi = toks.get(b).text.equals(";");
-            edit(edits, toks.get(b).start, toks.get(b).end, "{ " + code + (semi ? "}" : ""));
+            boolean hasHeritage = false;
+            for (int q = close + 1; q < b; q++) {
+                hasHeritage |= toks.get(q).text.equals(":");
+            }
+            // a value class implements the marker `===` looks for
+            edit(edits, toks.get(b).start, toks.get(b).end,
+                    (hasHeritage ? ", net.hl.lang.ValueObject " : " : net.hl.lang.ValueObject ") + "{ " + code + (semi ? "}" : ""));
+        }
+    }
+
+    /**
+     * `fun R f(A a, B b = e)`: the backend has no default values, so each shorter parameter list becomes an overload that calls the full
+     * one with the defaults (`fun R f(A a) { return f(a, e); }`), written before the declaration with the same modifiers. Constructors
+     * (`fun this(...)`) delegate with `this(...)`. Extension functions are not covered.
+     */
+    private static void defaultParameters(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            Tok f = toks.get(i);
+            if (f.start < headerEnd || !f.word || !f.text.equals("fun") || (i > 0 && toks.get(i - 1).text.equals("."))) {
+                continue;
+            }
+            int open = i + 1;
+            while (open < toks.size() && !toks.get(open).text.equals("(") && !toks.get(open).text.equals("{") && !toks.get(open).text.equals(";")) {
+                open++;
+            }
+            if (open >= toks.size() || !toks.get(open).text.equals("(") || open == i + 1) {
+                continue;
+            }
+            Tok nameTok = toks.get(open - 1);
+            if (!nameTok.word || (open - 2 > i && toks.get(open - 2).text.equals("."))) {
+                continue;
+            }
+            int close = matching(toks, open);
+            if (close < 0) {
+                continue;
+            }
+            // split the parameters at top-level commas
+            List<int[]> params = new ArrayList<>();// token index range [from, to) of each parameter
+            int depth = 0;
+            int from = open + 1;
+            for (int k = open + 1; k <= close; k++) {
+                String x = toks.get(k).text;
+                if (x.equals("(") || x.equals("[") || x.equals("{") || x.equals("<")) {
+                    depth++;
+                } else if (x.equals(")") || x.equals("]") || x.equals("}") || x.equals(">")) {
+                    if (k == close) {
+                        if (k > from) {
+                            params.add(new int[]{from, k});
+                        }
+                    } else {
+                        depth--;
+                    }
+                } else if (x.equals(",") && depth == 0) {
+                    params.add(new int[]{from, k});
+                    from = k + 1;
+                }
+            }
+            int[] eq = new int[params.size()];
+            int firstDefault = -1;
+            for (int k = 0; k < params.size(); k++) {
+                eq[k] = -1;
+                int d = 0;
+                for (int q = params.get(k)[0]; q < params.get(k)[1]; q++) {
+                    String x = toks.get(q).text;
+                    if (x.equals("(") || x.equals("<") || x.equals("[")) {
+                        d++;
+                    } else if (x.equals(")") || x.equals(">") || x.equals("]")) {
+                        d--;
+                    } else if (x.equals("=") && d == 0) {
+                        eq[k] = q;
+                        break;
+                    }
+                }
+                if (eq[k] >= 0 && firstDefault < 0) {
+                    firstDefault = k;
+                }
+            }
+            if (firstDefault < 0) {
+                continue;
+            }
+            for (int k = firstDefault; k < params.size(); k++) {
+                if (eq[k] < 0) {
+                    firstDefault = -2;// a required parameter after a default one: not supported
+                }
+            }
+            if (firstDefault < 0) {
+                continue;
+            }
+            boolean ctor = nameTok.text.equals("this") && open - 1 == i + 1;
+            String ret = open - 1 > i + 1 ? text.substring(toks.get(i + 1).start, toks.get(open - 2).end) : "";
+            boolean isVoid = ret.equals("Void") || ret.equals("void");
+            // modifiers written as annotations before `fun`
+            int declStart = i;
+            while (declStart >= 2 && toks.get(declStart - 1).word && toks.get(declStart - 2).text.equals("@")) {
+                declStart -= 2;
+            }
+            String mods = declStart < i ? text.substring(toks.get(declStart).start, f.start) : "";
+            StringBuilder modWords = new StringBuilder();
+            java.util.regex.Matcher mm = java.util.regex.Pattern.compile("@(\\w+)").matcher(mods);
+            while (mm.find()) {
+                if (MODIFIERS.contains(mm.group(1))) {
+                    modWords.append(mm.group(1)).append(' ');
+                }
+            }
+            List<String> names = new ArrayList<>();
+            List<String> decls = new ArrayList<>();
+            List<String> defaults = new ArrayList<>();
+            for (int k = 0; k < params.size(); k++) {
+                int end = eq[k] >= 0 ? eq[k] : params.get(k)[1];
+                decls.add(typeText(text.substring(toks.get(params.get(k)[0]).start, toks.get(end - 1).end)));
+                names.add(toks.get(end - 1).text);
+                defaults.add(eq[k] >= 0 ? text.substring(toks.get(eq[k] + 1).start, toks.get(params.get(k)[1] - 1).end) : null);
+            }
+            StringBuilder out = new StringBuilder();
+            String target = ctor ? "this" : nameTok.text;
+            for (int n = firstDefault; n < params.size(); n++) {
+                out.append(modWords);
+                out.append(ctor ? "init" : "fun " + typeText(ret) + " " + nameTok.text).append('(');
+                for (int k = 0; k < n; k++) {
+                    out.append(k > 0 ? ", " : "").append(decls.get(k));
+                }
+                out.append(") { ").append(isVoid || ctor ? "" : "return ").append(target).append('(');
+                for (int k = 0; k < params.size(); k++) {
+                    out.append(k > 0 ? ", " : "").append(k < n ? names.get(k) : defaults.get(k));
+                }
+                out.append("); } ");
+            }
+            edit(edits, toks.get(declStart).start, toks.get(declStart).start, out.toString());
+            for (int k = firstDefault; k < params.size(); k++) {
+                edit(edits, toks.get(eq[k]).start, toks.get(params.get(k)[1] - 1).end, "");
+            }
+        }
+    }
+
+    /**
+     * `Type::name` is a lambda whose arity comes from the method: a static method of n parameters gives `(a1..an) -> Type.name(a1..an)`,
+     * an instance method of k parameters `(a1..ak+1) -> a1.name(a2..ak+1)`, and `Type::new` the constructor's. The method is looked up in the
+     * classes of the text itself and, for a library class, through reflection on the imports (`java.lang` and `java.util` implied). A name that
+     * cannot be found is left as written, for the backend to reject.
+     */
+    private static void methodReferences(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        boolean any = false;
+        for (int k = 1; k + 1 < toks.size(); k++) {
+            any |= toks.get(k).text.equals(":") && toks.get(k + 1).text.equals(":") && toks.get(k).end == toks.get(k + 1).start;
+        }
+        if (!any) {
+            return;
+        }
+        Map<String, Map<String, java.util.Set<String>>> own = methodIndex(toks);
+        List<String> imports = new ArrayList<>();
+        for (int i = 0; i + 1 < toks.size(); i++) {
+            if (toks.get(i).word && toks.get(i).text.equals("import") && toks.get(i + 1).word) {
+                int j = i + 1;
+                while (j < toks.size() && !toks.get(j).text.equals(";")) {
+                    j++;
+                }
+                if (j < toks.size()) {
+                    imports.add(text.substring(toks.get(i + 1).start, toks.get(j - 1).end).replace(" ", ""));
+                }
+            }
+        }
+        imports.add("java.lang.*");
+        imports.add("java.util.*");
+        imports.add("java.util.function.*");
+        imports.add("java.util.stream.*");
+        for (int k = 1; k + 2 < toks.size(); k++) {
+            if (!(toks.get(k).text.equals(":") && toks.get(k + 1).text.equals(":") && toks.get(k).end == toks.get(k + 1).start)
+                    || !toks.get(k - 1).word || !toks.get(k + 2).word || toks.get(k - 1).start < headerEnd) {
+                continue;
+            }
+            String type = toks.get(k - 1).text;
+            String method = toks.get(k + 2).text;
+            if (!Character.isUpperCase(type.charAt(0)) || (k >= 2 && toks.get(k - 2).text.equals("."))) {
+                continue;// `obj::name` and `pkg.Type::name`: the receiver's type is not known here
+            }
+            java.util.Set<String> forms = new java.util.TreeSet<>();
+            Map<String, java.util.Set<String>> ms = own.get(type);
+            if (ms != null && ms.containsKey(method)) {
+                forms.addAll(ms.get(method));
+            } else if (ms == null) {
+                String boxed = PRIMITIVE.containsKey(type) ? BOXED.get(type) : type;
+                Class<?> c = null;
+                for (String im : imports) {
+                    String cn = im.endsWith(".*") ? im.substring(0, im.length() - 1) + boxed : im.endsWith("." + boxed) ? im : null;
+                    if (cn == null) {
+                        continue;
+                    }
+                    try {
+                        c = Class.forName(cn);
+                        break;
+                    } catch (Throwable e) {
+                        // next import
+                    }
+                }
+                if (c != null) {
+                    if (method.equals("new")) {
+                        for (java.lang.reflect.Constructor<?> ct : c.getConstructors()) {
+                            forms.add("s" + ct.getParameterCount());
+                        }
+                    } else {
+                        for (java.lang.reflect.Method me : c.getMethods()) {
+                            if (me.getName().equals(method)) {
+                                forms.add((java.lang.reflect.Modifier.isStatic(me.getModifiers()) ? "s" : "i") + me.getParameterCount());
+                            }
+                        }
+                    }
+                }
+            }
+            if (forms.isEmpty()) {
+                continue;
+            }
+            // prefer the form with the fewest lambda arguments
+            String best = null;
+            int bestN = Integer.MAX_VALUE;
+            for (String f : forms) {
+                int n = Integer.parseInt(f.substring(1)) + (f.charAt(0) == 'i' ? 1 : 0);
+                if (n < bestN || (n == bestN && f.charAt(0) == 's')) {
+                    best = f;
+                    bestN = n;
+                }
+            }
+            StringBuilder params = new StringBuilder("(");
+            StringBuilder args = new StringBuilder();
+            for (int n = 1; n <= bestN; n++) {
+                params.append(n > 1 ? ", " : "").append("$a").append(n);
+            }
+            params.append(") -> ");
+            if (method.equals("new")) {
+                for (int n = 1; n <= bestN; n++) {
+                    args.append(n > 1 ? ", " : "").append("$a").append(n);
+                }
+                params.append(typeText(type)).append('(').append(args).append(')');
+            } else if (best.charAt(0) == 's') {
+                for (int n = 1; n <= bestN; n++) {
+                    args.append(n > 1 ? ", " : "").append("$a").append(n);
+                }
+                params.append(typeText(type)).append('.').append(method).append('(').append(args).append(')');
+            } else {
+                for (int n = 2; n <= bestN; n++) {
+                    args.append(n > 2 ? ", " : "").append("$a").append(n);
+                }
+                params.append("$a1.").append(method).append('(').append(args).append(')');
+            }
+            edit(edits, toks.get(k - 1).start, toks.get(k + 2).end, params.toString());
+            k += 2;
+        }
+    }
+
+    /** class -> method -> arities (static: "s" + n, instance: "i" + n), read from the declarations of the text; "new" holds the constructors */
+    private static Map<String, Map<String, java.util.Set<String>>> methodIndex(List<Tok> toks) {
+        Map<String, Map<String, java.util.Set<String>>> own = new HashMap<>();
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            if (!toks.get(i).word || !(toks.get(i).text.equals("class") || toks.get(i).text.equals("interface")) || !toks.get(i + 1).word) {
+                continue;
+            }
+            String cn = toks.get(i + 1).text;
+            int b = i + 2;
+            while (b < toks.size() && !toks.get(b).text.equals("{") && !toks.get(b).text.equals(";")) {
+                b++;
+            }
+            if (b >= toks.size() || !toks.get(b).text.equals("{")) {
+                continue;
+            }
+            int ctorArity = 0;
+            if (toks.get(i + 2).text.equals("(")) {
+                int c = matching(toks, i + 2);
+                ctorArity = c < 0 ? 0 : countParams(toks, i + 2, c);
+            }
+            Map<String, java.util.Set<String>> ms = own.computeIfAbsent(cn, x -> new HashMap<>());
+            ms.computeIfAbsent("new", x -> new java.util.HashSet<>()).add("s" + ctorArity);
+            int end = matchingBrace(toks, b);
+            int depth = 0;
+            for (int k = b; k < (end < 0 ? toks.size() : end); k++) {
+                String x = toks.get(k).text;
+                if (x.equals("{")) {
+                    depth++;
+                } else if (x.equals("}")) {
+                    depth--;
+                } else if (depth == 1 && toks.get(k).word && x.equals("fun")) {
+                    int open = k + 1;
+                    while (open < toks.size() && !toks.get(open).text.equals("(") && !toks.get(open).text.equals("{")) {
+                        open++;
+                    }
+                    if (open >= toks.size() || !toks.get(open).text.equals("(")) {
+                        continue;
+                    }
+                    int close = matching(toks, open);
+                    if (close < 0) {
+                        continue;
+                    }
+                    String name = toks.get(open - 1).text;
+                    boolean stat = false;
+                    for (int q = k - 1; q >= 1 && toks.get(q).word && toks.get(q - 1).text.equals("@"); q -= 2) {
+                        stat |= toks.get(q).text.equals("static");
+                    }
+                    int n = countParams(toks, open, close);
+                    ms.computeIfAbsent(name, y -> new java.util.HashSet<>()).add((stat ? "s" : "i") + n);
+                    if (name.equals("this")) {
+                        ms.computeIfAbsent("new", y -> new java.util.HashSet<>()).add("s" + n);
+                    }
+                }
+            }
+        }
+        return own;
+    }
+
+    private static int countParams(List<Tok> toks, int open, int close) {
+        if (close == open + 1) {
+            return 0;
+        }
+        int n = 1;
+        int depth = 0;
+        for (int k = open + 1; k < close; k++) {
+            String x = toks.get(k).text;
+            if (x.equals("(") || x.equals("<") || x.equals("[")) {
+                depth++;
+            } else if (x.equals(")") || x.equals(">") || x.equals("]")) {
+                depth--;
+            } else if (x.equals(",") && depth == 0) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** `recv.#(nameExpr)(args)` is the explicit dynamic call (D7.13): `dynamicCall(recv, nameExpr, args)`, resolved at run time by name and arity. */
+    private static void dynamicCalls(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        for (int k = 1; k + 3 < toks.size(); k++) {
+            if (!toks.get(k).text.equals(".") || !toks.get(k + 1).text.equals("#") || !toks.get(k + 2).text.equals("(") || toks.get(k).start < headerEnd) {
+                continue;
+            }
+            int nameClose = matching(toks, k + 2);
+            if (nameClose < 0 || nameClose + 1 >= toks.size() || !toks.get(nameClose + 1).text.equals("(")) {
+                continue;
+            }
+            int argClose = matching(toks, nameClose + 1);
+            if (argClose < 0) {
+                continue;
+            }
+            int start = chainStart(toks, k) - 1;
+            start++;
+            if (start >= k) {
+                continue;
+            }
+            String recv = text.substring(toks.get(start).start, toks.get(k - 1).end);
+            String name = text.substring(toks.get(k + 3).start, toks.get(nameClose - 1).end);
+            boolean noArgs = argClose == nameClose + 2;
+            String args = noArgs ? "" : ", " + text.substring(toks.get(nameClose + 2).start, toks.get(argClose - 1).end);
+            edit(edits, toks.get(start).start, toks.get(argClose).end, "dynamicCall(" + recv + ", " + name + args + ")");
+            k = argClose;
+        }
+    }
+
+    /** the first token of the receiver chain (names, dots, calls, indexes) that ends just before the dot at {@code k} */
+    private static int chainStart(List<Tok> toks, int k) {
+            int start = k - 1;
+            while (start >= 0) {
+                Tok x = toks.get(start);
+                if (x.text.equals(")") || x.text.equals("]")) {
+                    String open = x.text.equals(")") ? "(" : "[";
+                    int depth = 0;
+                    int q = start;
+                    for (; q >= 0; q--) {
+                        if (toks.get(q).text.equals(x.text)) {
+                            depth++;
+                        } else if (toks.get(q).text.equals(open)) {
+                            depth--;
+                            if (depth == 0) {
+                                break;
+                            }
+                        }
+                    }
+                    start = q - 1;
+                    if (start >= 0 && toks.get(start).word) {
+                        start--;
+                    }
+                } else if (x.word && !x.text.equals("return")) {
+                    start--;
+                } else {
+                    break;
+                }
+                if (start >= 0 && toks.get(start).text.equals(".")) {
+                    start--;
+                } else {
+                    break;
+                }
+            }
+        return start + 1;
+    }
+
+    /**
+     * Receiver lambdas (`R.() -> V body`) and the blocks that fill them.
+     * <ul>
+     * <li>the parameter type becomes `Consumer<R>` (`Function<R, V>` when V is not void) and `x.body()` becomes `body.accept(x)`;</li>
+     * <li>`f(args) { … }` where f's last parameter is such a function is `f(args, ($r1) -> { … })`;</li>
+     * <li>inside the block, a bare call `row(…)` to a method of the receiver's class is `$r1.row(…)`, the innermost receiver that has the method winning;</li>
+     * <li>`var T x(args) { … }` is the declaration followed by the block with `x` as receiver.</li>
+     * </ul>
+     * Receivers are found by name in the text itself (a class and its methods, a function and its parameters).
+     */
+    private static void receiverLambdas(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        Map<String, String> recvFunctions = new HashMap<>();// function name -> receiver type of its last receiver parameter
+        Map<String, Boolean> recvParams = new HashMap<>();// parameter name -> returns a value
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            Tok f = toks.get(i);
+            if (f.start < headerEnd || !f.word || !f.text.equals("fun") || (i > 0 && toks.get(i - 1).text.equals("."))) {
+                continue;
+            }
+            int open = i + 1;
+            while (open < toks.size() && !toks.get(open).text.equals("(") && !toks.get(open).text.equals("{") && !toks.get(open).text.equals(";")) {
+                open++;
+            }
+            if (open >= toks.size() || !toks.get(open).text.equals("(") || open == i + 1) {
+                continue;
+            }
+            int close = matching(toks, open);
+            if (close < 0) {
+                continue;
+            }
+            int from = open + 1;
+            int depth = 0;
+            for (int k = open + 1; k <= close; k++) {
+                String x = toks.get(k).text;
+                boolean end = k == close || (x.equals(",") && depth == 0);
+                if (!end) {
+                    if (x.equals("(") || x.equals("<") || x.equals("[")) {
+                        depth++;
+                    } else if (x.equals(")") || x.equals(">") || x.equals("]")) {
+                        depth--;
+                    }
+                    continue;
+                }
+                // the parameter is tokens [from, k)
+                int dot = -1;
+                for (int q = from; q + 3 < k; q++) {
+                    if (toks.get(q).text.equals(".") && toks.get(q + 1).text.equals("(") && toks.get(q + 2).text.equals(")")
+                            && toks.get(q + 3).text.equals("-") && q + 4 < k && toks.get(q + 4).text.equals(">")) {
+                        dot = q;
+                        break;
+                    }
+                }
+                if (dot > from && k - 1 > dot + 4) {
+                    String recv = typeText(text.substring(toks.get(from).start, toks.get(dot - 1).end));
+                    String value = text.substring(toks.get(dot + 5).start, toks.get(k - 2).end);
+                    boolean isVoid = value.equals("void") || value.equals("Void");
+                    String name = toks.get(k - 1).text;
+                    String type = isVoid ? "java.util.function.Consumer<" + recv + ">"
+                            : "java.util.function.Function<" + recv + ", " + typeText(value).replaceAll("\\bint\\b", "Integer").replaceAll("\\blong\\b", "Long")
+                            .replaceAll("\\bboolean\\b", "Boolean").replaceAll("\\bdouble\\b", "Double") + ">";
+                    edit(edits, toks.get(from).start, toks.get(k - 1).start, type + " ");
+                    recvFunctions.put(toks.get(open - 1).text, recv);
+                    recvParams.put(name, !isVoid);
+                }
+                from = k + 1;
+            }
+        }
+        // `x.body()` on a receiver parameter
+        for (int k = 1; k + 3 < toks.size(); k++) {
+            if (toks.get(k).text.equals(".") && toks.get(k + 1).word && recvParams.containsKey(toks.get(k + 1).text)
+                    && toks.get(k + 2).text.equals("(") && toks.get(k + 3).text.equals(")") && toks.get(k).start >= headerEnd) {
+                int start = chainStart(toks, k);
+                if (start >= k) {
+                    continue;
+                }
+                String recv = text.substring(toks.get(start).start, toks.get(k - 1).end);
+                edit(edits, toks.get(start).start, toks.get(k + 3).end,
+                        toks.get(k + 1).text + (recvParams.get(toks.get(k + 1).text) ? ".apply(" : ".accept(") + recv + ")");
+                k += 3;
+            }
+        }
+        if (recvFunctions.isEmpty() && !text.contains("var ")) {
+            return;
+        }
+        Map<String, Map<String, java.util.Set<String>>> index = methodIndex(toks);
+        // blocks: [openBrace, closeBrace] with their receiver expression and type
+        List<int[]> blocks = new ArrayList<>();
+        List<String> blockVar = new ArrayList<>();
+        List<String> blockType = new ArrayList<>();
+        int counter = 0;
+        for (int k = 0; k + 1 < toks.size(); k++) {
+            Tok t = toks.get(k);
+            if (t.start < headerEnd) {
+                continue;
+            }
+            if (t.text.equals(")") && toks.get(k + 1).text.equals("{")) {
+                int open = k;
+                int depth = 0;
+                for (; open >= 0; open--) {
+                    if (toks.get(open).text.equals(")")) {
+                        depth++;
+                    } else if (toks.get(open).text.equals("(")) {
+                        depth--;
+                        if (depth == 0) {
+                            break;
+                        }
+                    }
+                }
+                if (open >= 1 && toks.get(open - 1).word && recvFunctions.containsKey(toks.get(open - 1).text)
+                        && !isDeclarationHead(toks, open - 1)) {
+                    int end = matchingBrace(toks, k + 1);
+                    if (end < 0) {
+                        continue;
+                    }
+                    String v = "$r" + (++counter);
+                    boolean noArgs = k == open + 1;
+                    edit(edits, t.start, t.end, (noArgs ? "" : ", ") + "(" + v + ") -> ");
+                    edit(edits, toks.get(end).end, toks.get(end).end, ")" + semiAfterBlock(toks, end));
+                    blocks.add(new int[]{k + 1, end});
+                    blockVar.add(v);
+                    blockType.add(recvFunctions.get(toks.get(open - 1).text));
+                }
+            } else if (t.word && recvFunctions.containsKey(t.text) && toks.get(k + 1).text.equals("{")
+                    && !(k > 0 && (toks.get(k - 1).text.equals("fun") || toks.get(k - 1).text.equals("."))) && !toks.get(k + 1).text.equals("(")) {
+                int end = matchingBrace(toks, k + 1);
+                if (end < 0) {
+                    continue;
+                }
+                String v = "$r" + (++counter);
+                edit(edits, toks.get(k + 1).start, toks.get(k + 1).start, "(" + v + ") -> ");
+                edit(edits, toks.get(end).end, toks.get(end).end, ")" + semiAfterBlock(toks, end));
+                // `name { }` as a call: the parentheses open before the lambda
+                edit(edits, t.end, t.end, "(");
+                blocks.add(new int[]{k + 1, end});
+                blockVar.add(v);
+                blockType.add(recvFunctions.get(t.text));
+            } else if (t.word && t.text.equals("var") && (k == 0 || !toks.get(k - 1).text.equals("."))) {
+                int te = typeEnd(toks, k + 1);
+                if (te > k + 1 && te + 1 < toks.size() && toks.get(te).word && toks.get(te + 1).text.equals("(")) {
+                    int close = matching(toks, te + 1);
+                    if (close > 0 && close + 1 < toks.size() && toks.get(close + 1).text.equals("{")) {
+                        int end = matchingBrace(toks, close + 1);
+                        if (end > 0) {
+                            edit(edits, toks.get(close + 1).start, toks.get(close + 1).start, "; ");
+                            blocks.add(new int[]{close + 1, end});
+                            blockVar.add(toks.get(te).text);
+                            blockType.add(toks.get(k + 1).text);
+                        }
+                    }
+                }
+            }
+        }
+        for (int k = 0; k + 1 < toks.size(); k++) {
+            Tok t = toks.get(k);
+            if (!t.word || !toks.get(k + 1).text.equals("(") || (k > 0 && (toks.get(k - 1).text.equals(".") || toks.get(k - 1).text.equals("fun")
+                    || toks.get(k - 1).text.equals("new")))) {
+                continue;
+            }
+            for (int b = blocks.size() - 1; b >= 0; b--) {
+                // the innermost block holds the latest opening brace
+                int best = -1;
+                for (int c = 0; c < blocks.size(); c++) {
+                    if (blocks.get(c)[0] < k && k < blocks.get(c)[1] && (best < 0 || blocks.get(c)[0] > blocks.get(best)[0])
+                            && index.containsKey(blockType.get(c)) && index.get(blockType.get(c)).containsKey(t.text)) {
+                        // a receiver further in wins only when it has the method: scan from the innermost outwards
+                        best = c;
+                    }
+                }
+                if (best >= 0) {
+                    edit(edits, t.start, t.start, blockVar.get(best) + ".");
+                }
+                break;
+            }
+        }
+    }
+
+    /** whether the name at {@code nameIdx} is declared by a `fun` earlier in the same statement head */
+    private static boolean isDeclarationHead(List<Tok> toks, int nameIdx) {
+        for (int j = nameIdx - 1; j >= 0; j--) {
+            String x = toks.get(j).text;
+            if (x.equals(";") || x.equals("{") || x.equals("}")) {
+                return false;
+            }
+            if (x.equals("fun") && toks.get(j).word) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** a call that ends with a block is a statement when what follows is not part of an expression */
+    private static String semiAfterBlock(List<Tok> toks, int closeBrace) {
+        if (closeBrace + 1 >= toks.size()) {
+            return ";";
+        }
+        String n = toks.get(closeBrace + 1).text;
+        return n.equals(")") || n.equals(";") || n.equals(",") || n.equals(".") || n.equals("]") || n.equals("?") || n.equals(":") ? "" : ";";
+    }
+
+    /**
+     * `a..b step n` and `a..b count n` (the words are operators only in infix position, so `step` stays a name elsewhere):
+     * `rangeStep(a..b, n)` / `rangeCount(a..b, n)`.
+     */
+    private static void rangeModifiers(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int k = 1; k + 1 < toks.size(); k++) {
+            Tok t = toks.get(k);
+            if (t.start < headerEnd || !t.word || !(t.text.equals("step") || t.text.equals("count")) || toks.get(k - 1).text.equals(".")) {
+                continue;
+            }
+            Tok prev = toks.get(k - 1);
+            Tok next = toks.get(k + 1);
+            boolean operandBefore = prev.word && !prev.text.equals("return") || Character.isDigit(prev.text.charAt(0)) || prev.text.equals(")") || prev.text.equals("]");
+            String n = next.text;
+            if (!operandBefore || n.equals("=") || n.equals(";") || n.equals(")") || n.equals(",") || n.equals(".") || n.equals(":") || n.equals("(") && !isOperandStart(next)) {
+                continue;
+            }
+            // walk back to the start of the expression, noting whether a `..` sits at its top level
+            int depth = 0;
+            boolean range = false;
+            int start = k;
+            for (int q = k - 1; q >= 0; q--) {
+                String x = toks.get(q).text;
+                if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                    depth++;
+                } else if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                    if (depth == 0) {
+                        break;
+                    }
+                    depth--;
+                } else if (depth == 0 && (x.equals(",") || x.equals(";") || x.equals("=") || (x.equals(":") && !(q > 0 && toks.get(q - 1).text.equals(":")))
+                        || toks.get(q).word && x.equals("return"))) {
+                    break;
+                } else if (depth == 0 && (x.equals(".") && q > 0 && toks.get(q - 1).text.equals(".") && toks.get(q - 1).end == toks.get(q).start
+                        || x.contains(".."))) {
+                    range = true;// (the lexer keeps `0..` or `1..9` in one number token)
+                }
+                start = q;
+            }
+            if (!range) {
+                continue;
+            }
+            int end = k + 1;
+            int d = 0;
+            for (; end < toks.size(); end++) {
+                String x = toks.get(end).text;
+                if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                    d++;
+                } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                    if (d == 0) {
+                        break;
+                    }
+                    d--;
+                } else if (d == 0 && (x.equals(",") || x.equals(";"))) {
+                    break;
+                }
+            }
+            edit(edits, toks.get(start).start, toks.get(start).start, t.text.equals("step") ? "rangeStep(" : "rangeCount(");
+            edit(edits, t.start, t.end, ",");
+            edit(edits, toks.get(end - 1).end, toks.get(end - 1).end, ")");
+            k = end - 1;
+        }
+    }
+
+    private static boolean isOperandStart(Tok t) {
+        return true;
+    }
+
+    /** `type class P(String id) : Entity(id);` is a class with an empty body */
+    private static void emptyBodies(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (t.start < headerEnd || !t.word || !t.text.equals("type") || (i > 0 && toks.get(i - 1).text.equals("."))
+                    || !(toks.get(i + 1).text.equals("class") || toks.get(i + 1).text.equals("interface")) || !toks.get(i + 2).word) {
+                continue;
+            }
+            int depth = 0;
+            for (int k = i + 3; k < toks.size(); k++) {
+                String x = toks.get(k).text;
+                if (x.equals("(") || x.equals("<")) {
+                    depth++;
+                } else if (x.equals(")") || x.equals(">")) {
+                    depth--;
+                } else if (depth <= 0 && x.equals("{")) {
+                    break;
+                } else if (depth <= 0 && x.equals(";")) {
+                    edit(edits, toks.get(k).start, toks.get(k).end, "{ }");
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Inside `[ … ]` of an index or slice a lone `$` is the length of the indexed dimension, and a range may be open on either side:
+     * `s[$-1]` is `s[lengthOf(s) - 1]`, `a[2..]` is `a[2..<lengthOf(a)]`, `a[..5]` is `a[0..5]`, `a[..]` is `a[0..<lengthOf(a)]`.
+     */
+    private static void indexPlaceholders(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        // the same inside the `${ … }` of an interpolated string: `$"last ${xs[$ - 1]}"`
+        for (int k = 1; k < toks.size(); k++) {
+            Tok st = toks.get(k);
+            if (st.text.startsWith("\"") && toks.get(k - 1).text.equals("$") && toks.get(k - 1).end == st.start && st.start >= headerEnd && st.text.contains("[")) {
+                java.util.regex.Matcher segment = java.util.regex.Pattern.compile("\\$\\{([^}]*)}").matcher(st.text);
+                while (segment.find()) {
+                    String expr = segment.group(1);
+                    java.util.regex.Matcher idx = java.util.regex.Pattern.compile("([A-Za-z_][\\w.]*)\\[([^\\[\\]]*)]").matcher(expr);
+                    StringBuilder rewritten = new StringBuilder();
+                    int last = 0;
+                    boolean changed = false;
+                    while (idx.find()) {
+                        String inner = idx.group(2);
+                        String repl = inner;
+                        String length = "lengthOf(" + idx.group(1) + ")";
+                        repl = repl.replaceAll("(?<![\\w$])\\$(?![\\w$\"{])", java.util.regex.Matcher.quoteReplacement(length));
+                        String tr = repl.trim();
+                        if (tr.startsWith("..") && !tr.startsWith("..<")) {
+                            repl = "0" + tr;
+                        }
+                        if (tr.endsWith("..") && !tr.endsWith("<..")) {
+                            repl = tr + "<" + length;
+                        }
+                        if (!repl.equals(inner)) {
+                            changed = true;
+                            rewritten.append(expr, last, idx.start(2)).append(repl);
+                            last = idx.end(2);
+                        }
+                    }
+                    if (changed) {
+                        rewritten.append(expr.substring(last));
+                        edit(edits, st.start + segment.start(1), st.start + segment.end(1), rewritten.toString());
+                    }
+                }
+            }
+        }
+        java.util.Set<String> notOperand = new java.util.HashSet<>(java.util.Arrays.asList("return", "in", "is", "case", "else", "yield", "throw", "if", "while"));
+        for (int k = 1; k < toks.size(); k++) {
+            Tok open = toks.get(k);
+            Tok prev = toks.get(k - 1);
+            if (!open.text.equals("[") || open.start < headerEnd || !(prev.word && !notOperand.contains(prev.text) || prev.text.equals(")") || prev.text.equals("]"))) {
+                continue;
+            }
+            int depth = 0;
+            int close = -1;
+            for (int q = k; q < toks.size(); q++) {
+                if (toks.get(q).text.equals("[")) {
+                    depth++;
+                } else if (toks.get(q).text.equals("]")) {
+                    depth--;
+                    if (depth == 0) {
+                        close = q;
+                        break;
+                    }
+                }
+            }
+            if (close < 0 || close == k + 1) {
+                continue;
+            }
+            String content = text.substring(open.end, toks.get(close).start);
+            String trimmed = content.trim();
+            boolean dollar = java.util.regex.Pattern.compile("(?<![\\w$])\\$(?![\\w$\"{])").matcher(content).find();
+            boolean openLeft = trimmed.startsWith("..") && !trimmed.startsWith("..<");
+            boolean openRight = trimmed.endsWith("..") && !trimmed.endsWith("<..");
+            if (!dollar && !openLeft && !openRight) {
+                continue;
+            }
+            int start = chainStart(toks, k);
+            if (start >= k) {
+                continue;
+            }
+            String receiver = text.substring(toks.get(start).start, prev.end);
+            String length = "lengthOf(" + receiver + ")";
+            String rewritten = content.replaceAll("(?<![\\w$])\\$(?![\\w$\"{])", java.util.regex.Matcher.quoteReplacement(length));
+            if (openLeft) {
+                rewritten = "0" + rewritten.trim();
+            }
+            if (openRight) {
+                rewritten = rewritten.trim() + "<" + length;
+            }
+            edit(edits, open.end, toks.get(close).start, rewritten);
+        }
+    }
+
+    /**
+     * `type class P(String id, @final String name, var Int n = 0)`: a primary parameter is a field when it carries an annotation or `var`;
+     * the others are constructor-only and get the marker `@ctorparam` for the generator.
+     */
+    private static void primaryParameters(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (t.start < headerEnd || !t.word || !(t.text.equals("class") || t.text.equals("enum")) || (i > 0 && toks.get(i - 1).text.equals("."))
+                    || !(i > 0 && (toks.get(i - 1).text.equals("type") || toks.get(i - 1).text.equals("@") || toks.get(i - 1).word))
+                    || !toks.get(i + 1).word) {
+                continue;
+            }
+            int open = i + 2;
+            if (toks.get(open).text.equals("<")) {
+                int depth = 0;
+                for (; open < toks.size(); open++) {
+                    if (toks.get(open).text.equals("<")) {
+                        depth++;
+                    } else if (toks.get(open).text.equals(">")) {
+                        depth--;
+                        if (depth == 0) {
+                            open++;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (open >= toks.size() || !toks.get(open).text.equals("(")) {
+                continue;
+            }
+            int close = matching(toks, open);
+            if (close < 0) {
+                continue;
+            }
+            int from = open + 1;
+            int depth = 0;
+            for (int k = open + 1; k <= close; k++) {
+                String x = toks.get(k).text;
+                boolean end = k == close || (x.equals(",") && depth == 0);
+                if (!end) {
+                    if (x.equals("(") || x.equals("<") || x.equals("[")) {
+                        depth++;
+                    } else if (x.equals(")") || x.equals(">") || x.equals("]")) {
+                        depth--;
+                    }
+                    continue;
+                }
+                if (k > from) {
+                    Tok first = toks.get(from);
+                    boolean marked = first.text.equals("@") || first.text.equals("var") && first.word;
+                    if (!marked) {
+                        edit(edits, first.start, first.start, "@ctorparam ");
+                    }
+                }
+                from = k + 1;
+            }
+        }
+    }
+
+    private static boolean allSymbols(List<Tok> p, int from, int to) {
+        for (int k = from; k < to; k++) {
+            if (p.get(k).word || p.get(k).text.matches("[\\[\\](){},;]")) {
+                return false;
+            }
+        }
+        return to > from;
+    }
+
+    private static final Map<Character, String> SYMBOL_NAMES = new HashMap<>();
+
+    static {
+        String[][] names = {{"!", "Bang"}, {"%", "Percent"}, {"?", "Question"}, {"~", "Tilde"}, {"#", "Hash"}, {"^", "Caret"}, {"&", "Amp"},
+            {"*", "Star"}, {"+", "Plus"}, {"-", "Minus"}, {"/", "Slash"}, {"<", "Lt"}, {">", "Gt"}, {"=", "Eq"}, {"|", "Bar"}, {":", "Colon"}, {"$", "Dollar"}};
+        for (String[] n : names) {
+            SYMBOL_NAMES.put(n[0].charAt(0), n[1]);
+        }
+    }
+
+    private static String symbolName(List<Tok> p, int from, int to) {
+        StringBuilder sb = new StringBuilder();
+        for (int k = from; k < to; k++) {
+            for (char c : p.get(k).text.toCharArray()) {
+                sb.append(SYMBOL_NAMES.getOrDefault(c, "U" + (int) c));
+            }
+        }
+        return sb.toString();
+    }
+
+    /** the postfix spellings (`!`, `%`…) and whether `|x|` is declared, found in the sources of the project being rewritten */
+    private static final ThreadLocal<Set<String>> POSTFIX = new ThreadLocal<>();
+
+    /** called once per project, with the raw texts, before each of them is rewritten: a postfix operator declared in one file is used in another */
+    private static final ThreadLocal<List<HModuleBlock.Merged>> MERGED = new ThreadLocal<>();
+    private static final ThreadLocal<Map<String, String>> PROJECT_ALIASES = new ThreadLocal<>();
+
+    private static Map<String, String> collectAliases(List<String> rawTexts) {
+        Map<String, String> out = new HashMap<>();
+        for (String raw : rawTexts) {
+            if (raw == null || !raw.contains("alias")) {
+                continue;
+            }
+            List<Tok> toks = lex(raw);
+            for (int i = 0; i + 4 < toks.size(); i++) {
+                if (toks.get(i).text.equals("type") && toks.get(i + 1).text.equals("alias") && toks.get(i + 2).word && toks.get(i + 3).text.equals("=")) {
+                    int semi = i + 4;
+                    while (semi < toks.size() && !toks.get(semi).text.equals(";")) {
+                        semi++;
+                    }
+                    if (semi < toks.size() && semi > i + 4) {
+                        out.put(toks.get(i + 2).text, raw.substring(toks.get(i + 4).start, toks.get(semi - 1).end));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    public static void beginProject(List<String> rawTexts) {
+        // the module blocks of all the files are one module: their dependencies merge, conflicts are errors
+        List<HModuleBlock> blocks = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < rawTexts.size(); i++) {
+            String raw = rawTexts.get(i);
+            blocks.add(raw == null ? null : HModuleBlock.parseHeader(raw));
+            names.add("file #" + (i + 1));
+        }
+        MERGED.set(HModuleBlock.merge(names, blocks));
+        PROJECT_ALIASES.set(collectAliases(rawTexts));
+        Set<String> found = new HashSet<>();
+        for (String raw : rawTexts) {
+            if (raw == null || !raw.contains("def op")) {
+                continue;
+            }
+            List<Tok> toks = lex(raw);
+            for (int i = 0; i + 2 < toks.size(); i++) {
+                if (toks.get(i).text.equals("def") && toks.get(i + 1).text.equals("op")) {
+                    int open = i + 2;
+                    while (open < toks.size() && !toks.get(open).text.equals("(")) {
+                        open++;
+                    }
+                    int close = open < toks.size() ? matching(toks, open) : -1;
+                    if (close < 0) {
+                        continue;
+                    }
+                    List<Tok> p = toks.subList(open + 1, close);
+                    if (p.size() >= 2 && p.get(0).text.equals("this") && !p.get(1).text.equals("[") && allSymbols(p, 1, p.size())) {
+                        StringBuilder sp = new StringBuilder();
+                        for (int k = 1; k < p.size(); k++) {
+                            sp.append(p.get(k).text);
+                        }
+                        // a binary operator has an operand type after its symbols, so only a pattern that ends with the symbols is postfix
+                        found.add("postfix:" + sp);
+                    } else if (p.size() >= 3 && p.get(0).text.equals("|") && p.get(1).text.equals("this") && p.get(2).text.equals("|")) {
+                        found.add("around:|");
+                    }
+                }
+            }
+        }
+        POSTFIX.set(found);
+    }
+
+    public static void endProject() {
+        POSTFIX.remove();
+        MERGED.remove();
+        PROJECT_ALIASES.remove();
+    }
+
+    /** `n!` is `n.postfixBang()`, `|x|` is `(x).aroundBars()`, for the operators the project declares */
+    private static void userOperators(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        Set<String> declared = POSTFIX.get();
+        if (declared == null || declared.isEmpty()) {
+            return;
+        }
+        for (String d : declared) {
+            if (d.startsWith("postfix:")) {
+                String spelling = d.substring("postfix:".length());
+                for (int k = 1; k < toks.size(); k++) {
+                    // the spelling may be several symbol tokens written together
+                    int e = k;
+                    StringBuilder sb = new StringBuilder();
+                    while (e < toks.size() && !toks.get(e).word && sb.length() < spelling.length() && (e == k || toks.get(e).start == toks.get(e - 1).end)) {
+                        sb.append(toks.get(e).text);
+                        e++;
+                    }
+                    if (!sb.toString().equals(spelling) || toks.get(k).start < headerEnd) {
+                        continue;
+                    }
+                    Tok prev = toks.get(k - 1);
+                    boolean operand = prev.word && !java.util.Arrays.asList("return", "in", "is", "case", "if", "while", "else", "var", "val").contains(prev.text)
+                            || prev.text.equals(")") || prev.text.equals("]") || prev.text.length() > 0 && Character.isDigit(prev.text.charAt(0));
+                    Tok after = e < toks.size() ? toks.get(e) : null;
+                    boolean attached = prev.end == toks.get(k).start;
+                    boolean nextStartsOperand = after != null && (after.word || after.text.startsWith("\"") || after.text.equals("(")
+                            || Character.isDigit(after.text.charAt(0)) && after.start - toks.get(e - 1).end >= 0 && !spelling.equals("!"));
+                    if (!operand || (spelling.equals("!") && (!attached || (after != null && after.text.equals("="))))
+                            || (!spelling.equals("!") && nextStartsOperand)) {
+                        continue;
+                    }
+                    int start = chainStart(toks, k);
+                    boolean literal = Character.isDigit(prev.text.charAt(0));
+                    String name = "postfix" + symbolName(java.util.Collections.singletonList(new Tok(0, spelling.length(), spelling, false)), 0, 1);
+                    if (literal && start == k - 1) {
+                        edit(edits, prev.start, prev.start, "(");
+                        edit(edits, toks.get(k).start, toks.get(e - 1).end, ")." + name + "()");
+                    } else {
+                        edit(edits, toks.get(k).start, toks.get(e - 1).end, "." + name + "()");
+                    }
+                    k = e - 1;
+                }
+            } else if (d.startsWith("around:")) {
+                for (int k = 0; k + 2 < toks.size(); k++) {
+                    Tok open = toks.get(k);
+                    if (!open.text.equals("|") || open.start < headerEnd || toks.get(k + 1).start != open.end) {
+                        continue;
+                    }
+                    Tok prev = k > 0 ? toks.get(k - 1) : null;
+                    boolean afterOperand = prev != null && (prev.word && !java.util.Arrays.asList("return", "in", "is", "case", "if", "while", "else").contains(prev.text)
+                            || prev.text.equals(")") || prev.text.equals("]") || Character.isDigit(prev.text.charAt(0)));
+                    if (afterOperand || toks.get(k + 1).text.equals("|")) {
+                        continue;
+                    }
+                    int depth = 0;
+                    int close = -1;
+                    for (int q = k + 1; q < toks.size(); q++) {
+                        String x = toks.get(q).text;
+                        if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                            depth++;
+                        } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                            if (depth == 0) {
+                                break;
+                            }
+                            depth--;
+                        } else if (depth == 0 && x.equals("|") && toks.get(q - 1).end == toks.get(q).start && !(q + 1 < toks.size() && toks.get(q + 1).text.equals("|"))) {
+                            close = q;
+                            break;
+                        } else if (depth == 0 && (x.equals(";") || x.equals(","))) {
+                            break;
+                        }
+                    }
+                    if (close > 0) {
+                        edit(edits, open.start, open.end, "(");
+                        edit(edits, toks.get(close).start, toks.get(close).end, ").aroundBars()");
+                        k = close;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * `@nullsafety on;` (D7.4): a type is non-null unless it ends with `?`. What is checked here is what the text alone shows: a `null` literal given
+     * to a declaration or parameter default whose type is not nullable, `return null` (or `-> null`) in a function whose return type is not
+     * nullable, and `x = null` for a name declared exactly once in the file with a non-nullable type. A `T?` name declared once and dereferenced with `.` before any test of it in the text is refused too
+     * (a textual approximation of flow typing). Violations are `HL-E-NULL`.
+     */
+    private static void nullSafety(List<Tok> toks, int headerEnd, String text) {
+        boolean on = false;
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            if (toks.get(i).text.equals("@") && toks.get(i + 1).text.equals("nullsafety") && toks.get(i + 2).text.equals("on")) {
+                on = true;
+            }
+        }
+        if (!on) {
+            return;
+        }
+        Map<String, List<Boolean>> declared = new HashMap<>();// name -> nullable flags of its declarations
+        List<int[]> nullInits = new ArrayList<>();// [name token, null token]
+        for (int k = 1; k + 1 < toks.size(); k++) {
+            if (!toks.get(k).text.equals("=") || toks.get(k - 1).text.matches("[=!<>+\\-*/%&|^]") || !toks.get(k - 1).word) {
+                continue;
+            }
+            int nameIdx = k - 1;
+            // the type before the name: back to a boundary
+            int b = nameIdx - 1;
+            int angle = 0;
+            while (b >= 0) {
+                String x = toks.get(b).text;
+                if (x.equals(">")) {
+                    angle++;
+                } else if (x.equals("<")) {
+                    angle--;
+                } else if (angle <= 0 && (x.equals(";") || x.equals("{") || x.equals("}") || x.equals("(") || x.equals(","))) {
+                    break;
+                }
+                b--;
+            }
+            int from = b + 1;
+            while (from < nameIdx && (toks.get(from).text.equals("@") || toks.get(from).text.equals("var") && toks.get(from).word
+                    || toks.get(from - 1 >= 0 ? from - 1 : 0).text.equals("@"))) {
+                from++;
+            }
+            if (from >= nameIdx) {
+                continue;// `x = …` is an assignment, not a declaration
+            }
+            String type = text.substring(toks.get(from).start, toks.get(nameIdx - 1).end);
+            boolean nullable = type.trim().endsWith("?");
+            declared.computeIfAbsent(toks.get(nameIdx).text, n -> new ArrayList<>()).add(nullable);
+            if (toks.get(k + 1).text.equals("null") && !nullable && toks.get(k).start >= headerEnd) {
+                throw new IllegalStateException("HL-E-NULL: `" + toks.get(nameIdx).text + "` is declared " + type.trim() + ", which does not accept null; write "
+                        + type.trim() + "? to allow it");
+            }
+        }
+        // `x = null` for a name with one non-nullable declaration
+        for (int k = 1; k + 1 < toks.size(); k++) {
+            if (toks.get(k).text.equals("=") && toks.get(k + 1).text.equals("null") && toks.get(k - 1).word && toks.get(k).start >= headerEnd
+                    && !(k + 2 < toks.size() && toks.get(k + 2).text.equals("."))) {
+                List<Boolean> d = declared.get(toks.get(k - 1).text);
+                if (d != null && d.size() == 1 && !d.get(0) && (k < 2 || !toks.get(k - 2).text.equals(".")) ) {
+                    // already reported when it is the declaration's own initializer; here the earlier loop did not throw, so it is a later assignment
+                    boolean isInit = false;
+                    for (int q = k - 2; q >= 0 && q >= k - 8; q--) {
+                        if (toks.get(q).text.equals(";") || toks.get(q).text.equals("{") || toks.get(q).text.equals("}")) {
+                            break;
+                        }
+                        isInit |= toks.get(q).word && !toks.get(q).text.equals("this");
+                    }
+                    if (!isInit) {
+                        throw new IllegalStateException("HL-E-NULL: `" + toks.get(k - 1).text + "` does not accept null: its declared type is not nullable");
+                    }
+                }
+            }
+        }
+        // a `T? name` declared once and dereferenced with `.` before any test of it (`!= null`, `== null`, `is`, `??`, an assignment)
+        Map<String, List<Integer>> nullableDecls = new HashMap<>();
+        for (int q = 2; q + 1 < toks.size(); q++) {
+            Tok n = toks.get(q);
+            Tok qm = toks.get(q - 1);
+            if (n.word && qm.text.equals("?") && qm.start == toks.get(q - 2).end
+                    && (toks.get(q - 2).word || toks.get(q - 2).text.equals(">") || toks.get(q - 2).text.equals("]"))
+                    && List.of("=", ";", ",", ")").contains(toks.get(q + 1).text)) {
+                nullableDecls.computeIfAbsent(n.text, x -> new ArrayList<>()).add(q);
+            }
+        }
+        for (Map.Entry<String, List<Integer>> e : nullableDecls.entrySet()) {
+            List<Boolean> all = declared.get(e.getKey());
+            if (e.getValue().size() != 1 || all != null && all.size() != 1) {
+                continue;// declared more than once: which one a use refers to is not known from the text
+            }
+            int d = e.getValue().get(0);
+            boolean guarded = false;
+            for (int q = d + 1; q + 2 < toks.size(); q++) {
+                Tok t = toks.get(q);
+                if (!t.word || !t.text.equals(e.getKey())) {
+                    continue;
+                }
+                Tok pv = toks.get(q - 1);
+                Tok nx = toks.get(q + 1);
+                if (nx.text.equals("=") || nx.text.equals("!") || pv.text.equals("=") || pv.text.equals("!") || nx.text.equals("is") && nx.word
+                        || nx.text.equals("?") && toks.get(q + 2).text.equals("?")) {
+                    guarded = true;
+                } else if (nx.text.equals(".") && !pv.text.equals(".") && !toks.get(q + 2).text.equals(".") && !guarded && t.start >= headerEnd) {
+                    throw new IllegalStateException("HL-E-NULL: `" + t.text + "` may be null here: test it first (`if (" + t.text + " != null)`) or use `" + t.text + "?.`");
+                }
+            }
+        }
+        // `return null` / `-> null` in a function whose return type is not nullable
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            if (!toks.get(i).word || !toks.get(i).text.equals("fun") || toks.get(i).start < headerEnd) {
+                continue;
+            }
+            int open = i + 1;
+            while (open < toks.size() && !toks.get(open).text.equals("(")) {
+                open++;
+            }
+            if (open >= toks.size() || open == i + 1) {
+                continue;
+            }
+            int close = matching(toks, open);
+            if (close < 0) {
+                continue;
+            }
+            String ret = open - 2 > i ? text.substring(toks.get(i + 1).start, toks.get(open - 2).end).trim() : "";
+            if (ret.isEmpty() || ret.endsWith("?") || ret.equals("Void") || ret.equals("void")) {
+                continue;
+            }
+            int bodyStart = close + 1;
+            while (bodyStart < toks.size() && !toks.get(bodyStart).text.equals("{") && !(toks.get(bodyStart).text.equals("-") && bodyStart + 1 < toks.size()
+                    && toks.get(bodyStart + 1).text.equals(">")) && !toks.get(bodyStart).text.equals(";")) {
+                bodyStart++;
+            }
+            if (bodyStart >= toks.size()) {
+                continue;
+            }
+            int bodyEnd;
+            if (toks.get(bodyStart).text.equals("{")) {
+                bodyEnd = matchingBrace(toks, bodyStart);
+            } else if (toks.get(bodyStart).text.equals("-")) {
+                bodyEnd = bodyStart;
+                while (bodyEnd < toks.size() && !toks.get(bodyEnd).text.equals(";")) {
+                    bodyEnd++;
+                }
+            } else {
+                continue;
+            }
+            for (int q = bodyStart; q + 1 < Math.min(bodyEnd < 0 ? toks.size() : bodyEnd, toks.size()); q++) {
+                boolean isReturnNull = toks.get(q).text.equals("return") && toks.get(q + 1).text.equals("null");
+                boolean isArrowNull = toks.get(q).text.equals(">") && toks.get(q - 1).text.equals("-") && toks.get(q + 1).text.equals("null");
+                if (isReturnNull || isArrowNull) {
+                    throw new IllegalStateException("HL-E-NULL: `" + toks.get(open - 1).text + "` returns " + ret + ", which does not accept null; write "
+                            + ret + "? to allow it");
+                }
+            }
+        }
+    }
+
+    /** `fun (Int, String) f(…)`, `(Int, Int) p` as a parameter or `var`: the tuple type `Tuple<Integer,String>` */
+    private static void tupleTypes(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        for (int i = 0; i + 4 < toks.size(); i++) {
+            Tok open = toks.get(i);
+            Tok before = i > 0 ? toks.get(i - 1) : null;
+            if (!open.text.equals("(") || open.start < headerEnd || before == null
+                    || !(before.text.equals("fun") && before.word || before.text.equals("(") || before.text.equals(",") || before.text.equals("var") && before.word)) {
+                continue;
+            }
+            int close = matching(toks, open == null ? i : i);
+            if (close < 0 || close + 1 >= toks.size() || !toks.get(close + 1).word) {
+                continue;
+            }
+            // the elements are types: words, generics, arrays; at least one top-level comma
+            boolean comma = false;
+            int depth = 0;
+            boolean typeLike = true;
+            for (int q = i + 1; q < close; q++) {
+                String x = toks.get(q).text;
+                if (x.equals("<") || x.equals("[")) {
+                    depth++;
+                } else if (x.equals(">") || x.equals("]")) {
+                    depth--;
+                } else if (x.equals(",") && depth == 0) {
+                    comma = true;
+                } else if (!toks.get(q).word && !x.equals(".") && !x.equals("?") && !x.equals(",") && !x.equals("(") && !x.equals(")")) {
+                    typeLike = false;
+                }
+            }
+            String afterName = close + 2 < toks.size() ? toks.get(close + 2).text : "";
+            if (!comma || !typeLike || !(afterName.equals("(") || afterName.equals(",") || afterName.equals(")") || afterName.equals("=") || afterName.equals(";"))) {
+                continue;
+            }
+            // a tuple of types, each boxed as a type argument
+            StringBuilder args = new StringBuilder();
+            int from = i + 1;
+            int dd = 0;
+            for (int q = i + 1; q <= close; q++) {
+                String x = toks.get(q).text;
+                if (x.equals("<") || x.equals("[") || x.equals("(")) {
+                    dd++;
+                } else if (x.equals(">") || x.equals("]") || x.equals(")")) {
+                    dd--;
+                }
+                if (q == close || (x.equals(",") && dd == 0)) {
+                    String el = text.substring(toks.get(from).start, toks.get(q - 1).end).trim();
+                    String boxed = PRIMITIVE.containsKey(el) ? BOXED.get(el) : el;
+                    args.append(args.length() > 0 ? "," : "").append(typeText(boxed));
+                    from = q + 1;
+                }
+            }
+            edit(edits, open.start, toks.get(close).end, "Tuple<" + args + ">");
+            i = close;
         }
     }
 

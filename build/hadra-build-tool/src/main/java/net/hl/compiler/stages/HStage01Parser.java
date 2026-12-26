@@ -86,6 +86,7 @@ public class HStage01Parser extends AbstractHStage {
         for (String raw : rawTexts) {
             v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
         }
+        net.hl.compiler.parser.HDialectV1.beginProject(rawTexts);
         for (String raw : rawTexts) {
             net.hl.compiler.parser.HDialectV1.MappedText mapped =
                     net.hl.compiler.parser.HDialectV1.rewriteWithMap(raw == null ? "" : raw, v1);
@@ -95,8 +96,32 @@ public class HStage01Parser extends AbstractHStage {
             texts.add(mapped.text);
         }
         // one package header per project, whatever the files declare (same lengths: the dialect maps stay valid)
+        net.hl.compiler.parser.HDialectV1.endProject();
         texts = net.hl.compiler.parser.HDialectV1.unifyPackages(texts);
         return HTemplateExpander.expand(texts);
+    }
+
+    /** `hl check --contracts`: the roles and role edges of the project made of these texts */
+    public static String contractReport(List<String> rawTexts) {
+        List<String> texts = preprocessForReport(rawTexts);
+        return net.hl.compiler.parser.HContractChecker.report(texts);
+    }
+
+    private static List<String> preprocessForReport(List<String> rawTexts) {
+        net.hl.compiler.parser.HDialectV1.beginProject(rawTexts);
+        try {
+            boolean v1 = false;
+            for (String raw : rawTexts) {
+                v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
+            }
+            List<String> texts = new ArrayList<>();
+            for (String raw : rawTexts) {
+                texts.add(net.hl.compiler.parser.HDialectV1.rewriteWithMap(raw == null ? "" : raw, v1).text);
+            }
+            return net.hl.compiler.parser.HDialectV1.unifyPackages(texts);
+        } finally {
+            net.hl.compiler.parser.HDialectV1.endProject();
+        }
     }
 
     /** templates (`class Vec<T, \\G, int N>`) are expanded on the text, before parsing: see {@link HTemplateExpander} */

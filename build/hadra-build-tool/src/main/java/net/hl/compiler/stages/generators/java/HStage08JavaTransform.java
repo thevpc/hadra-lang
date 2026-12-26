@@ -246,11 +246,14 @@ public class HStage08JavaTransform extends AbstractHStage {
             JConstructor m = (JConstructor) invokable;
             JType t = m.getDeclaringType();
             return HJavaGenUtils.New(t, args);
-        } else if (invokable instanceof PrimitiveEqualsInvokable
-                || (invokable instanceof StrictEqualsInvokable)) {
+        } else if (invokable instanceof StrictEqualsInvokable || invokable instanceof StrictNotEqualsInvokable) {
+            // `a === b`: the same object, or equal values of a `@value` class
+            JType defaults = compilerContext.types().forName("net.hl.lang.HDefaults");
+            HNode same = HJavaGenUtils.callStatic(defaults.getDeclaredMethods("identical")[0], defaults, args);
+            return invokable instanceof StrictNotEqualsInvokable ? HJavaGenUtils.not(same) : same;
+        } else if (invokable instanceof PrimitiveEqualsInvokable) {
             return HJavaGenUtils.binop("==", args);
-        } else if (invokable instanceof PrimitiveNotEqualsInvokable
-                || (invokable instanceof StrictNotEqualsInvokable)) {
+        } else if (invokable instanceof PrimitiveNotEqualsInvokable) {
             return HJavaGenUtils.binop("!=", args);
         } else if ((invokable instanceof SafeEqualsInvokable)) {
             return HJavaGenUtils.callStatic(
@@ -567,10 +570,10 @@ public class HStage08JavaTransform extends AbstractHStage {
 
     private HNode onStringInterop(HNStringInterop node, HLJCompilerContext2 compilerContext) {
         HNStringInterop newNode = (HNStringInterop) node.copy(copyFactory);
-        JType MessageFormatType = compilerContext.base.types().forName("java.text.MessageFormat");
+        JType MessageFormatType = compilerContext.base.types().forName("net.hl.lang.HDefaults");
         JType StringType = JTypeUtils.forString(compilerContext.base.types());
 
-        JMethod jMethod = MessageFormatType.getDeclaredMethod("format(java.lang.String,java.lang.Object[])");
+        JMethod jMethod = MessageFormatType.getDeclaredMethod("interpolate(java.lang.String,java.lang.Object[])");
         List<HNode> allArgs = new ArrayList<>();
         allArgs.add(new HNLiteral(newNode.getJavaMessageFormatString(), StringType, null).setElement(new HNElementExpr(StringType)));
         allArgs.addAll(Arrays.asList(newNode.getExpressions()));
@@ -1015,8 +1018,19 @@ public class HStage08JavaTransform extends AbstractHStage {
         return copy0(node);
     }
 
+    /** `a ?? b` is `nonNull(a, () -> b)`: b is only evaluated when a is null */
     private HNode onOpCoalesce(HNOpCoalesce node, HLJCompilerContext2 compilerContext) {
-        return copy0(node);
+        JTypes types = compilerContext.types();
+        JType hh = types.forName(HHelpers.class.getName());
+        JMethod mm = hh.getDeclaredMethods("nonNull")[0];
+        HNode l = processNode(node.getLeft(), compilerContext0);
+        HNode r = processNode(node.getRight(), compilerContext0);
+        HNode call = HJavaGenUtils.callStatic(mm, hh, new HNode[]{l, HJavaGenUtils.lambda(new HNDeclareIdentifier[0], r)});
+        JType type = node.getElement() == null ? null : node.getElement().getType();
+        if (type == null) {
+            return call;
+        }
+        return HJavaGenUtils.Cast(type.isPrimitive() ? type.boxed() : type, call);
     }
 
     private HNode onTuple(HNTuple node, HLJCompilerContext2 compilerContext) {
@@ -1375,17 +1389,39 @@ public class HStage08JavaTransform extends AbstractHStage {
             JType ltype = node.getLeft().getElement().getType();
             JType rtype = node.getElement().getType();
             JType hh = types.forName(HHelpers.class.getName());
-            JMethod mm = hh.findDeclaredMethodOrNull("applyOrDefault(T,Supplier<T,V>)");
+            JMethod mm = hh.getDeclaredMethods("applyOrDefault")[0];
+            // `a?.b` is `applyOrDefault(a, $1 -> $1.b)`: the receiver is evaluated once, null gives null
+            HNode inner;
+            HNElementInvokable invokable = getElementInvokable(node);
+            if (invokable != null) {
+                HNode[] oldArgNodes = invokable.getArgNodes();
+                HNode[] newArgNodes = new HNode[oldArgNodes.length];
+                for (int i = 0; i < newArgNodes.length; i++) {
+                    newArgNodes[i] = processNode(oldArgNodes[i], compilerContext0);
+                }
+                HNode base = null;
+                if (invokable instanceof HNElementMethod && ((HNElementMethod) invokable).getArg0Kind() == HNElementMethod.Arg0Kind.BASE) {
+                    newArgNodes[0] = HJavaGenUtils.identifier("$1");
+                    base = newArgNodes[0];
+                }
+                inner = prepareInvokableCall(base, newArgNodes, invokable.getInvokable(), compilerContext0);
+            } else {
+                HNOpDot dot = (HNOpDot) node.copy();
+                dot.setLeft(HJavaGenUtils.identifier("$1"));
+                dot.setNullableInstance(false);
+                inner = dot;
+            }
+            ln = processNode(node.getLeft(), compilerContext0);
             HNode n = HJavaGenUtils.callStatic(mm, hh, new HNode[]{
                 ln,
                 HJavaGenUtils.lambda(new HNDeclareIdentifier[]{
                     HJavaGenUtils.declareIdentifier("$1", ltype)
                 },
-                //node.replace(left,"$1")
-                node.copy()
+                inner
                 )
             });
-            return n;
+            JType resultType = node.getElement() == null ? null : node.getElement().getType();
+            return resultType == null || resultType.getName().equals("void") ? n : HJavaGenUtils.Cast(resultType.isPrimitive() ? resultType.boxed() : resultType, n);
         } else if (!node.isNullableInstance() && node.isUncheckedMember()) {
             JType hh = types.forName(HHelpers.class.getName());
             rn = (rn instanceof HNIdentifier) ? HJavaGenUtils.Literal(((HNIdentifier) (rn)).getName(), types)
@@ -1477,6 +1513,13 @@ public class HStage08JavaTransform extends AbstractHStage {
         }
         for (HNDeclareInvokable ii : decInvokables) {
             if (ii.getSignature() != null && ii.getSignature().toString().equals("main()")) {
+                return ii;
+            }
+        }
+        // a main whose signature was not computed while parsing (`fun void main(String[] args)` next to top-level code)
+        for (HNDeclareInvokable ii : decInvokables) {
+            if (ii.getSignature() == null && "main".equals(ii.getName()) && ii.getArguments() != null && ii.getArguments().size() == 1) {
+                ii.setSignature(JNameSignature.of("main(java.lang.String[])"));
                 return ii;
             }
         }

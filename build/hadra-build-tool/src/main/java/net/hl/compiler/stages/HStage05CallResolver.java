@@ -1816,6 +1816,32 @@ public class HStage05CallResolver extends HStageType2 {
         }
         Map<String, JType> bound = new LinkedHashMap<>();
         Map<String, JType> freeOfArguments = new LinkedHashMap<>();
+        {
+            // `items.filter(e -> e.id == v)` with `<T> filter(Collection<T>, Predicate<T>)`: the other arguments pin T down, and the lambda's
+            // parameter is typed from that before its body is looked at
+            Map<String, JType> pre = new LinkedHashMap<>();
+            boolean anyLambda = false;
+            for (int i = 0; i < nodes.length && i < params.length; i++) {
+                JTypePattern at = compilerContext.getTypePattern(false, nodes[i]);
+                if (at != null && at.isLambda()) {
+                    anyLambda = true;
+                } else if (at != null && at.isType() && params[i] != null && !(varArg && i >= params.length - 1)) {
+                    bindTypeVariables(params[i], at.getType(), vars, pre, 0);
+                }
+            }
+            if (anyLambda && !pre.isEmpty()) {
+                for (int i = 0; i < nodes.length && i < params.length; i++) {
+                    JTypePattern at = compilerContext.getTypePattern(false, nodes[i]);
+                    if (at != null && at.isLambda() && params[i] != null) {
+                        JType p = params[i];
+                        for (Map.Entry<String, JType> b : pre.entrySet()) {
+                            p = p.replaceParameter(b.getKey(), b.getValue());
+                        }
+                        inferType(nodes[i], p, compilerContext);
+                    }
+                }
+            }
+        }
         for (int i = 0; i < nodes.length; i++) {
             JTypePattern at = compilerContext.getTypePattern(false, nodes[i]);
             if (at != null && at.isLambda() && i < params.length && params[i] != null) {

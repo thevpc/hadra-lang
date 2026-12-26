@@ -94,29 +94,18 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
     @Override
     public List<Diagnostic> diagnose(TextDocument document) {
         String text = document == null ? "" : document.text();
-        if (text == null || text.isBlank() || isModuleDescriptor(document)) {
+        if (text == null || text.isBlank()) {
             return Collections.emptyList();
+        }
+        if (isModuleDescriptor(document)) {
+            List<HLSPCompiler.Diagnostic> raw = HLSPCompiler.diagnoseModule(
+                    new HLSPCompiler.Source(document.uri(), text));
+            return toDiagnostics(document, raw);
         }
         try {
             HadraProjectState state = HadraProjects.stateFor(document);
             HLSPCompiler.Snapshot snapshot = compile(document, state);
-            List<Diagnostic> diagnostics = new ArrayList<>();
-            Set<String> seen = new LinkedHashSet<>();
-            for (HLSPCompiler.Diagnostic d : snapshot.diagnosticsFor(document.uri())) {
-                DiagnosticSeverity severity = d.error ? DiagnosticSeverity.ERROR : DiagnosticSeverity.WARNING;
-                Range range = range(document, d.start, d.end);
-                String code = d.code == null || d.code.isBlank() ? "HL_ERROR" : d.code;
-                String key = severity + "|" + range + "|" + code + "|" + d.message;
-                if (seen.add(key)) {
-                    diagnostics.add(new Diagnostic(range, severity, code, "nlsp-hadra", d.message));
-                }
-            }
-            diagnostics.sort(Comparator
-                    .comparingInt((Diagnostic d) -> d.range().start().line())
-                    .thenComparingInt(d -> d.range().start().character())
-                    .thenComparing(Diagnostic::code)
-                    .thenComparing(Diagnostic::message));
-            return diagnostics;
+            return toDiagnostics(document, snapshot.diagnosticsFor(document.uri()));
         } catch (Throwable error) {
             String message = error.getMessage();
             if (message == null || message.isBlank()) {
@@ -126,6 +115,27 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                     DiagnosticSeverity.ERROR, "HL_INTERNAL", "nlsp-hadra",
                     "HadraLang compiler failure: " + message));
         }
+    }
+
+    private static List<Diagnostic> toDiagnostics(TextDocument document,
+                                                 List<HLSPCompiler.Diagnostic> rawDiagnostics) {
+        List<Diagnostic> diagnostics = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (HLSPCompiler.Diagnostic d : rawDiagnostics) {
+            DiagnosticSeverity severity = d.error ? DiagnosticSeverity.ERROR : DiagnosticSeverity.WARNING;
+            Range range = range(document, d.start, d.end);
+            String code = d.code == null || d.code.isBlank() ? "HL_ERROR" : d.code;
+            String key = severity + "|" + range + "|" + code + "|" + d.message;
+            if (seen.add(key)) {
+                diagnostics.add(new Diagnostic(range, severity, code, "nlsp-hadra", d.message));
+            }
+        }
+        diagnostics.sort(Comparator
+                .comparingInt((Diagnostic d) -> d.range().start().line())
+                .thenComparingInt(d -> d.range().start().character())
+                .thenComparing(Diagnostic::code)
+                .thenComparing(Diagnostic::message));
+        return diagnostics;
     }
 
     @Override
@@ -198,9 +208,13 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 return SymbolKind.CONSTRUCTOR;
             case "field":
                 return SymbolKind.FIELD;
+            case "enumMember":
+                return SymbolKind.ENUM_MEMBER;
             case "variable":
             case "parameter":
                 return SymbolKind.VARIABLE;
+            case "typeParameter":
+                return SymbolKind.TYPE_PARAMETER;
             default:
                 return SymbolKind.CLASS;
         }
@@ -347,19 +361,31 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
             for (HLSPCompiler.Token token : snapshot.tokens(document.uri())) {
                 String type = null;
                 List<String> modifiers = Collections.emptyList();
-                if ("identifier".equals(token.kind)) {
-                    HLSPCompiler.Occurrence occurrence =
-                            snapshot.occurrenceAt(document.uri(), token.start);
+                boolean identifier = "identifier".equals(token.kind);
+                if (identifier || "keyword".equals(token.kind)) {
                     HLSPCompiler.Symbol symbol = snapshot.symbolAt(document.uri(), token.start);
-                    if (symbol == null) {
-                        continue;
+                    if (symbol != null && "decorator".equals(symbol.kind)) {
+                        HLSPCompiler.Occurrence occurrence =
+                                snapshot.occurrenceAt(document.uri(), token.start);
+                        if (occurrence != null && occurrence.start == token.start
+                                && occurrence.end == token.end && occurrence.declaration) {
+                            modifiers = List.of("declaration");
+                        }
+                        type = semanticType(symbol.kind);
+                    } else if (identifier) {
+                        HLSPCompiler.Occurrence occurrence =
+                                snapshot.occurrenceAt(document.uri(), token.start);
+                        if (symbol == null) {
+                            continue;
+                        }
+                        if (occurrence != null && occurrence.start == token.start
+                                && occurrence.end == token.end && occurrence.declaration) {
+                            modifiers = List.of("declaration");
+                        }
+                        type = semanticType(symbol.kind);
                     }
-                    if (occurrence != null && occurrence.start == token.start
-                            && occurrence.end == token.end && occurrence.declaration) {
-                        modifiers = List.of("declaration");
-                    }
-                    type = semanticType(symbol.kind);
-                } else {
+                }
+                if (type == null) {
                     switch (token.kind) {
                         case "keyword":
                         case "comment":
@@ -405,10 +431,16 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 return "function";
             case "type":
                 return "type";
+            case "decorator":
+                return "decorator";
             case "field":
                 return "property";
+            case "enumMember":
+                return "enumMember";
             case "parameter":
                 return "parameter";
+            case "typeParameter":
+                return "typeParameter";
             case "variable":
                 return "variable";
             default:
@@ -475,8 +507,11 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 return CompletionItemKind.CONSTRUCTOR;
             case "field":
                 return CompletionItemKind.FIELD;
+            case "enumMember":
+                return CompletionItemKind.ENUM;
             case "variable":
             case "parameter":
+            case "typeParameter":
                 return CompletionItemKind.VARIABLE;
             case "keyword":
                 return CompletionItemKind.KEYWORD;

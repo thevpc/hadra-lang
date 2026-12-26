@@ -64,7 +64,11 @@ public class RunHelper {
             r.hlErrors = p.getErrorCount();
             StringBuilder em = new StringBuilder();
             for (Object m : p.log().toList()) {
-                em.append(m).append('\n');
+                try {
+                    em.append(m).append('\n');
+                } catch (RuntimeException ignored) {
+                    // a message without a position cannot print its range
+                }
             }
             r.errors = em.toString();
             List<Path> files = new ArrayList<>();

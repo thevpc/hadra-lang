@@ -1250,7 +1250,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             }
             case HExtensionNames.BRACKET_GET_SHORT:
             case HExtensionNames.BRACKET_GET_LONG: {
-                if (binaryOp) {
+                if (binaryOp || argsCount >= 2) {
                     String[] nameAlternatives = namesWithAliases(HExtensionNames.BRACKET_GET_LONG, HFunctionType.SPECIAL);
                     JInvokable y = findFunctionMatchOrNull0(nameAlternatives, args, location, failInfo);
                     if (y != null) {

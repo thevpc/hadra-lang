@@ -433,7 +433,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
     private StringPrec onIs(HNIs node, HGenCompilationUnitContext cuctx, JNodePath path) {
         return new StringPrec(nodeToString(node.getBase(), cuctx, path)
                 //always box type in instanceof and de-generify it
-                + " instanceof " + cuctx.nameWithImports(node.getIdentifierType().boxed().getRawType()));
+                + " instanceof " + cuctx.nameWithImports(node.getIdentifierType().boxed().getRawType())
+                // `o is String s`: Java's pattern binding, whose flow rules are the ones the language promises
+                + (node.getIdentifierToken() == null ? "" : " " + HNodeUtils.flattenNames(node.getIdentifierToken())[0]));
     }
 
     private StringPrec onTypeToken(HNTypeToken node, HGenCompilationUnitContext cuctx, JNodePath path) {
@@ -697,6 +699,21 @@ public class HStage09JavaGenerator extends AbstractHStage {
         sb.append(targetJavaType).append(" ").append(resultVar).append(" = ").append(defaultValueOf(targetJavaType)).append(";\n");
         sb.append(cuctx.nameWithImports(subjectType)).append(" ").append(subject).append(" = ").append(nodeToString(sw.getExpr(), cuctx, path)).append(";\n");
         boolean first = true;
+        if (sw.getSwitchType() != HNSwitch.SwitchType.CASE) {
+            // `case is T v if g ->` / `if cond ->`: a flag keeps the first matching branch, bound variables live in their own block
+            String matched = "$m" + inlineCounter;
+            sb.append("boolean ").append(matched).append(" = false;\n");
+            for (HNSwitch.SwitchBranch branch : sw.getCases()) {
+                String[] v = valueParts(branch.getDoNode(), cuctx, path);
+                sb.append(patternBranch(branch, subject, matched, v[0] + resultVar + " = " + v[1] + ";", cuctx, path));
+            }
+            if (sw.getElseNode() != null) {
+                String[] v = valueParts(sw.getElseNode(), cuctx, path);
+                sb.append("if(!").append(matched).append("){\n").append(v[0]).append(resultVar).append(" = ").append(v[1]).append(";\n}");
+            }
+            sb.append("\n");
+            return new String[]{sb.toString(), resultVar};
+        }
         for (HNSwitch.SwitchBranch branch : sw.getCases()) {
             if (!(branch instanceof HNSwitch.SwitchCase)) {
                 throw new JShouldNeverHappenException("only `case v ->` is available in a switch expression");
@@ -718,10 +735,50 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new String[]{sb.toString(), resultVar};
     }
 
+    /** one `is T v [if g]` or `if cond` branch of a pattern switch, guarded by the "already matched" flag */
+    private String patternBranch(HNSwitch.SwitchBranch branch, String subject, String matched, String body,
+                                 HGenCompilationUnitContext cuctx, JNodePath path) {
+        StringBuilder sb = new StringBuilder();
+        if (branch instanceof HNSwitch.SwitchIf) {
+            sb.append("if(!").append(matched).append(" && (").append(nodeToString(((HNSwitch.SwitchIf) branch).getWhenNode(), cuctx, path))
+                    .append(")){ ").append(matched).append(" = true;\n").append(body).append("\n}\n");
+            return sb.toString();
+        }
+        HNSwitch.SwitchIs is = (HNSwitch.SwitchIs) branch;
+        StringBuilder cond = new StringBuilder();
+        for (int k = 0; k < is.getWhenTypes().size(); k++) {
+            JType t = is.getWhenTypes().get(k).getTypeVal();
+            if (t == null || "null".equals(t.getName())) {
+                cond.append(k > 0 ? " || " : "").append(subject).append(" == null");
+            } else {
+                cond.append(k > 0 ? " || " : "").append(subject).append(" instanceof ")
+                        .append(cuctx.nameWithImports((t.getRawType() == null ? t : t.getRawType()).boxed()));
+            }
+        }
+        sb.append("if(!").append(matched).append(" && (").append(cond).append(")){\n");
+        if (is.getIdentifierToken() != null) {
+            JType t = is.getWhenTypes().get(0).getTypeVal();
+            String name = HNodeUtils.flattenNames(is.getIdentifierToken())[0];
+            sb.append(cuctx.nameWithImports(t.boxed())).append(" ").append(name).append(" = (").append(cuctx.nameWithImports(t.boxed()))
+                    .append(") ").append(subject).append(";\n");
+        }
+        if (is.getGuard() != null) {
+            sb.append("if(").append(nodeToString(is.getGuard(), cuctx, path)).append("){ ").append(matched).append(" = true;\n").append(body).append("\n}\n");
+        } else {
+            sb.append(matched).append(" = true;\n").append(body).append("\n");
+        }
+        sb.append("}\n");
+        return sb.toString();
+    }
+
     private String caseMatches(String subject, JType subjectType, HNode label, HGenCompilationUnitContext cuctx, JNodePath path) {
         JType lt = label.getElement() == null ? null : label.getElement().getType();
-        if (lt != null && cuctx.types().forName("net.hl.lang.IntRange").isAssignableFrom(lt)) {
+        if (lt != null && !"null".equals(lt.getName()) && cuctx.types().forName("net.hl.lang.IntRange").isAssignableFrom(lt)) {
             return "(" + nodeToString(label, cuctx, path) + ").contains(" + subject + ")";
+        }
+        if (lt != null && "java.util.regex.Pattern".equals(lt.getRawType() == null ? lt.getName() : lt.getRawType().getName())) {
+            // `case p"[0-9]+" ->`: a regex pattern matches a string subject as a whole
+            return subject + " != null && (" + nodeToString(label, cuctx, path) + ").matcher(" + subject + ").matches()";
         }
         if (label.getElement() instanceof HNElementField && ((HNElementField) label.getElement()).getField() != null
                 && cuctx.types().forName("java.lang.Enum").isAssignableFrom(((HNElementField) label.getElement()).getField().getDeclaringType())) {
@@ -875,7 +932,17 @@ public class HStage09JavaGenerator extends AbstractHStage {
         if (rv != null && (rv instanceof HNFor || rv instanceof HNTryCatch || rv instanceof HNSwitch && ((HNSwitch) rv).isExpressionMode()) && rv.getElement() != null
                 && rv.getElement().getType() != null && !JTypeUtils.isVoid(rv.getElement().getType())) {
             // `return for(…) -> e` / `return try e catch x`: expanded before the return, like a declaration's value
-            String[] expansion = valueExpansion(rv, cuctx.nameWithImports(rv.getElement().getType()), cuctx, path.append(node));
+            // the method's declared type is the target (`Set<St>`), not what the branches agree on (`Set<Object>`: an empty `Set.of()` has no element type)
+            JType target = rv.getElement().getType();
+            JNode owner = node.getParentNode();
+            while (owner != null && !(owner instanceof HNDeclareInvokable) && !(owner instanceof HNLambdaExpression)) {
+                owner = owner.getParentNode();
+            }
+            if (owner instanceof HNDeclareInvokable && ((HNDeclareInvokable) owner).getReturnType() != null
+                    && !JTypeUtils.isVoid(((HNDeclareInvokable) owner).getReturnType())) {
+                target = ((HNDeclareInvokable) owner).getReturnType();
+            }
+            String[] expansion = valueExpansion(rv, cuctx.nameWithImports(target), cuctx, path.append(node));
             if (expansion != null) {
                 return new StringPrec(expansion[0] + "\nreturn " + expansion[1] + ";");
             }
@@ -911,6 +978,59 @@ public class HStage09JavaGenerator extends AbstractHStage {
             if (node.getElseNode() != null) {
                 String d = asBlock(nodeToStatementString(node.getElseNode(), cuctx, path).toString());
                 sb.append(first ? "" : " else ").append(d);
+            }
+            return new StringPrec(sb.append("\n}").toString());
+        }
+        boolean needsChain = false;
+        if (node.getSwitchType() == HNSwitch.SwitchType.CASE) {
+            for (HNSwitch.SwitchBranch br : node.getCases()) {
+                if (br instanceof HNSwitch.SwitchCase) {
+                    for (HNode w : ((HNSwitch.SwitchCase) br).getWhenNodes()) {
+                        JType wt = w.getElement() == null ? null : w.getElement().getType();
+                        String wn = wt == null ? "" : (wt.getRawType() == null ? wt.getName() : wt.getRawType().getName());
+                        needsChain |= wn.equals("net.hl.lang.IntRange") || wn.equals("java.util.regex.Pattern")
+                                || wt != null && !"null".equals(wt.getName()) && cuctx.types().forName("net.hl.lang.IntRange").isAssignableFrom(wt);
+                    }
+                }
+            }
+        }
+        if (needsChain && node.getCaseHooks() == null && !node.getCases().isEmpty()) {
+            // ranges and regexes are not Java constants: the first clause that matches runs (arrow semantics)
+            String subject = "$s" + (++inlineCounter);
+            String matched = "$m" + inlineCounter;
+            JType st = node.getExpr().getElement().getType();
+            StringBuilder sb = new StringBuilder("{\n");
+            sb.append(cuctx.nameWithImports(st.isPrimitive() ? st : st)).append(" ").append(subject).append(" = ")
+                    .append(nodeToString(node.getExpr(), cuctx, path)).append(";\nboolean ").append(matched).append(" = false;\n");
+            for (HNSwitch.SwitchBranch br : node.getCases()) {
+                HNSwitch.SwitchCase c = (HNSwitch.SwitchCase) br;
+                StringBuilder cond = new StringBuilder();
+                for (int k = 0; k < c.getWhenNodes().size(); k++) {
+                    cond.append(k > 0 ? " || " : "").append(caseMatches(subject, st, c.getWhenNodes().get(k), cuctx, path));
+                }
+                sb.append("if(!").append(matched).append(" && (").append(cond).append(")){ ").append(matched).append(" = true;\n")
+                        .append(nodeToStatementString(c.getDoNode(), cuctx, path)).append("\n}\n");
+            }
+            if (node.getElseNode() != null) {
+                sb.append("if(!").append(matched).append(")").append(asBlock(nodeToStatementString(node.getElseNode(), cuctx, path).toString()));
+            }
+            return new StringPrec(sb.append("\n}").toString());
+        }
+        if (node.getSwitchType() != HNSwitch.SwitchType.CASE && !node.getCases().isEmpty()) {
+            // `is T v` / `if cond` clauses: the subject once, the first branch that matches runs
+            String subject = "$s" + (++inlineCounter);
+            String matched = "$m" + inlineCounter;
+            StringBuilder sb = new StringBuilder("{\n");
+            if (node.getExpr() != null) {
+                sb.append(cuctx.nameWithImports(node.getExpr().getElement().getType().boxed())).append(" ").append(subject).append(" = ")
+                        .append(nodeToString(node.getExpr(), cuctx, path)).append(";\n");
+            }
+            sb.append("boolean ").append(matched).append(" = false;\n");
+            for (HNSwitch.SwitchBranch branch : node.getCases()) {
+                sb.append(patternBranch(branch, subject, matched, nodeToStatementString(branch.getDoNode(), cuctx, path).toString(), cuctx, path));
+            }
+            if (node.getElseNode() != null) {
+                sb.append("if(!").append(matched).append(")").append(asBlock(nodeToStatementString(node.getElseNode(), cuctx, path).toString()));
             }
             return new StringPrec(sb.append("\n}").toString());
         }
@@ -2083,14 +2203,18 @@ public class HStage09JavaGenerator extends AbstractHStage {
             }
             sb.append(")");
             return new StringPrec(sb.toString());
-        } else if (invokable instanceof PrimitiveEqualsInvokable
-                || (invokable instanceof StrictEqualsInvokable)) {
+        } else if (invokable instanceof StrictEqualsInvokable) {
+            return new StringPrec("net.hl.lang.HDefaults.identical(" + JEvaluatable_ToString(args[0], cuctx, path) + ", "
+                    + JEvaluatable_ToString(args[1], cuctx, path) + ")");
+        } else if (invokable instanceof StrictNotEqualsInvokable) {
+            return new StringPrec("!net.hl.lang.HDefaults.identical(" + JEvaluatable_ToString(args[0], cuctx, path) + ", "
+                    + JEvaluatable_ToString(args[1], cuctx, path) + ")", 14);
+        } else if (invokable instanceof PrimitiveEqualsInvokable) {
             return binop("==",
                     JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
                     JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
             );
-        } else if (invokable instanceof PrimitiveNotEqualsInvokable
-                || (invokable instanceof StrictNotEqualsInvokable)) {
+        } else if (invokable instanceof PrimitiveNotEqualsInvokable) {
             return binop("!=",
                     JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
                     JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
@@ -2391,27 +2515,68 @@ public class HStage09JavaGenerator extends AbstractHStage {
         String[] names = new String[n];
         String[] types = new String[n];
         String[] defaults = new String[n];
+        boolean[] isField = new boolean[n];
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < n; i++) {
             HNDeclareIdentifier a = args.get(i);
             names[i] = HNodeUtils.flattenNames(a.getIdentifierToken())[0];
             types[i] = cuctx.nameWithImports(a.getIdentifierType());
             defaults[i] = a.getInitValue() == null ? null : nodeToString(a.getInitValue(), cuctx, path.append(node)).toString();
-            sb.append("\n").append(indent("public " + types[i] + " " + names[i] + ";"));
+            // v1: an unmarked primary parameter is constructor-only; the dialect front end tags it `@ctorparam`
+            isField[i] = !hasMarker(a, "ctorparam");
+            if (isField[i]) {
+                sb.append("\n").append(indent("public " + (hasMarker(a, "final") ? "final " : "") + types[i] + " " + names[i] + ";"));
+            }
+        }
+        // the superclass call: `type class P(String id) : E(id)` runs `super(id)` first
+        String superCall = "";
+        for (HNExtends ex : node.getExtends()) {
+            if (!ex.getArguments().isEmpty()) {
+                StringBuilder sc = new StringBuilder("\n  super(");
+                for (int i = 0; i < ex.getArguments().size(); i++) {
+                    HNode arg = ex.getArguments().get(i);
+                    sc.append(i > 0 ? ", " : "").append(arg instanceof HNIdentifier ? ((HNIdentifier) arg).getName()
+                            : nodeToString(arg, cuctx, path.append(node)).toString());
+                }
+                superCall = sc.append(");").toString();
+            }
+        }
+        // constructors the class body declares itself win over a generated overload of the same shape
+        java.util.Set<String> explicit = new java.util.HashSet<>();
+        if (node.getBody() instanceof HNBlock) {
+            for (HNDeclareInvokable inv : ((HNBlock) node.getBody()).findDeclaredInvokables()) {
+                if (inv.isConstr() && inv.getArguments() != null) {
+                    StringBuilder sig = new StringBuilder();
+                    for (HNDeclareIdentifier ia : inv.getArguments()) {
+                        sig.append(ia.getIdentifierType() == null ? "?" : cuctx.nameWithImports(ia.getIdentifierType())).append(',');
+                    }
+                    explicit.add(sig.toString());
+                }
+            }
         }
         int required = n;
         while (required > 0 && defaults[required - 1] != null) {
             required--;
         }
         for (int k = n; k >= required; k--) {
+            StringBuilder shape = new StringBuilder();
+            for (int i = 0; i < k; i++) {
+                shape.append(types[i]).append(',');
+            }
+            if (k < n && explicit.contains(shape.toString())) {
+                continue;
+            }
             StringBuilder c = new StringBuilder(("enum".equals(node.getGenType()) ? "" : "public ") + node.getName() + "(");
             for (int i = 0; i < k; i++) {
                 c.append(i > 0 ? ", " : "").append(types[i]).append(" ").append(names[i]);
             }
             c.append("){");
             if (k == n) {
+                c.append(superCall);
                 for (int i = 0; i < n; i++) {
-                    c.append("\n  this.").append(names[i]).append(" = ").append(names[i]).append(";");
+                    if (isField[i]) {
+                        c.append("\n  this.").append(names[i]).append(" = ").append(names[i]).append(";");
+                    }
                 }
             } else {
                 c.append("\n  this(");
@@ -2462,6 +2627,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
         boolean isEnum = "enum".equals(node.getGenType());
         List<String> superClass = new ArrayList<>();
         List<String> superInterfaces = new ArrayList<>();
+        if (!javaInterface && !isEnum && hasMarker(node, "value")) {
+            superInterfaces.add("net.hl.lang.ValueObject");// `===` compares the fields of a value class
+        }
         for (HNExtends hnExtends : allExtends) {
             JType parent = HNElementType.get(hnExtends).getValue();
             String name = cuctx.nameWithImports(parent);

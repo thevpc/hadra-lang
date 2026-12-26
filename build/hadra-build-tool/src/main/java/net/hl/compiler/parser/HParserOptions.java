@@ -117,6 +117,24 @@ public class HParserOptions {
                     .setExcludedPostfixUnaryOperators("++", "--")
             );
 
+    /** a case label before an arrow (the arrow bounds it, see findCaseArrow): calls, indexes and parentheses are fine: `case f(1) ->`, `case (a + b) ->` */
+    static HExpressionOptions caseLabelBeforeArrowOptions=new HExpressionOptions()
+            .setBinary(new JExpressionBinaryOptions()
+                    .setExcludedListOperator(true)
+                    .setExcludedImplicitOperator(true)
+                    .setExcludedBinaryOperators(":", "->")
+            )
+            .setUnary(new JExpressionUnaryOptions()
+                    .setExcludedPrefixParenthesis(false)
+                    .setExcludedPrefixBrackets(true)
+                    .setExcludedPrefixBraces(true)
+                    .setExcludedPostfixParenthesis(false)
+                    .setExcludedPostfixBrackets(false)
+                    .setExcludedPostfixBraces(true)
+                    .setExcludedPrefixUnaryOperators("++", "--")
+                    .setExcludedPostfixUnaryOperators("++", "--")
+            );
+
     static HExpressionOptions tryResourceExprOptions= hDefaultExpr.copy()
             .setUnary(hDefaultExpr.getUnary().copy()
                     .setExcludedPrefixBraces(true)

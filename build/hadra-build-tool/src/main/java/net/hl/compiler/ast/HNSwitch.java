@@ -348,6 +348,8 @@ public class HNSwitch extends HNode {
          * whenVar should be null when more than one type is provided
          */
         private HNDeclareTokenIdentifier identifierToken;
+        /** `case is Circle c if c.r > 0 ->`: evaluated after the type matched, with the variable bound */
+        private HNode guard;
 
         private SwitchIs() {
             super(HNNodeId.H_SWITCH_IS);
@@ -370,7 +372,17 @@ public class HNSwitch extends HNode {
                 SwitchIs o = (SwitchIs) node;
                 this.whenTypes = JNodeUtils.bindCopy(this, copyFactory, o.whenTypes);
                 this.identifierToken = JNodeUtils.bindCopy(this, copyFactory, o.identifierToken);
+                this.guard = JNodeUtils.bindCopy(this, copyFactory, o.guard);
             }
+        }
+
+        public HNode getGuard() {
+            return guard;
+        }
+
+        public SwitchIs setGuard(HNode guard) {
+            this.guard = JNodeUtils.bind(this, guard, "guard");
+            return this;
         }
 
         public void setIdentifierToken(HNDeclareTokenIdentifier identifierToken) {
@@ -407,6 +419,7 @@ public class HNSwitch extends HNode {
 //        }
         @Override
         protected void findAndReplaceChildren(JNodeFindAndReplace findAndReplace) {
+            JNodeUtils.findAndReplaceNext(this, findAndReplace, this::getGuard, this::setGuard);
             JNodeUtils.findAndReplaceNext(this, findAndReplace, this::getDoNode, this::setDoNode);
         }
 
@@ -434,6 +447,7 @@ public class HNSwitch extends HNode {
             return new ListBuilder<JNode>().setSkipNulls(true)
                     .addAll(whenTypes)
                     .add(identifierToken)
+                    .add(guard)
                     .add(doNode)
                     .toList();
         }

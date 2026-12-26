@@ -11,6 +11,18 @@ import java.util.Map;
  * small lexer (strings, `=`, `?=`, `!`, braces, words) and does not depend on any dialect declaration.
  */
 public final class HModuleBlock {
+    /** A module-header syntax/semantic error with its source token range. */
+    public static final class ParseException extends IllegalArgumentException {
+        public final int start;
+        public final int end;
+
+        ParseException(String message, int start, int end) {
+            super(message);
+            this.start = Math.max(0, start);
+            this.end = Math.max(this.start, end);
+        }
+    }
+
     /** `group:artifact[:classifier]#version[?packaging=pom]` */
     public static final class Coordinate {
         public final String group;
@@ -129,6 +141,7 @@ public final class HModuleBlock {
         final List<T> t;
         final String text;
         int i;
+        T last;
 
         Reader(List<T> t, String text) {
             this.t = t;
@@ -140,7 +153,28 @@ public final class HModuleBlock {
         }
 
         T next() {
-            return t.get(i++);
+            last = t.get(i++);
+            return last;
+        }
+
+        ParseException error(String message) {
+            return errorAt(peek() != null ? peek() : last, message);
+        }
+
+        ParseException errorAt(T token, String message) {
+            int start = token == null ? 0 : token.start;
+            int end = token == null ? Math.min(text.length(), start + 1) : token.end;
+            return new ParseException(message, start, end);
+        }
+
+        Coordinate coordinate() {
+            T token = peek();
+            String value = string();
+            try {
+                return Coordinate.parse(value);
+            } catch (IllegalArgumentException ex) {
+                throw errorAt(token, ex.getMessage());
+            }
         }
 
         boolean is(String s) {
@@ -149,14 +183,14 @@ public final class HModuleBlock {
 
         T expect(String s) {
             if (!is(s)) {
-                throw new IllegalArgumentException("module block: expected '" + s + "' but found " + (peek() == null ? "end of file" : "'" + peek().text + "'"));
+                throw error("module block: expected '" + s + "' but found " + (peek() == null ? "end of file" : "'" + peek().text + "'"));
             }
             return next();
         }
 
         String string() {
             if (peek() == null || !peek().kind.equals("str")) {
-                throw new IllegalArgumentException("module block: expected a string but found " + (peek() == null ? "end of file" : "'" + peek().text + "'"));
+                throw error("module block: expected a string but found " + (peek() == null ? "end of file" : "'" + peek().text + "'"));
             }
             return unquote(next().text);
         }
@@ -173,14 +207,14 @@ public final class HModuleBlock {
             next();
             next();
             if (peek() != null && peek().kind.equals("str")) {
-                b.identity = Coordinate.parse(string());
+                b.identity = coordinate();
             }
             expect("{");
             java.util.Set<String> seen = new java.util.HashSet<>();
             while (!is("}")) {
                 T section = next();
                 if (!seen.add(section.text)) {
-                    throw new IllegalArgumentException("module block: section '" + section.text + "' appears twice");
+                    throw errorAt(section, "module block: section '" + section.text + "' appears twice");
                 }
                 expect("{");
                 switch (section.text) {
@@ -205,7 +239,7 @@ public final class HModuleBlock {
                             }
                             boolean dflt = is("?=");
                             if (!dflt && !is("=")) {
-                                throw new IllegalArgumentException("module block: expected '=' or '?=' after prop " + name);
+                                throw error("module block: expected '=' or '?=' after prop " + name);
                             }
                             next();
                             b.props.put(name.toString(), string());
@@ -266,7 +300,7 @@ public final class HModuleBlock {
                         b.maven = string();
                         break;
                     default:
-                        throw new IllegalArgumentException("module block: unknown section '" + section.text + "'");
+                        throw errorAt(section, "module block: unknown section '" + section.text + "'");
                 }
                 expect("}");
             }
@@ -277,7 +311,7 @@ public final class HModuleBlock {
         void deps(HModuleBlock b) {
             while (!is("}")) {
                 Dep d = new Dep();
-                d.coordinate = Coordinate.parse(string());
+                d.coordinate = coordinate();
                 if (is("for")) {
                     next();
                     while (peek() != null && peek().kind.equals("word") && !is("without")) {
@@ -295,7 +329,7 @@ public final class HModuleBlock {
                                 d.optional = true;
                                 break;
                             default:
-                                throw new IllegalArgumentException("module block: unknown scope '" + w + "'");
+                                throw errorAt(last, "module block: unknown scope '" + w + "'");
                         }
                     }
                 }
@@ -307,6 +341,127 @@ public final class HModuleBlock {
                 sep();
             }
         }
+    }
+
+    /**
+     * `${name}` in a coordinate or a version: the module's `props`, then `project.version` / `project.group` / `project.artifact`. A name nobody
+     * defines is an error (`HL-E-PROP`), never an empty string. Maven's own `${…}` stays in the generated pom, which defines the same props.
+     */
+    public String expand(String s) {
+        String cur = s;
+        for (int round = 0; round < 8 && cur.contains("${"); round++) {
+            StringBuilder sb = new StringBuilder();
+            int i = 0;
+            while (i < cur.length()) {
+                int at = cur.indexOf("${", i);
+                if (at < 0) {
+                    sb.append(cur, i, cur.length());
+                    break;
+                }
+                int close = cur.indexOf('}', at);
+                if (close < 0) {
+                    throw new IllegalArgumentException("HL-E-PROP: unterminated ${ in '" + s + "'");
+                }
+                String key = cur.substring(at + 2, close).trim();
+                String v = props.get(key);
+                if (v == null && identity != null) {
+                    v = key.equals("project.version") ? identity.version : key.equals("project.group") ? identity.group
+                            : key.equals("project.artifact") ? identity.artifact : null;
+                }
+                if (v == null) {
+                    throw new IllegalArgumentException("HL-E-PROP: property '" + key + "' is not defined (module props: " + props.keySet() + ")");
+                }
+                sb.append(cur, i, at).append(v);
+                i = close + 1;
+            }
+            cur = sb.toString();
+        }
+        return cur;
+    }
+
+    /** the dependency with its properties expanded */
+    public Dep resolved(Dep d) {
+        Dep r = new Dep();
+        r.coordinate = Coordinate.parse(expand(d.coordinate.toString()));
+        r.scope = d.scope;
+        r.optional = d.optional;
+        r.without.addAll(d.without);
+        return r;
+    }
+
+    /** a dependency of the merged list and the file that declared it */
+    public static final class Merged {
+        public final Dep dep;
+        public final String file;
+
+        Merged(Dep dep, String file) {
+            this.dep = dep;
+            this.file = file;
+        }
+    }
+
+    private static int scopeRank(String scope) {
+        switch (scope) {
+            case "compile":
+                return 0;
+            case "provided":
+                return 1;
+            case "runtime":
+                return 2;
+            default:
+                return 3;
+        }
+    }
+
+    /**
+     * The dependencies of every module block of one project, merged: the same `group:artifact[:classifier]` listed twice keeps the widest
+     * scope; two different versions are `HL-E-DEP-CONFLICT` naming both files, never a silent pick. Two blocks that name different
+     * coordinates for the project are `HL-E-MODULE-IDENTITY`.
+     */
+    public static List<Merged> merge(List<String> files, List<HModuleBlock> blocks) {
+        List<Merged> out = new ArrayList<>();
+        Map<String, Merged> byKey = new LinkedHashMap<>();
+        Coordinate identity = null;
+        String identityFile = null;
+        for (int i = 0; i < blocks.size(); i++) {
+            HModuleBlock b = blocks.get(i);
+            if (b == null) {
+                continue;
+            }
+            if (b.identity != null) {
+                if (identity == null) {
+                    identity = b.identity;
+                    identityFile = files.get(i);
+                } else if (!identity.toString().equals(b.identity.toString())) {
+                    throw new IllegalStateException("HL-E-MODULE-IDENTITY: " + files.get(i) + " declares module " + b.identity + " but " + identityFile
+                            + " declares " + identity + ": the files of one module share one identity");
+                }
+            }
+            for (Dep d : b.deps) {
+                Dep r = b.resolved(d);
+                String key = r.coordinate.ga() + (r.coordinate.classifier == null ? "" : ":" + r.coordinate.classifier);
+                Merged old = byKey.get(key);
+                if (old == null) {
+                    Merged m = new Merged(r, files.get(i));
+                    byKey.put(key, m);
+                    out.add(m);
+                    continue;
+                }
+                String ov = old.dep.coordinate.version;
+                String nv = r.coordinate.version;
+                if (ov != null && nv != null && !ov.equals(nv)) {
+                    throw new IllegalStateException("HL-E-DEP-CONFLICT: " + key + " is " + ov + " in " + old.file + " and " + nv + " in " + files.get(i));
+                }
+                if (old.dep.coordinate.version == null && nv != null) {
+                    old.dep.coordinate = r.coordinate;
+                }
+                if (scopeRank(r.scope) < scopeRank(old.dep.scope)) {
+                    old.dep.scope = r.scope;
+                }
+                old.dep.optional &= r.optional;
+            }
+        }
+        return out;
     }
 
     public static String unquote(String lit) {

@@ -12,6 +12,241 @@ import java.util.Scanner;
 public class HDefaults {
     private static Scanner scanner = null;
 
+    /**
+     * `$"a ${x} b"`: the interpolated string. The pattern keeps the shape the compiler writes (`{0}` for the n-th value, `'{'` for a
+     * literal brace, `''` for a quote) but values are written as `String.valueOf` says: no grouping separators, no locale.
+     */
+    public static String interpolate(String pattern, Object... values) {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        boolean quoted = false;
+        while (i < pattern.length()) {
+            char c = pattern.charAt(i);
+            if (c == '\'') {
+                if (i + 1 < pattern.length() && pattern.charAt(i + 1) == '\'') {
+                    sb.append('\'');
+                    i += 2;
+                } else {
+                    quoted = !quoted;
+                    i++;
+                }
+            } else if (c == '{' && !quoted) {
+                int close = pattern.indexOf('}', i);
+                int n = Integer.parseInt(pattern.substring(i + 1, close));
+                sb.append(values[n] != null && values[n].getClass().isArray() ? format(values[n]) : String.valueOf(values[n]));
+                i = close + 1;
+            } else {
+                sb.append(c);
+                i++;
+            }
+        }
+        return sb.toString();
+    }
+
+    /** `a === b`: the same object, or two values of a `@value` class with the same fields */
+    public static boolean identical(Object a, Object b) {
+        return a == b || (a instanceof ValueObject && a.equals(b));
+    }
+
+    /** the `_` of a tuple pattern: matches anything */
+    public static final Object ANY = new Object() {
+        @Override
+        public String toString() {
+            return "_";
+        }
+    };
+
+    /** `case (0, _, 1..3) ->`: a tuple pattern, built one element at a time (`HDefaults.tuplePattern().add(0).add(ANY).add(1..3)`) */
+    public static TuplePattern tuplePattern() {
+        return new TuplePattern();
+    }
+
+    /**
+     * Each element pattern is a value (equal), `_` ({@link #ANY}), a range (contains), a regex (matches the whole string) or `null`; the
+     * tuple must have the same size.
+     */
+    public static final class TuplePattern {
+        private final java.util.List<Object> patterns = new java.util.ArrayList<>();
+
+        public TuplePattern add(Object pattern) {
+            patterns.add(pattern);
+            return this;
+        }
+
+        public boolean test(Tuple tuple) {
+            if (tuple == null || tuple.size() != patterns.size()) {
+                return false;
+            }
+            for (int i = 0; i < patterns.size(); i++) {
+                Object p = patterns.get(i);
+                Object v = tuple.valueAt(i);
+                if (p == ANY) {
+                    continue;
+                }
+                if (p instanceof IntRange && v instanceof Number) {
+                    if (!((IntRange) p).contains(((Number) v).longValue())) {
+                        return false;
+                    }
+                } else if (p instanceof java.util.regex.Pattern && v instanceof CharSequence) {
+                    if (!((java.util.regex.Pattern) p).matcher((CharSequence) v).matches()) {
+                        return false;
+                    }
+                } else if (!java.util.Objects.equals(p, v)
+                        && !(p instanceof Number && v instanceof Number && ((Number) p).doubleValue() == ((Number) v).doubleValue())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /** the `$` of `a[0..<$]`: the length of the indexed dimension (array, collection, string, map) */
+    public static int lengthOf(Object indexed) {
+        if (indexed == null) {
+            throw new NullPointerException("`$` on null");
+        }
+        if (indexed.getClass().isArray()) {
+            return Array.getLength(indexed);
+        }
+        if (indexed instanceof Collection) {
+            return ((Collection<?>) indexed).size();
+        }
+        if (indexed instanceof CharSequence) {
+            return ((CharSequence) indexed).length();
+        }
+        if (indexed instanceof Map) {
+            return ((Map<?, ?>) indexed).size();
+        }
+        throw new IllegalArgumentException("`$` is not defined for " + indexed.getClass().getName());
+    }
+
+    /** `require(cond, "message")`: an argument or state precondition; fails with an IllegalArgumentException */
+    public static void require(boolean condition, String message) {
+        if (!condition) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    public static void require(boolean condition) {
+        if (!condition) {
+            throw new IllegalArgumentException("requirement failed");
+        }
+    }
+
+    /** `1..9 step 2` */
+    public static IntRange rangeStep(IntRange range, int step) {
+        return net.hl.lang.defaults.SteppedIntRange.step(range, step);
+    }
+
+    /** `1..9 count 3` */
+    public static IntRange rangeCount(IntRange range, int count) {
+        return net.hl.lang.defaults.SteppedIntRange.count(range, count);
+    }
+
+    /** `d"2026-12-23"` */
+    public static java.time.LocalDate dateLiteral(String s) {
+        return java.time.LocalDate.parse(s);
+    }
+
+    /** `t"10:30"` */
+    public static java.time.LocalTime timeLiteral(String s) {
+        return java.time.LocalTime.parse(s);
+    }
+
+    /** `p"[0-9]+"`: a regex; `case p"[0-9]+" ->` matches a string subject as a whole */
+    public static java.util.regex.Pattern patternLiteral(String s) {
+        return java.util.regex.Pattern.compile(s);
+    }
+
+    /**
+     * `o.#("get" + name)(args)`: the explicit dynamic call. The method is looked up at run time by name and argument count
+     * (and argument types, loosely); a missing or ambiguous method is an error naming the call.
+     */
+    public static Object dynamicCall(Object target, String name, Object... args) {
+        if (target == null) {
+            throw new NullPointerException("dynamic call ." + name + " on null");
+        }
+        boolean isClass = target instanceof Class;
+        Class<?> c = isClass ? (Class<?>) target : target.getClass();
+        java.lang.reflect.Method found = null;
+        for (java.lang.reflect.Method m : c.getMethods()) {
+            if (!m.getName().equals(name) || m.getParameterCount() != args.length) {
+                continue;
+            }
+            boolean ok = true;
+            Class<?>[] pt = m.getParameterTypes();
+            for (int i = 0; i < pt.length && ok; i++) {
+                Class<?> p = pt[i].isPrimitive() ? java.lang.reflect.Array.get(java.lang.reflect.Array.newInstance(pt[i], 1), 0).getClass() : pt[i];
+                ok = args[i] == null || p.isInstance(args[i]) || (args[i] instanceof Number && Number.class.isAssignableFrom(p));
+            }
+            if (ok) {
+                found = m;
+                break;
+            }
+        }
+        if (found == null && args.length <= 1) {
+            // a property: `getName()` / `isName()` read the field `name`, `setName(v)` writes it
+            String prop = null;
+            boolean write = false;
+            if (name.length() > 3 && name.startsWith("get") && args.length == 0) {
+                prop = name.substring(3);
+            } else if (name.length() > 2 && name.startsWith("is") && args.length == 0) {
+                prop = name.substring(2);
+            } else if (name.length() > 3 && name.startsWith("set") && args.length == 1) {
+                prop = name.substring(3);
+                write = true;
+            }
+            if (prop != null) {
+                String field = Character.toLowerCase(prop.charAt(0)) + prop.substring(1);
+                try {
+                    java.lang.reflect.Field f = c.getField(field);
+                    if (write) {
+                        f.set(target, args[0]);
+                        return null;
+                    }
+                    return f.get(isClass ? null : target);
+                } catch (ReflectiveOperationException e) {
+                    // no such field either: the error below
+                }
+            }
+        }
+        if (found == null) {
+            throw new IllegalArgumentException("no method " + c.getName() + "." + name + " taking " + args.length + " argument(s)");
+        }
+        Class<?>[] want = found.getParameterTypes();
+        Object[] call = args.clone();
+        for (int i = 0; i < call.length; i++) {
+            if (call[i] instanceof Number) {
+                Number n = (Number) call[i];
+                Class<?> w = want[i];
+                if (w == long.class || w == Long.class) {
+                    call[i] = n.longValue();
+                } else if (w == int.class || w == Integer.class) {
+                    call[i] = n.intValue();
+                } else if (w == double.class || w == Double.class) {
+                    call[i] = n.doubleValue();
+                } else if (w == float.class || w == Float.class) {
+                    call[i] = n.floatValue();
+                } else if (w == short.class || w == Short.class) {
+                    call[i] = n.shortValue();
+                } else if (w == byte.class || w == Byte.class) {
+                    call[i] = n.byteValue();
+                }
+            }
+        }
+        try {
+            return found.invoke(isClass ? null : target, call);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            Throwable t = e.getCause();
+            if (t instanceof RuntimeException) {
+                throw (RuntimeException) t;
+            }
+            throw new RuntimeException(t);
+        } catch (IllegalAccessException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     public static String format(Object any) {
         if (any == null) {
             return "null";

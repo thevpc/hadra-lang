@@ -2925,6 +2925,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                 if (typeParams == null) {
                     log().jerror("X052", "class declaration", peek(), "invalid type parameters");
                 } else {
+                    classDef.setGenericVariables(typeParams.getItems().toArray(new HNTypeToken[0]));
                     classDef.setTypeParameters(typeParams.getItems().stream()
                             .map(HNTypeToken::getTypenameOrVar)
                             .toArray(JTypeNameOrVariable[]::new));
@@ -4786,7 +4787,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     }
                     try {
                         while (true) {
-                            matches.addAll(splitByBinaryOperator(parseExpressionSimple(), "|"));
+                            matches.addAll(splitByBinaryOperator(arrowAt >= 0 ? parseExpression(HParserOptions.caseLabelBeforeArrowOptions) : parseExpressionSimple(), "|"));
                             if (peek().id() == HTokenId.COMMA) {
                                 next();
                             } else {
@@ -4868,10 +4869,21 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     if (vn.isIdentifier()) {
                         psc.endToken = varName = next();
                     }
+                    HNode guard = null;
+                    if (peek().id() == HTokenId.KEYWORD_IF) {
+                        // `is Circle c if c.r > 0 -> …`
+                        next();
+                        guard = parseExpression();
+                        if (guard == null) {
+                            log().jerror("X176", "switch statement", peek(), "expected guard expression");
+                        }
+                    }
                     HNode stmt = _parseSwitch_parseCaseBody(psc, "is");
-                    jNodeHSwitch.add(new HNSwitch.SwitchIs(typeNames,
+                    HNSwitch.SwitchIs isBranch = new HNSwitch.SwitchIs(typeNames,
                             varName == null ? null : new HNDeclareTokenIdentifier(varName),
-                            psc.op, stmt, ss, psc.endToken));
+                            psc.op, stmt, ss, psc.endToken);
+                    isBranch.setGuard(guard);
+                    jNodeHSwitch.add(isBranch);
                 } else if (p.id() == HTokenId.KEYWORD_DEFAULT) {
                     next();
                     if (psc.defaultVisited) {

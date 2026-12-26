@@ -725,7 +725,7 @@ public class HEvaluator implements JEvaluator {
                 for (int i = 0; i < pp.length; i++) {
                     pp[i]=evaluate(n.getExpressions()[i],context);
                 }
-                return MessageFormat.format(n.getJavaMessageFormatString(),pp);
+                return net.hl.lang.HDefaults.interpolate(n.getJavaMessageFormatString(),pp);
             }
         }
         throw new JEvalException("Unable to evaluate " + ((HNode)node).id() + "@" + node.getClass().getSimpleName() + " : " + node);

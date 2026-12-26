@@ -184,9 +184,6 @@ public class HFactory implements JParserNodeFactory<HNode> {
             case HTokenId.EQ: {
                 return new HNAssign(o1, op, o2, nodeTokens.getStart(),nodeTokens.getEnd());
             }
-            case HTokenId.SEQ_MINUS_EQ: {
-                return createLambdaExpression(o1, op, o2, nodeTokens);
-            }
             case HTokenId.QUESTION2: {
                 return new HNOpCoalesce(o1, op, o2, nodeTokens.getStart(),nodeTokens.getEnd());
             }
@@ -206,7 +203,18 @@ public class HFactory implements JParserNodeFactory<HNode> {
                 return createDotMember(o1, op, o2, true,true,nodeTokens);
             }
         }
+        if (isRelational(op.image) && o1 instanceof HNOpBinaryCall && isRelational(((HNOpBinaryCall) o1).getName())) {
+            // `a < b <= c` is `a < b && b <= c` (§6.2): the middle operand is repeated, so it must be cheap and pure to be read twice
+            HNOpBinaryCall first = (HNOpBinaryCall) o1;
+            HNode middle = first.getRight();
+            HNOpBinaryCall second = new HNOpBinaryCall(op, middle.copy(), o2, middle.getStartToken(), nodeTokens.getEnd());
+            return new HNOpBinaryCall(HTokenUtils.createToken("&&"), first, second, nodeTokens.getStart(), nodeTokens.getEnd());
+        }
         return new HNOpBinaryCall(op, o1, o2, nodeTokens.getStart(),nodeTokens.getEnd());
+    }
+
+    private static boolean isRelational(String op) {
+        return "<".equals(op) || "<=".equals(op) || ">".equals(op) || ">=".equals(op);
     }
 
 //    public HNode createApplyUncheckedMember(HNode o1, JToken op, HNode o2, JNodeTokens nodeTokens) {
