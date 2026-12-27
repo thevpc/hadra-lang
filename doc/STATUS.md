@@ -451,3 +451,10 @@ type/function and `@immutable` they are accepted and not checked. The deep `@con
 
 - `hl --run app.hl -- alpha "b c"`: what follows `--` reaches `main(String[] args)` (`HOptions.programArgs`, `HLMain` cuts the command line at `--`;
   the in-JVM run passes them to `main`, the `NExec` path appends them to the command). `TestCommandLineRun.programArgumentsReachMain`.
+
+## 2026-12-27: a module folder as a project
+
+- Measured: `module.hl` (`def module "com.example:shop#1.0.0" { }`) + `src/main/hl/<pkg>/…` with `package` statements, an import across packages and a
+  `main` builds `target/hl/com.example-shop-1.0.0.jar`, runs through `hl --run <folder> -- args`, and the jar runs with
+  `java -cp jar:runtime com.example.Shop`. Not done: `Main-Class` in the manifest and a runnable (`java -jar`) jar that carries the runtime.
+  `TestCommandLineRun.aModuleFolderWithPackagesRuns`.
