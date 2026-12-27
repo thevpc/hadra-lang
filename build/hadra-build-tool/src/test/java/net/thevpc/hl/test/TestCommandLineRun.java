@@ -24,8 +24,13 @@ public class TestCommandLineRun {
     }
 
     private static HProject run(String stdoutHolder[], Path... files) throws Exception {
+        return run(stdoutHolder, java.util.Collections.<String>emptyList(), files);
+    }
+
+    private static HProject run(String stdoutHolder[], java.util.List<String> programArgs, Path... files) throws Exception {
         HL hl = HL.create();
         hl.setTask(HTask.RUN, true);
+        hl.setProgramArgs(programArgs);
         for (Path f : files) {
             hl.addSourceFile(f.toString());
         }
@@ -72,5 +77,16 @@ public class TestCommandLineRun {
         String[] out = new String[1];
         HProject p = run(out, a);
         Assertions.assertFalse(p.isSuccessful(), "an exception in the program is a failure");
+    }
+
+    @Test
+    public void programArgumentsReachMain() throws Exception {
+        Path dir = Files.createTempDirectory("hl-cli-args");
+        Path a = dir.resolve("args.hl");
+        Files.writeString(a, "@dialect prelude;\nfun void main(String[] args) {\n  println(\"n=\" + args.length);\n  for (String s : args) println(s);\n}\n");
+        String[] out = new String[1];
+        HProject p = run(out, java.util.Arrays.asList("alpha", "b c"), a);
+        Assertions.assertTrue(p.isSuccessful());
+        Assertions.assertTrue(out[0].contains("n=2") && out[0].contains("alpha") && out[0].contains("b c"), "got: " + out[0]);
     }
 }

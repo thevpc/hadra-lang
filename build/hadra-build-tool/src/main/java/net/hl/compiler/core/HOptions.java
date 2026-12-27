@@ -25,6 +25,8 @@ public abstract class HOptions<T extends HOptions> {
      * reported.
      */
     private boolean incremental = false;
+    /** the arguments the program receives in `main(String[] args)`: what follows `--` on the command line */
+    private java.util.List<String> programArgs = new java.util.ArrayList<>();
 
     public Set<String> getClassPath() {
         return Collections.unmodifiableSet(classpath);
@@ -41,6 +43,7 @@ public abstract class HOptions<T extends HOptions> {
         this.javaFolder = t.javaFolder;
         this.targetFolder = t.targetFolder;
         this.incremental = t.incremental;
+        this.programArgs = new java.util.ArrayList<>(t.programArgs);
         this.projectRoot = t.projectRoot;
         return (T) this;
     }
@@ -51,6 +54,15 @@ public abstract class HOptions<T extends HOptions> {
 
     public T setProjectRoot(String projectRoot) {
         this.projectRoot = projectRoot;
+        return (T) this;
+    }
+
+    public java.util.List<String> getProgramArgs() {
+        return programArgs;
+    }
+
+    public T setProgramArgs(java.util.List<String> programArgs) {
+        this.programArgs = new java.util.ArrayList<>(programArgs);
         return (T) this;
     }
 

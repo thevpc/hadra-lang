@@ -39,7 +39,7 @@ public class HStage11JavaRun extends AbstractHStage {
         if (jn.getOutputJarFile() != null) {
             try {
                 NExec.of()
-                        .command(jn.getOutputJarFile().getCanonicalPath())
+                        .command(buildCommand(jn.getOutputJarFile().getCanonicalPath(), options.getProgramArgs()))
                         .sleepDuration(NDuration.ofSeconds(1))
                         .err(NExecOutput.ofRedirect())
                         .failFast(true)
@@ -53,12 +53,19 @@ public class HStage11JavaRun extends AbstractHStage {
                 // no Nuts workspace resolves the jar (the tool was started with a plain `java -cp`): run it here, on this JVM's class path,
                 // which already carries the runtime library
                 LOG.log(java.util.logging.Level.INFO, "nuts could not run the jar ({0}); running it in this JVM", ex.getMessage());
-                runInProcess(project, jn.getOutputJarFile());
+                runInProcess(project, jn.getOutputJarFile(), options.getProgramArgs());
             }
         }
     }
 
-    private void runInProcess(HProject project, java.io.File jar) {
+    private static java.util.List<String> buildCommand(String jar, java.util.List<String> args) {
+        java.util.List<String> c = new java.util.ArrayList<>();
+        c.add(jar);
+        c.addAll(args);
+        return c;
+    }
+
+    private void runInProcess(HProject project, java.io.File jar, java.util.List<String> args) {
         try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar);
              java.net.URLClassLoader cl = new java.net.URLClassLoader(new java.net.URL[]{jar.toURI().toURL()}, getClass().getClassLoader())) {
             java.util.List<Class<?>> mains = new java.util.ArrayList<>();
@@ -83,7 +90,7 @@ public class HStage11JavaRun extends AbstractHStage {
             }
             Thread.currentThread().setContextClassLoader(cl);
             try {
-                mains.get(0).getMethod("main", String[].class).invoke(null, (Object) new String[0]);
+                mains.get(0).getMethod("main", String[].class).invoke(null, (Object) args.toArray(new String[0]));
             } catch (java.lang.reflect.InvocationTargetException ex) {
                 Throwable t = ex.getCause() == null ? ex : ex.getCause();
                 // keep the program's own frames: the ones below are this reflective call and the tool that started it

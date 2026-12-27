@@ -22,7 +22,15 @@ public class HLMain {
     String moduleCommand;
     java.util.List<String> moduleDirs = new java.util.ArrayList<>();
 
+    /** what follows `--`: the program's own arguments, kept out of the tool's command line */
+    private static final java.util.List<String> PROGRAM_ARGS = new java.util.ArrayList<>();
+
     public static void main(String[] args) {
+        int dd = java.util.Arrays.asList(args).indexOf("--");
+        if (dd >= 0) {
+            PROGRAM_ARGS.addAll(java.util.Arrays.asList(args).subList(dd + 1, args.length));
+            args = java.util.Arrays.copyOf(args, dd);
+        }
         NApplication.builder(args).run();
     }
 
@@ -67,6 +75,7 @@ public class HLMain {
     @NAppRun
     public void run() {
         hl = HL.create();
+        hl.setProgramArgs(PROGRAM_ARGS);
         NCmdLine cmdLine = parseCmdLine();
         if ("check".equals(moduleCommand)) {
             // `hl check --contracts <file>…`: the roles of the classes and the edges between roles

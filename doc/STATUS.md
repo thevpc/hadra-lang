@@ -446,3 +446,8 @@ type/function and `@immutable` they are accepted and not checked. The deep `@con
   `-Djeep.parse.snapshotLimit=N`); `HStage01Parser` reports `X404 … look for an unclosed parenthesis, bracket or brace`. That input now fails in
   about 2 s. A full suite run at a limit of 300,000 passed (390 tests), so no valid source in the corpus needs a third of the production limit.
 - Snippet `stdin` no longer calls `hasNext()` (the suite's standard input has data and the call blocks).
+
+## 2026-12-27: program arguments
+
+- `hl --run app.hl -- alpha "b c"`: what follows `--` reaches `main(String[] args)` (`HOptions.programArgs`, `HLMain` cuts the command line at `--`;
+  the in-JVM run passes them to `main`, the `NExec` path appends them to the command). `TestCommandLineRun.programArgumentsReachMain`.

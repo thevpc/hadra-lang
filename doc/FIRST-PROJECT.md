@@ -10,11 +10,15 @@ Without an installed Nuts workspace, run the tool from the build output:
 export JAVA_HOME=/usr/lib64/jvm/java-25-openjdk       # the build and the generated classes are Java 25
 H=<this repo>/build
 RT=~/.m2/repository/net/thevpc/hl/hadra-lang/1.2.0.0/hadra-lang-1.2.0.0.jar   # the runtime library you just installed (mvn install in lib/hadra-lang)
-CP="$RT:$H/hadra-build-tool/target/classes:$H/hl/target/classes:$H/hl/target/dependency/*"
+JP=~/.m2/repository/net/thevpc/jeep/jeep/1.2.9/jeep-1.2.9.jar
+CP="$RT:$JP:$H/hadra-build-tool/target/classes:$H/hl/target/classes:$H/hl/target/dependency/*"
 java -cp "$CP" net.thevpc.hl.build.HLMain --run hello.hl            # one file
 java -cp "$CP" net.thevpc.hl.build.HLMain --run model.hl store.hl main.hl   # several files: the root is the folder they share
 java -cp "$CP" net.thevpc.hl.build.HLMain --run .                    # a folder
+java -cp "$CP" net.thevpc.hl.build.HLMain --run app.hl -- alpha "b c"   # what follows -- is main(String[] args)
 ```
+
+The `target/dependency` folder of `build/hl` holds copies of the runtime and jeep jars that go stale after a rebuild: that is why `$RT` and `$JP` (from `mvn install`) come first.
 
 With a Nuts workspace that has `hl` installed this is `nuts hl --run …` (untested here: the workspace of this machine has no `hl`).
 Standard input works (`new Scanner(System.in)`; the dialect spells `System.in` as `HDefaults.stdin()` because `in` is an operator word) and `System.exit(n)` exits with `n`. Exit code `0` is success, `201` a compilation error or a program that threw. A crash prints the program's own stack frames and `RJ03`.
@@ -53,6 +57,7 @@ or a name declared twice, is not followed.
 
 - A lambda with no target type: `val f = (Int a) -> a;` is refused; declare `Function<Int,Int> f = a -> a;`.
 - Flow-sensitive null safety beyond the textual rules above.
+- Program arguments are forwarded (`-- a b`), but only on the in-JVM run path and through `NExec` when a Nuts workspace resolves the jar (the latter is untested here).
 - Running a project that has Maven/Nuts dependencies through the plain `java -cp` path: the in-JVM run only has this tool's class path.
 - `hl` as an installed command, jar packaging for distribution and fetching a syntax pack by Nuts coordinate were not exercised (no `hl` in the
   Nuts workspace of this machine).
