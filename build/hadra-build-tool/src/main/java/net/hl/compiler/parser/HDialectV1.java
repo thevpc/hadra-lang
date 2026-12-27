@@ -284,7 +284,9 @@ public final class HDialectV1 {
         qualifiedConstructors(toks, headerEnd, edits);
         callStyleAnonymousClasses(toks, headerEnd, edits);
         javaArrayCreation(toks, headerEnd, text, edits);
+        arrayDeclarators(toks, headerEnd, text, edits);
         javaPatterns(toks, headerEnd, edits);
+        matrixLiterals(toks, headerEnd, edits);
         mapLiterals(toks, headerEnd, edits);
         immutabilityAnnotations(toks, headerEnd, edits);
         swapStatements(toks, headerEnd, text, edits);
@@ -294,6 +296,9 @@ public final class HDialectV1 {
         indexPlaceholders(toks, headerEnd, text, edits);
         tupleTypes(toks, headerEnd, text, edits);
         userOperators(toks, headerEnd, text, edits);
+        standardInput(toks, headerEnd, edits);
+        immutableTypes(toks, headerEnd, text);
+        deepConst(toks, headerEnd);
         nullSafety(toks, headerEnd, text);
         receiverLambdas(toks, headerEnd, text, edits);
         for (int i = 0; i < toks.size(); i++) {
@@ -614,8 +619,21 @@ public final class HDialectV1 {
             if (t.word && PRIMITIVE.containsKey(t.text) && (prev == null || !prev.text.equals("."))) {
                 // `Double.parseDouble(s)`, `Int.MAX_VALUE`: a type used as a qualifier is the class
                 boolean qualifier = next != null && next.text.equals(".");
-                edit(edits, t.start, t.end, angle > 0 || qualifier ? BOXED.get(t.text) : PRIMITIVE.get(t.text));
+                // `Int?` may be null, so it is the box; `Int!` and a plain `Int` are the value (decision 7.4), except as a type argument
+                boolean nullable = next != null && next.text.equals("?") && next.start == t.end
+                        && i + 2 < toks.size() && !toks.get(i + 2).text.equals(".") && !toks.get(i + 2).text.equals("?") && !toks.get(i + 2).text.equals(":");
+                boolean nonNull = next != null && next.text.equals("!") && next.start == t.end
+                        && i + 2 < toks.size() && !toks.get(i + 2).text.equals("=") && !toks.get(i + 2).text.equals(".");
+                edit(edits, t.start, t.end, angle > 0 || qualifier || nullable ? BOXED.get(t.text) : PRIMITIVE.get(t.text));
+                if (nonNull) {
+                    edit(edits, next.start, next.end, "");
+                    i++;
+                }
                 continue;
+            }
+            if (t.text.equals("!") && prev != null && prev.end == t.start && prev.word && Character.isUpperCase(prev.text.charAt(0))
+                    && !PRIMITIVE.containsKey(prev.text) && next != null && next.word && !next.text.equals("is") && !next.text.equals("in")) {
+                edit(edits, t.start, t.end, "");// `String! s`: explicit non-null, nullability is not checked yet
             }
             if (t.text.equals("?") && prev != null && prev.end == t.start && (prev.word && Character.isUpperCase(prev.text.charAt(0))
                     || prev.text.equals(">") || prev.text.equals("]"))
@@ -1858,10 +1876,84 @@ public final class HDialectV1 {
                 }
                 edit(edits, toks.get(close).start, toks.get(close).end, "])");
                 i = close;
-            } else if (filled == dims) {
+            } else if (filled == dims && (PRIMITIVE.containsValue(type) || PRIMITIVE.containsKey(type))) {
                 edit(edits, n.start, toks.get(i + 1).start, "");
                 edit(edits, toks.get(lastClose).start, toks.get(lastClose).end, "]()");
                 i = lastClose;
+            } else if (filled == dims && dims <= 3) {
+                // `String[2]()` would be an index of the name `String`: a reference element type goes through reflection, which javac checks as a cast
+                StringBuilder arr = new StringBuilder();
+                StringBuilder sizes = new StringBuilder();
+                for (int d = 0; d < dims; d++) {
+                    arr.append("[]");
+                }
+                int at = k - 1;
+                List<String> parts = new ArrayList<>();
+                int cursor = i + 1 + (q - i);
+                for (int m = q + 1; m < k; m++) {
+                    if (toks.get(m).text.equals("[")) {
+                        int c = matchingKind(toks, m);
+                        parts.add(text.substring(toks.get(m).end, toks.get(c).start));
+                        m = c;
+                    }
+                }
+                String raw = type.indexOf('<') > 0 ? type.substring(0, type.indexOf('<')) : type;
+                edit(edits, n.start, toks.get(lastClose).end,
+                        "((" + type + arr + ") java.lang.reflect.Array.newInstance(" + raw + ".class, " + String.join(", ", parts) + "))");
+                i = lastClose;
+            }
+        }
+    }
+
+    /**
+     * Array declarators (HL-DIALECT-V1-DECISIONS row 3): `int[] x(1,2,3);` declares and initializes with the elements, `int[3] x(0);` fills
+     * and `int[3] x;` allocates. A dimension present means the single argument is a fill value; absent, the arguments are the elements.
+     */
+    /** a one-dimension array of `size`: `int[3]()` for a primitive, reflection for a reference type (`String[3]()` would index the name `String`) */
+    private static String newArrayText(String type, String size) {
+        if (PRIMITIVE.containsValue(type)) {
+            return type + "[" + size + "]()";
+        }
+        String raw = type.indexOf('<') > 0 ? type.substring(0, type.indexOf('<')) : type;
+        return "((" + type + "[]) java.lang.reflect.Array.newInstance(" + raw + ".class, " + size + "))";
+    }
+
+    private static void arrayDeclarators(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        for (int i = 0; i + 4 < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (!t.word || t.start < headerEnd || !(PRIMITIVE.containsValue(t.text) || Character.isUpperCase(t.text.charAt(0)))) {
+                continue;
+            }
+            if (i > 0 && !List.of(";", "{", "}").contains(toks.get(i - 1).text)) {
+                continue;
+            }
+            if (!toks.get(i + 1).text.equals("[")) {
+                continue;
+            }
+            int c = matchingKind(toks, i + 1);
+            if (c < 0 || c + 2 >= toks.size() || !toks.get(c + 1).word || toks.get(c + 1).text.equals("is")) {
+                continue;
+            }
+            Tok name = toks.get(c + 1);
+            Tok next = toks.get(c + 2);
+            boolean dim = c > i + 2;
+            String type = PRIMITIVE.containsKey(t.text) ? PRIMITIVE.get(t.text) : t.text;// `Int[] a(1,2)` is an `int[]`
+            String dimText = dim ? text.substring(toks.get(i + 1).end, toks.get(c).start) : "";
+            if (next.text.equals("(")) {
+                int close = matching(toks, c + 2);
+                if (close < 0 || close + 1 >= toks.size() || !toks.get(close + 1).text.equals(";")) {
+                    continue;
+                }
+                String args = text.substring(next.end, toks.get(close).start);
+                if (dim) {
+                    edit(edits, t.start, toks.get(close + 1).end, type + "[] " + name.text + " = " + newArrayText(type, dimText) + "; java.util.Arrays.fill(" + name.text + ", " + args + ");");
+                } else {
+                    edit(edits, t.start, toks.get(close + 1).end, type + "[] " + name.text + " = ((" + type + "[]) [" + args + "]);");
+                }
+                i = close + 1;
+            } else if (dim && next.text.equals(";")) {
+                edit(edits, t.start, next.end, type + "[] " + name.text + " = " + newArrayText(type, dimText) + ";");
+                i = c + 2;
             }
         }
     }
@@ -2245,6 +2337,74 @@ public final class HDialectV1 {
      * written like a call and followed by a body. Only after `= return ( , -> ?` or a `:` that is not a class header's, so a class declaration, a
      * method declaration or a construct's block is never taken for one.
      */
+    /**
+     * The matrix literal `[1, 2 ; 3, 4]` (decisions §13) is the array of rows `[[1, 2], [3, 4]]`: a `;` directly inside a list literal ends a row.
+     * A `[` that follows an operand is an index and a `;` nested in parentheses, braces or inner brackets belongs to them.
+     */
+    private static void matrixLiterals(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        List<String> notOperand = java.util.Arrays.asList("return", "in", "is", "case", "if", "while", "else", "yield", "throw", "step", "count");
+        for (int k = 0; k < toks.size(); k++) {
+            Tok open = toks.get(k);
+            if (!open.text.equals("[") || open.start < headerEnd) {
+                continue;
+            }
+            Tok prev = k > 0 ? toks.get(k - 1) : null;
+            if (prev != null && (prev.word && !notOperand.contains(prev.text) || prev.text.equals(")") || prev.text.equals("]") || prev.text.equals("}"))) {
+                continue;
+            }
+            int close = matchingKind(toks, k);
+            if (close < 0) {
+                continue;
+            }
+            List<Integer> rows = new ArrayList<>();
+            int depth = 0;
+            for (int m = k + 1; m < close; m++) {
+                String x = toks.get(m).text;
+                if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                    depth++;
+                } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                    depth--;
+                } else if (x.equals(";") && depth == 0) {
+                    rows.add(m);
+                }
+            }
+            if (rows.isEmpty()) {
+                continue;
+            }
+            edit(edits, open.start, open.end, "[[");
+            for (int m : rows) {
+                edit(edits, toks.get(m).start, toks.get(m).end, "],[");
+            }
+            edit(edits, toks.get(close).start, toks.get(close).end, "]]");
+        }
+    }
+
+    /** true when the innermost unclosed `{` before token `at` opens an enum body */
+    private static boolean insideEnumBody(List<Tok> toks, int at) {
+        int depth = 0;
+        for (int k = at; k >= 0; k--) {
+            String x = toks.get(k).text;
+            if (x.equals("}")) {
+                depth++;
+            } else if (x.equals("{")) {
+                if (depth == 0) {
+                    for (int h = k - 1; h >= 0; h--) {
+                        String y = toks.get(h).text;
+                        if (y.equals(";") || y.equals("{") || y.equals("}")) {
+                            return false;
+                        }
+                        if (toks.get(h).word && y.equals("enum")) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                depth--;
+            }
+        }
+        return false;
+    }
+
     private static void callStyleAnonymousClasses(List<Tok> toks, int headerEnd, List<String[]> edits) {
         for (int i = 1; i + 3 < toks.size(); i++) {
             Tok n = toks.get(i);
@@ -2295,6 +2455,9 @@ public final class HDialectV1 {
                     k--;
                 }
                 exprPosition = !header;
+            }
+            if (exprPosition && prev.text.equals(",") && insideEnumBody(toks, first - 1)) {
+                continue;// `ADD("+") { … }, MUL("*") { … }`: a constant with a body, not an anonymous class
             }
             if (!exprPosition || toks.get(first - 1).word && (prev.text.equals("class") || prev.text.equals("fun") || prev.text.equals("new"))) {
                 continue;
@@ -3507,6 +3670,301 @@ public final class HDialectV1 {
      * nullable, and `x = null` for a name declared exactly once in the file with a non-nullable type. A `T?` name declared once and dereferenced with `.` before any test of it in the text is refused too
      * (a textual approximation of flow typing). Violations are `HL-E-NULL`.
      */
+    /**
+     * `@const` is deep (decisions 7.2): beside being final, the declared type must not be one the library defines as mutable. `@const List<Int> xs`,
+     * `@const Int[] a` and `@const StringBuilder b` are refused (`HL-E-CONST`); `@const var x = …` has no written type and is not judged here.
+     */
+    private static void deepConst(List<Tok> toks, int headerEnd) {
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok at = toks.get(i);
+            Tok name = toks.get(i + 1);
+            if (!at.text.equals("@") || at.start < headerEnd || !name.word || name.start != at.end || !name.text.equals("const")) {
+                continue;
+            }
+            int j = i + 2;
+            while (j + 1 < toks.size() && toks.get(j).text.equals("@") && toks.get(j + 1).word) {
+                j += 2;
+            }
+            if (j < toks.size() && toks.get(j).word && List.of("type", "class", "interface", "enum", "fun", "def", "abstract", "var").contains(toks.get(j).text)) {
+                continue;
+            }
+            int m = j;
+            int angle = 0;
+            while (m < toks.size()) {
+                String x = toks.get(m).text;
+                if (x.equals("<")) {
+                    angle++;
+                } else if (x.equals(">")) {
+                    angle--;
+                } else if (angle == 0 && (x.equals("=") || x.equals(";") || x.equals("(") || x.equals("{") || x.equals(")") || x.equals(","))) {
+                    break;
+                }
+                m++;
+            }
+            if (m - 1 <= j || m >= toks.size() || !toks.get(m - 1).word) {
+                continue;
+            }
+            for (int q = j; q < m - 1; q++) {
+                Tok t = toks.get(q);
+                if (t.word && MUTABLE_TYPES.contains(t.text) && !(q > j && toks.get(q - 1).text.equals("."))
+                        || t.text.equals("[") && q + 1 < m && toks.get(q + 1).text.equals("]")) {
+                    throw new IllegalStateException("HL-E-CONST: `" + toks.get(m - 1).text + "` is @const but its type `" + (t.word ? t.text : "array")
+                            + "` is mutable; use an immutable type or @final");
+                }
+            }
+        }
+    }
+
+    private static final Set<String> MUTABLE_TYPES = new HashSet<>(java.util.Arrays.asList("List", "ArrayList", "LinkedList", "Map", "HashMap", "TreeMap",
+            "LinkedHashMap", "Set", "HashSet", "TreeSet", "LinkedHashSet", "Collection", "Queue", "Deque", "ArrayDeque", "StringBuilder", "StringBuffer", "Date"));
+
+    /** `System.in` is `HDefaults.stdin()`: `in` is the membership operator, which the parser does not take as a member name after a dot */
+    private static void standardInput(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 2; i < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (t.start < headerEnd || !t.text.equals("in") || !toks.get(i - 1).text.equals(".") || !toks.get(i - 2).word || !toks.get(i - 2).text.equals("System")
+                    || i >= 3 && toks.get(i - 3).text.equals(".")) {
+                continue;
+            }
+            if (i + 1 < toks.size() && toks.get(i + 1).text.equals("(")) {
+                continue;
+            }
+            edit(edits, toks.get(i - 2).start, t.end, "net.hl.lang.HDefaults.stdin()");
+        }
+    }
+
+    /**
+     * `@immutable` (and `@value`, which implies it) on a class is checked: every field is final (a constructor parameter is one only while no
+     * method assigns it), no method assigns a field, and no field has a type the library defines as mutable (arrays, `List`, `Map`, `Set`,
+     * `StringBuilder`, `Date`…). Textual, like the null checks: it reads the class as written, so it is a safety net and not a proof.
+     */
+    private static void immutableTypes(List<Tok> toks, int headerEnd, String text) {
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            Tok at = toks.get(i);
+            Tok name = toks.get(i + 1);
+            if (!at.text.equals("@") || at.start < headerEnd || !name.word || name.start != at.end
+                    || !(name.text.equals("immutable") || name.text.equals("value"))) {
+                continue;
+            }
+            int j = i + 2;
+            while (j + 1 < toks.size() && toks.get(j).text.equals("@") && toks.get(j + 1).word) {
+                j += 2;
+                if (j < toks.size() && toks.get(j).text.equals("(")) {
+                    int c = matching(toks, j);
+                    j = c < 0 ? toks.size() : c + 1;
+                }
+            }
+            if (j < toks.size() && toks.get(j).word && toks.get(j).text.equals("type")) {
+                j++;
+            }
+            if (j + 1 >= toks.size() || !toks.get(j).word || !toks.get(j).text.equals("class")) {
+                continue;
+            }
+            String cls = toks.get(j + 1).text;
+            int k = j + 2;
+            List<String> fields = new ArrayList<>();
+            if (k < toks.size() && toks.get(k).text.equals("<")) {
+                int depth = 0;
+                for (; k < toks.size(); k++) {
+                    if (toks.get(k).text.equals("<")) {
+                        depth++;
+                    } else if (toks.get(k).text.equals(">") && --depth == 0) {
+                        k++;
+                        break;
+                    }
+                }
+            }
+            if (k < toks.size() && toks.get(k).text.equals("(")) {
+                int close = matching(toks, k);
+                if (close < 0) {
+                    continue;
+                }
+                int from = k + 1;
+                int depth = 0;
+                for (int m = k + 1; m <= close; m++) {
+                    String x = toks.get(m).text;
+                    if (x.equals("<") || x.equals("(") || x.equals("[")) {
+                        depth++;
+                    } else if (x.equals(">") || x.equals("]") || (x.equals(")") && m != close)) {
+                        depth--;
+                    } else if (depth == 0 && (x.equals(",") || m == close)) {
+                        if (m > from) {
+                            requireImmutableType(cls, toks.get(m - 1).text, toks, from, m - 2);
+                            fields.add(toks.get(m - 1).text);
+                        }
+                        from = m + 1;
+                    }
+                }
+                k = close + 1;
+            }
+            while (k < toks.size() && !toks.get(k).text.equals("{") && !toks.get(k).text.equals(";")) {
+                if (toks.get(k).text.equals("(")) {
+                    int c = matching(toks, k);
+                    k = c < 0 ? toks.size() : c;
+                }
+                k++;
+            }
+            if (k >= toks.size() || !toks.get(k).text.equals("{")) {
+                continue;
+            }
+            int end = matchingKind(toks, k);
+            if (end < 0) {
+                continue;
+            }
+            // fields of the body: statements at depth 1 that are not members with their own parentheses or braces
+            int depth = 0;
+            int stmt = k + 1;
+            for (int m = k + 1; m < end; m++) {
+                String x = toks.get(m).text;
+                if (x.equals("{") || x.equals("(") || x.equals("[")) {
+                    depth++;
+                } else if (x.equals("}") || x.equals(")") || x.equals("]")) {
+                    depth--;
+                    if (depth == 0 && x.equals("}")) {
+                        stmt = m + 1;
+                    }
+                } else if (depth == 0 && (x.equals(";") || x.equals("=") && !toks.get(m - 1).text.matches("[=!<>+\\-*/%&|^]"))) {
+                    // a field declaration `[@ann]* Type name` ending at `;` or `=` (a member with `(` before it is a function and has no `=` here)
+                    boolean member = false;
+                    boolean fin = false;
+                    int first = stmt;
+                    for (int q = stmt; q < m; q++) {
+                        Tok tq = toks.get(q);
+                        if (tq.text.equals("(")) {
+                            member = true;
+                        }
+                        if (tq.word && List.of("fun", "def", "type", "class", "interface", "enum", "static").contains(tq.text) && !(q > 0 && toks.get(q - 1).text.equals("."))) {
+                            member = true;
+                        }
+                        if (tq.word && q > 0 && toks.get(q - 1).text.equals("@") && List.of("final", "val", "const", "readonly").contains(tq.text)) {
+                            fin = true;
+                        }
+                    }
+                    if (!member && m - 1 > stmt && toks.get(m - 1).word) {
+                        int nameIdx = m - 1;
+                        int ty = stmt;
+                        while (ty < nameIdx && (toks.get(ty).text.equals("@") || ty > 0 && toks.get(ty - 1).text.equals("@") && toks.get(ty).word)) {
+                            ty++;
+                        }
+                        if (ty < nameIdx) {
+                            String fname = toks.get(nameIdx).text;
+                            if (!fin) {
+                                throw new IllegalStateException("HL-E-IMMUTABLE: field `" + fname + "` of the @immutable class " + cls + " must be final; write @final");
+                            }
+                            requireImmutableType(cls, fname, toks, ty, nameIdx - 1);
+                            fields.add(fname);
+                        }
+                    }
+                    if (x.equals(";")) {
+                        stmt = m + 1;
+                    } else {
+                        // skip the initializer up to its `;`
+                        while (m < end && !(toks.get(m).text.equals(";") && depth == 0)) {
+                            String y = toks.get(m).text;
+                            if (y.equals("{") || y.equals("(") || y.equals("[")) {
+                                depth++;
+                            } else if (y.equals("}") || y.equals(")") || y.equals("]")) {
+                                depth--;
+                            }
+                            m++;
+                        }
+                        stmt = m + 1;
+                    }
+                }
+            }
+            // assignments to a field inside the body (methods): `x = …`, `x += …`, `x++`, `this.x = …`
+            for (int m = k + 1; m + 1 < end; m++) {
+                Tok f = toks.get(m);
+                if (!f.word || !fields.contains(f.text)) {
+                    continue;
+                }
+                Tok prev = toks.get(m - 1);
+                Tok nx = toks.get(m + 1);
+                boolean viaThis = prev.text.equals(".") && m >= 2 && toks.get(m - 2).text.equals("this");
+                if (prev.text.equals(".") && !viaThis || prev.word && !List.of("return", "else", "yield", "throw").contains(prev.text)) {
+                    continue;// `a.x = …` is another object's field and `Int x = …` declares a local
+                }
+                boolean assigns = nx.text.equals("=") && !(m + 2 < toks.size() && toks.get(m + 2).text.equals("="))
+                        || nx.text.matches("[-+*/%&|^]") && m + 2 < toks.size() && toks.get(m + 2).text.equals("=") && toks.get(m + 2).start == nx.end
+                        || nx.text.equals("++") || nx.text.equals("--") || prev.text.equals("++") || prev.text.equals("--")
+                        || (nx.text.equals("+") || nx.text.equals("-")) && m + 2 < toks.size() && toks.get(m + 2).text.equals(nx.text) && toks.get(m + 2).start == nx.end
+                        || (prev.text.equals("+") || prev.text.equals("-")) && m >= 2 && toks.get(m - 2).text.equals(prev.text) && toks.get(m - 2).end == prev.start;
+                boolean inFunction = false;
+                int dd = 0;
+                for (int q = m; q > k; q--) {
+                    String y = toks.get(q).text;
+                    if (y.equals("}")) {
+                        dd++;
+                    } else if (y.equals("{")) {
+                        if (dd == 0) {
+                            inFunction = true;
+                            break;
+                        }
+                        dd--;
+                    }
+                }
+                if (assigns && inFunction) {
+                    throw new IllegalStateException("HL-E-IMMUTABLE: `" + f.text + "` is a field of the @immutable class " + cls + " and cannot be assigned; return a new "
+                            + cls + " instead");
+                }
+            }
+        }
+    }
+
+    private static void requireImmutableType(String cls, String field, List<Tok> toks, int from, int to) {
+        for (int q = from; q <= to && q < toks.size(); q++) {
+            Tok t = toks.get(q);
+            if (t.word && MUTABLE_TYPES.contains(t.text) && !(q > from && toks.get(q - 1).text.equals("."))
+                    || t.text.equals("[") && q + 1 <= to && toks.get(q + 1).text.equals("]")) {
+                throw new IllegalStateException("HL-E-IMMUTABLE: `" + field + "` of the @immutable class " + cls + " has the mutable type `" + (t.word ? t.text : "array")
+                        + "`; copy it into an immutable value (List.copyOf) or make the class mutable");
+            }
+        }
+    }
+
+    /**
+     * `if (x == null) <body>` with `x == null` as the whole condition, a body that neither returns, throws, breaks nor continues and no
+     * `else`: the test proves nothing about the code after it. `q` is the index of `x`.
+     */
+    private static boolean testIsOnlyNullBranch(List<Tok> toks, int q) {
+        int n = toks.size();
+        if (q < 2 || q + 4 >= n || !toks.get(q - 1).text.equals("(") || !toks.get(q - 2).word || !toks.get(q - 2).text.equals("if")) {
+            return false;
+        }
+        // `==` is one token or two
+        int k = q + 1;
+        if (toks.get(k).text.equals("==")) {
+            k++;
+        } else if (toks.get(k).text.equals("=") && toks.get(k + 1).text.equals("=")) {
+            k += 2;
+        } else {
+            return false;
+        }
+        if (k + 1 >= n || !toks.get(k).text.equals("null") || !toks.get(k + 1).text.equals(")")) {
+            return false;
+        }
+        int bodyStart = k + 2;
+        int bodyEnd;
+        if (toks.get(bodyStart).text.equals("{")) {
+            bodyEnd = matchingKind(toks, bodyStart);
+        } else {
+            bodyEnd = bodyStart;
+            while (bodyEnd < n && !toks.get(bodyEnd).text.equals(";")) {
+                bodyEnd++;
+            }
+        }
+        if (bodyEnd < 0 || bodyEnd >= n) {
+            return false;
+        }
+        for (int m = bodyStart; m <= bodyEnd; m++) {
+            Tok t = toks.get(m);
+            if (t.word && List.of("return", "throw", "break", "continue", "yield").contains(t.text)) {
+                return false;
+            }
+        }
+        return !(bodyEnd + 1 < n && toks.get(bodyEnd + 1).word && toks.get(bodyEnd + 1).text.equals("else"));
+    }
+
     private static void nullSafety(List<Tok> toks, int headerEnd, String text) {
         boolean on = false;
         for (int i = 0; i + 3 < toks.size(); i++) {
@@ -3601,6 +4059,9 @@ public final class HDialectV1 {
                 Tok nx = toks.get(q + 1);
                 if (nx.text.equals("=") || nx.text.equals("!") || pv.text.equals("=") || pv.text.equals("!") || nx.text.equals("is") && nx.word
                         || nx.text.equals("?") && toks.get(q + 2).text.equals("?")) {
+                    if (testIsOnlyNullBranch(toks, q)) {
+                        continue;// `if (x == null) { log(); }`: nothing leaves, so x is still unknown after it
+                    }
                     guarded = true;
                 } else if (nx.text.equals(".") && !pv.text.equals(".") && !toks.get(q + 2).text.equals(".") && !guarded && t.start >= headerEnd) {
                     throw new IllegalStateException("HL-E-NULL: `" + t.text + "` may be null here: test it first (`if (" + t.text + " != null)`) or use `" + t.text + "?.`");

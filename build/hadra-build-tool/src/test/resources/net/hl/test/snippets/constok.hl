@@ -1,0 +1,6 @@
+@dialect prelude;
+@const Int k = 3;
+@const String s = "a";
+fun Int f() { @const Int q = 2; return q + k; }
+println(f());
+println(s);

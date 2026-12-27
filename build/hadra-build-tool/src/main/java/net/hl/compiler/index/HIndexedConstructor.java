@@ -49,7 +49,10 @@ public class HIndexedConstructor implements HIndexedElement{
         returnType=declaringType;
         this.annotations = m.getAnnotations().stream().map(AnnInfo::new).toArray(AnnInfo[]::new);
         parameterNames=m.getArgNames();
-        parameterTypes= Arrays.stream(m.getArgTypes()).map(JType::getName).toArray(String[]::new);
+        // the generic signature keeps a class variable (`Box<T>(T v)` is `T`), the raw one erases it to Object
+        JType[] declared = m instanceof net.thevpc.jeep.JRawConstructor && ((net.thevpc.jeep.JRawConstructor) m).getGenericSignature() != null
+                ? ((net.thevpc.jeep.JRawConstructor) m).getGenericSignature().argTypes() : m.getArgTypes();
+        parameterTypes= Arrays.stream(declared).map(JType::getName).toArray(String[]::new);
         imports= new String[0];
         signature=JNameSignature.of(name,parameterTypes);
         this.source=source;

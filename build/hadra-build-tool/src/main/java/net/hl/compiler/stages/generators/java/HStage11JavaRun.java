@@ -48,7 +48,59 @@ public class HStage11JavaRun extends AbstractHStage {
                 return;
             } catch (IOException ex) {
                 project.log().jerror("RJ01", "run", null, "error executing jar", ex);
+                return;
+            } catch (RuntimeException ex) {
+                // no Nuts workspace resolves the jar (the tool was started with a plain `java -cp`): run it here, on this JVM's class path,
+                // which already carries the runtime library
+                LOG.log(java.util.logging.Level.INFO, "nuts could not run the jar ({0}); running it in this JVM", ex.getMessage());
+                runInProcess(project, jn.getOutputJarFile());
             }
+        }
+    }
+
+    private void runInProcess(HProject project, java.io.File jar) {
+        try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar);
+             java.net.URLClassLoader cl = new java.net.URLClassLoader(new java.net.URL[]{jar.toURI().toURL()}, getClass().getClassLoader())) {
+            java.util.List<Class<?>> mains = new java.util.ArrayList<>();
+            for (java.util.Enumeration<java.util.jar.JarEntry> en = jf.entries(); en.hasMoreElements(); ) {
+                String n = en.nextElement().getName();
+                if (n.endsWith(".class") && !n.contains("$") && !n.startsWith("META-INF")) {
+                    Class<?> c = cl.loadClass(n.substring(0, n.length() - 6).replace('/', '.'));
+                    try {
+                        java.lang.reflect.Method m = c.getMethod("main", String[].class);
+                        if (java.lang.reflect.Modifier.isStatic(m.getModifiers())) {
+                            mains.add(c);
+                        }
+                    } catch (NoSuchMethodException ignore) {
+                        // not an entry point
+                    }
+                }
+            }
+            if (mains.size() != 1) {
+                project.log().jerror("RJ02", "run", null, mains.isEmpty() ? "no class with a main method in " + jar.getName()
+                        : "several classes have a main method (" + mains + "); run the jar with `java -cp` and name one");
+                return;
+            }
+            Thread.currentThread().setContextClassLoader(cl);
+            try {
+                mains.get(0).getMethod("main", String[].class).invoke(null, (Object) new String[0]);
+            } catch (java.lang.reflect.InvocationTargetException ex) {
+                Throwable t = ex.getCause() == null ? ex : ex.getCause();
+                // keep the program's own frames: the ones below are this reflective call and the tool that started it
+                StackTraceElement[] st = t.getStackTrace();
+                int keep = st.length;
+                for (int i = 0; i < st.length; i++) {
+                    if (st[i].getClassName().equals(getClass().getName())) {
+                        keep = i;
+                        break;
+                    }
+                }
+                t.setStackTrace(java.util.Arrays.copyOf(st, keep));
+                t.printStackTrace();
+                project.log().jerror("RJ03", "run", null, "the program failed: " + t);
+            }
+        } catch (Exception ex) {
+            project.log().jerror("RJ01", "run", null, "error executing jar", ex);
         }
     }
 

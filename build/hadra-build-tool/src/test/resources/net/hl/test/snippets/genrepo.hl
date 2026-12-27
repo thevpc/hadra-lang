@@ -1,0 +1,21 @@
+@dialect prelude;
+import java.util.*;
+
+type interface Repo<T> { fun void add(T t); fun List<T> all(); fun Int size() -> all().size(); }
+type class MemRepo<T>() : Repo<T> {
+  List<T> items = new ArrayList<T>();
+  fun void add(T t) { items.add(t); }
+  fun List<T> all() -> items;
+}
+type class Item(String name, Int qty, Double price) {
+  fun Double value() -> qty * price;
+}
+fun Double totalValue(Repo<Item> r) { Double t = 0; for (Item i : r.all()) t += i.value(); return t; }
+var r = new MemRepo<Item>();
+r.add(Item("a", 2, 1.5)); r.add(Item("b", 3, 2.0));
+println(r.size());
+println(totalValue(r));
+var names = r.all().stream().map(i -> i.name).toList();
+println(names);
+var big = r.all().stream().filter(i -> i.qty > 2).count();
+println(big);

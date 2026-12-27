@@ -1,0 +1,12 @@
+@dialect prelude;
+import java.util.*;
+
+type enum Color { RED, GREEN, BLUE }
+fun String describe(Color c) {
+  switch (c) { case RED -> { return "r"; } case GREEN -> { return "g"; } default -> { return "other"; } }
+}
+for (Color c : Color.values()) println(c + ":" + describe(c) + ":" + c.ordinal());
+var m = new EnumMap<Color,Integer>(Color.class);
+m.put(Color.BLUE, 3); println(m);
+try { Object o = null; o.toString(); } catch (NullPointerException e) { println("npe"); } finally { println("fin"); }
+try { throw new IllegalStateException("boom"); } catch (Exception e) { println(e.getMessage()); }

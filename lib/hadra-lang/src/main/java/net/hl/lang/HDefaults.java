@@ -16,6 +16,11 @@ public class HDefaults {
      * `$"a ${x} b"`: the interpolated string. The pattern keeps the shape the compiler writes (`{0}` for the n-th value, `'{'` for a
      * literal brace, `''` for a quote) but values are written as `String.valueOf` says: no grouping separators, no locale.
      */
+    /** `System.in`: `in` is an operator word of the language, so the dialect spells the standard input as this call */
+    public static java.io.InputStream stdin() {
+        return System.in;
+    }
+
     public static String interpolate(String pattern, Object... values) {
         StringBuilder sb = new StringBuilder();
         int i = 0;

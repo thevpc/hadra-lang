@@ -1,0 +1,9 @@
+@dialect prelude;
+Int? m = null;
+Int! n = 4;
+Int k = 5;
+String! s = "a";
+println(m); println(n + k); println(s);
+fun Int? maybe(Int? x) -> x;
+fun Int! plus(Int! x) -> x + 1;
+println(maybe(3)); println(plus(3)); println(maybe(null));

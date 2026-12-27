@@ -1,0 +1,13 @@
+@dialect prelude;
+import java.util.*;
+var m = [1, 2 ; 3, 4];
+println(m[1][0]);
+println(m.length);
+Double[][] d = [1.5, 2 ; 3, 4.5];
+println(d[1][1]);
+Int[][] z = [5 ; 6 ; 7];
+println(z.length);
+Int s = 0;
+for (Int[] row : m) for (Int v : row) s += v;
+println(s);
+println(Arrays.deepToString(m));

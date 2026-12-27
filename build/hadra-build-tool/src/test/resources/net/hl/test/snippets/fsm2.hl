@@ -1,0 +1,30 @@
+@dialect prelude;
+import java.util.*;
+
+type enum State { IDLE, RUN, DONE }
+type class Machine() {
+  State s = State.IDLE;
+  Int steps = 0;
+  fun void step() {
+    switch (s) {
+      case IDLE: s = State.RUN; break;
+      case RUN: steps++; if (steps >= 3) s = State.DONE; break;
+      default: break;
+    }
+  }
+}
+var m = new Machine();
+while (m.s != State.DONE) m.step();
+println(m.steps);
+println(m.s);
+Map<String,Int> cnt = new HashMap<String,Int>();
+for (String w : ["a","b","a"]) cnt.merge(w, 1, (x, y) -> x + y);
+println(cnt.get("a"));
+Int? maybe = null;
+println(maybe ?? 5);
+Long big = 1L << 40;
+println(big);
+Char c = 'x';
+println(c);
+Bool ok = 3 in 1..5;
+println(ok);

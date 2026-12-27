@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.stream.*;
+type class P(String name, Int age) {}
+var ps = [P("a", 30), P("b", 20), P("c", 30)];
+var byAge = Arrays.stream(ps).collect(Collectors.groupingBy(p -> p.age));
+println(byAge.get(30).size());
+var oldest = Arrays.stream(ps).max(Comparator.comparing(p -> p.age)).get();
+println(oldest.name);
+Int total = Arrays.stream(ps).mapToInt(p -> p.age).sum();
+println(total);
+var names = Arrays.stream(ps).map(p -> p.name).collect(Collectors.joining(","));
+println(names);
+Double avg = Arrays.stream(ps).mapToInt(p -> p.age).average().orElse(0);
+println(avg);

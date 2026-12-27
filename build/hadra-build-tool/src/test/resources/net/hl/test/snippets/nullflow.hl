@@ -1,0 +1,7 @@
+@dialect prelude;
+@nullsafety on;
+String? s = "ab";
+if (s != null) println(s.length());
+println(s?.length() ?? 0);
+String? t = null;
+if (t == null) { println("none"); } else { println(t.length()); }

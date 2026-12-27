@@ -2331,6 +2331,14 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         }
                         break;
                     }
+                    case "in": {
+                        if (args.length == 2) {
+                            return new StringPrec(cuctx.nameWithImports(m.getDeclaringType()) + ".in("
+                                    + JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/) + ", "
+                                    + JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/) + ")");
+                        }
+                        break;
+                    }
                     case "pow": {
                         if (args.length == 2) {
                             return new StringPrec(cuctx.nameWithImports(m.getDeclaringType()) + ".pow("
@@ -3219,7 +3227,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         JMethod jm = (JMethod) ik;
                         if (jm.getDeclaringType().getName().equals("net.hl.lang.ext.HJavaDefaultOperators")) {
                             //this is a standard operator
-                            if (jm.getName().equals("pow") || jm.getName().equals("rem") && !jm.getSignature().argType(0).isPrimitive()) {
+                            if (jm.getName().equals("pow") || jm.getName().equals("in") || jm.getName().equals("rem") && !jm.getSignature().argType(0).isPrimitive()) {
                                 // power is a call (`^^`), and so is `%` on a string (formatting): neither is a Java operator
                                 return new StringPrec(cuctx.nameWithImports(jm.getDeclaringType()) + "." + jm.getName() + "(" + nodeToString(node.getLeft(), cuctx, path.append(node))
                                         + ", " + nodeToString(node.getRight(), cuctx, path.append(node)) + ")", 16);

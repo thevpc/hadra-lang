@@ -229,6 +229,12 @@ public class HStage08JavaTransform extends AbstractHStage {
                         }
                         break;
                     }
+                    case "in": {
+                        if (args.length == 2) {
+                            return HJavaGenUtils.call(m, HNodeUtils.createTypeToken(t), args);
+                        }
+                        break;
+                    }
                     case "pow": {
                         if (args.length == 2) {
                             return HJavaGenUtils.call(m, HNodeUtils.createTypeToken(t), args);

@@ -1,0 +1,65 @@
+# Your first HL project (Standard Dialect v1)
+
+Measured 2026-12-27 against the compiler in this repository. It states what works, how to run it, and what you should not rely on yet.
+
+## Run a program
+
+Without an installed Nuts workspace, run the tool from the build output:
+
+```shell
+export JAVA_HOME=/usr/lib64/jvm/java-25-openjdk       # the build and the generated classes are Java 25
+H=<this repo>/build
+RT=~/.m2/repository/net/thevpc/hl/hadra-lang/1.2.0.0/hadra-lang-1.2.0.0.jar   # the runtime library you just installed (mvn install in lib/hadra-lang)
+CP="$RT:$H/hadra-build-tool/target/classes:$H/hl/target/classes:$H/hl/target/dependency/*"
+java -cp "$CP" net.thevpc.hl.build.HLMain --run hello.hl            # one file
+java -cp "$CP" net.thevpc.hl.build.HLMain --run model.hl store.hl main.hl   # several files: the root is the folder they share
+java -cp "$CP" net.thevpc.hl.build.HLMain --run .                    # a folder
+```
+
+With a Nuts workspace that has `hl` installed this is `nuts hl --run …` (untested here: the workspace of this machine has no `hl`).
+Standard input works (`new Scanner(System.in)`; the dialect spells `System.in` as `HDefaults.stdin()` because `in` is an operator word) and `System.exit(n)` exits with `n`. Exit code `0` is success, `201` a compilation error or a program that threw. A crash prints the program's own stack frames and `RJ03`.
+
+## A file
+
+Start with `@dialect prelude;` (or a `def module` header). Types are `Int Long Double Bool Char String`; `Int?` may be null, `Int!` and plain
+`Int` are the primitive. Functions put the return type first:
+
+```hl
+@dialect prelude;
+import java.util.*;
+
+@immutable type class Item(String name, Int qty, Double price) {
+  fun Double total() -> qty * price;
+}
+fun Double grandTotal(List<Item> l) { Double t = 0; for (Item i : l) t += i.total(); return t; }
+
+var items = new ArrayList<Item>();
+items.add(Item("pen", 3, 1.5));
+println($"total: ${grandTotal(items)}");      // interpolation is $name and ${expr}
+```
+
+## What is checked at compile time
+
+| You write | The compiler refuses |
+|---|---|
+| `@immutable` / `@value` class | a non-`@final` field, an assignment to a field in a method, a `List`/`Map`/array field (`HL-E-IMMUTABLE`) |
+| `@const List<Int> xs` | a mutable declared type (`HL-E-CONST`) |
+| `@nullsafety on;` and `String? s` | `s.length()` before a test of `s`, `String s = null` (`HL-E-NULL`) |
+
+All three are **textual** checks over the source as written: they catch the common mistakes, they are not proofs. A field of a mutable user class,
+or a name declared twice, is not followed.
+
+## Not available yet (so you do not build on it)
+
+- A lambda with no target type: `val f = (Int a) -> a;` is refused; declare `Function<Int,Int> f = a -> a;`.
+- Flow-sensitive null safety beyond the textual rules above.
+- Running a project that has Maven/Nuts dependencies through the plain `java -cp` path: the in-JVM run only has this tool's class path.
+- `hl` as an installed command, jar packaging for distribution and fetching a syntax pack by Nuts coordinate were not exercised (no `hl` in the
+  Nuts workspace of this machine).
+- Positions inside a `def syntax` expansion map to the start of the form, not the exact column.
+- Lowercase Java type names (`int`, `double`) are still accepted as legacy aliases of `Int`, `Double`.
+
+## If something looks wrong
+
+Run the generated Java: the compiler keeps it under `target/hl/generated-java`. A compile error that points at generated text, or a program
+that behaves differently from the source, is a compiler bug worth reporting with the smallest file that shows it.

@@ -12,5 +12,5 @@ for (Map.Entry<String, Integer> e : freq.entrySet()) {
 }
 println(text.toUpperCase().substring(0, 9));
 var sb = new StringBuilder();
-for (c in "hello".toCharArray()) { sb.append((char)(c + 1)); }
+for (c in "hello".toCharArray()) { sb.append((Char)(c + 1)); }
 println(sb.reverse());

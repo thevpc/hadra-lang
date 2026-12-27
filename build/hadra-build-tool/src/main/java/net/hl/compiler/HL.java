@@ -109,6 +109,10 @@ public class HL extends HOptions<HL> {
         if (containsAnyTask(HTask.RUN)) {
             addTask(HTask.COMPILE);
         }
+        if (!isIncremental() && containsAnyTask(HTask.COMPILE)) {
+            // the output folder is rebuilt from the sources: classes of a file that was renamed or deleted must not survive into the jar
+            addTask(HTask.CLEAN);
+        }
         if (containsAnyTask(HTask.COMPILE)) {
             addTask(HTask.RESOLVED_AST);
         }

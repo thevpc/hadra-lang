@@ -1535,7 +1535,24 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         return true;
     }
 
+    /** start positions where reading `Type(args)` as a constructor call already failed: the same attempt is made again by every enclosing alternative */
+    private final java.util.Set<Long> failedConstructorCalls = new java.util.HashSet<>();
+
     protected HNode parseTypeConstructorCall() {
+        JToken at = peek();
+        long key = at.startCharacterNumber;
+        if (failedConstructorCalls.contains(key)) {
+            // without this, an unclosed `(` before call-heavy code makes the parser retry each nested call twice per level: exponential time
+            return null;
+        }
+        HNode r = parseTypeConstructorCall0();
+        if (r == null) {
+            failedConstructorCalls.add(key);
+        }
+        return r;
+    }
+
+    private HNode parseTypeConstructorCall0() {
         try (JTokenizerSnapshot snapshot = tokenizer().snapshot()) {
             JToken startToken = peek().copy();
             JToken endToken = startToken;
@@ -4710,6 +4727,12 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             }
             try (JTokenizerSnapshot snapshot = tokenizer().snapshot()) {
                 seps.add(tbb.visit(next()));
+                if (peek().id() == HTokenId.KEYWORD_SWITCH) {
+                    // `{ switch (x) { case 1: a(); b(); … } }` is a block: reading the switch as a map key would parse it as an
+                    // expression (no statement runs in its cases) and leave those errors behind after the rollback
+                    snapshot.rollback();
+                    return new JNodeResult<>(null, errorList());
+                }
                 List<HNMap.HNMapEntry> entries = new ArrayList<>();
                 HNode k = tbb.visit(parseExpression());
                 JToken op = null;

@@ -1,0 +1,11 @@
+@dialect prelude;
+String[2] xs;
+xs[0] = "q";
+println(xs[0] + xs.length);
+String[][] g = new String[2][3];
+g[1][2] = "z";
+println(g[1][2]);
+String[] ys("a", "b");
+println(ys[1]);
+Object[] os = new Object[]{1, "a"};
+println(os.length);

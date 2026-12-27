@@ -1,0 +1,4 @@
+@dialect prelude;
+import java.util.*;
+var sc = new Scanner(System.in);
+println(System.in != null);

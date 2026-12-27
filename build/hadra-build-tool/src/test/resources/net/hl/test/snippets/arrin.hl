@@ -1,9 +1,13 @@
 @dialect prelude;
-int[] a(1,2,3);
+Int[] a(1,2,3);
 String[] s("x","y");
 println(2 in a);
 println(7 in a);
 println(7 !in a);
 println("y" in s);
-double[] d = [1.5, 2];
+Double[] d = [1.5, 2];
 println(d[1]);
+Long[] q = [1, 2];
+println(q[1]);
+Int[3] z(7);
+println(z[2]);

@@ -1,0 +1,5 @@
+@dialect prelude;
+Int?[] xs = new Integer[2];
+xs[0] = 4;
+println(xs[0]);
+println(xs[1]);

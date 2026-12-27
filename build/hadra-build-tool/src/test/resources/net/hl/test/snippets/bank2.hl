@@ -1,0 +1,13 @@
+@dialect prelude;
+import java.util.*;
+type class InsufficientFunds(String m) : RuntimeException(m) {}
+type interface Account { fun Double balance(); fun void withdraw(Double a); }
+type class Basic(Double bal) : Account {
+  Double b = bal;
+  fun Double balance() -> b;
+  fun void withdraw(Double a) { if (a > b) throw new InsufficientFunds($"need ${a - b} more"); b -= a; }
+}
+var accts = new HashMap<String, Account>();
+accts.put("x", Basic(100));
+try { accts.get("x").withdraw(30); accts.get("x").withdraw(100); } catch (InsufficientFunds e) { println(e.getMessage()); }
+println(accts.get("x").balance());

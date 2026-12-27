@@ -9,10 +9,10 @@ var counter = new AtomicInteger();
 var ex = Executors.newFixedThreadPool(4);
 var fs = new ArrayList<Future<Integer>>();
 for (i in 0..7) {
-    int k = i;
+    Int k = i;
     fs.add(ex.submit(() -> { counter.incrementAndGet(); return k * k; }));
 }
-int sum = 0;
+Int sum = 0;
 for (f in fs) sum += f.get();
 ex.shutdown();
 println(sum + " " + counter.get());

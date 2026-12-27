@@ -1,0 +1,22 @@
+@dialect prelude;
+import java.util.*;
+
+type class Counter {
+  private Int n = 0;
+  fun Counter inc() { n++; return this; }
+  fun Int value() -> n;
+}
+var c = new Counter();
+c.inc().inc().inc();
+println(c.value());
+Int[] fib = new int[10]; fib[0] = 0; fib[1] = 1;
+for (Int i = 2; i < 10; i++) fib[i] = fib[i-1] + fib[i-2];
+println(Arrays.toString(fib));
+var q = new ArrayDeque<Integer>(); q.push(1); q.push(2); println(q.pop());
+Long big = 1L << 40; println(big);
+println(Integer.MAX_VALUE + 1);
+println(10 / 3 + " " + 10 % 3 + " " + 10.0 / 4);
+String s = null; println(s ?? "dflt");
+println(s?.length());
+var i = 5; i += 2; i *= 3; println(i);
+println(i > 10 ? "big" : "small");

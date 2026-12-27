@@ -1,0 +1,15 @@
+@dialect prelude;
+fun Long fib(Int n) -> n < 2 ? n : fib(n - 1) + fib(n - 2);
+fun Int gcd(Int a, Int b) -> b == 0 ? a : gcd(b, a % b);
+println(fib(20));
+println(gcd(48, 18));
+Int[] a(5, 2, 9);
+Int mx = a[0];
+for (Int x : a) if (x > mx) mx = x;
+println(mx);
+String s = "hello";
+println(s.toUpperCase() + s.length());
+Bool b = s.contains("ell") && !s.isEmpty();
+println(b);
+Int i = 0; do { i += 2; } while (i < 5);
+println(i);

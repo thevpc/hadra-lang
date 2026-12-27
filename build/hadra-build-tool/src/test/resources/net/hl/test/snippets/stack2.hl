@@ -1,0 +1,16 @@
+@dialect prelude;
+import java.util.*;
+type class Stack<T>() {
+  List<T> items = new ArrayList<T>();
+  fun void push(T t) { items.add(t); }
+  fun T pop() { if (items.isEmpty()) throw new IllegalStateException("empty"); return items.remove(items.size() - 1); }
+  fun Bool isEmpty() -> items.isEmpty();
+}
+var s = new Stack<Int>();
+for (Int i : 1..4) s.push(i * i);
+Int tot = 0;
+while (!s.isEmpty()) tot += s.pop();
+println(tot);
+try { s.pop(); } catch (IllegalStateException e) { println("caught " + e.getMessage()); } finally { println("fin"); }
+Optional<String> o = Optional.of("v");
+println(o.map(x -> x + "!").orElse("none"));

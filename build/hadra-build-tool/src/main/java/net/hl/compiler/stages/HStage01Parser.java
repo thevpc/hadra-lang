@@ -37,8 +37,13 @@ public class HStage01Parser extends AbstractHStage {
         if (inputs.length > 0) {
             if (NBlankable.isBlank(options.getProjectRoot())) {
                 if (inputs.length != 1) {
-                    project.log().jerror("X405", null, null, "missing source");
-                    return;
+                    // several sources and no `--root`: the project root is the folder they share
+                    String common = commonFolder(inputs);
+                    if (common == null) {
+                        project.log().jerror("X405", null, null, "several sources are not under one folder: pass --root <folder>");
+                        return;
+                    }
+                    options.setProjectRoot(common);
                 } else {
                     options.setProjectRoot(inputs[0].getId());
                 }
@@ -59,7 +64,13 @@ public class HStage01Parser extends AbstractHStage {
             HConstructRegistry.setCurrent(HConstructRegistry.scan(allTexts));
             for (JTextSource inputItem : items) {
                 foundCompilationUnits++;
-                DefaultJCompilationUnit c = new DefaultJCompilationUnit(inputItem, project.languageContext());
+                DefaultJCompilationUnit c;
+                try {
+                    c = new DefaultJCompilationUnit(inputItem, project.languageContext());
+                } catch (net.thevpc.jeep.JParseBudgetException ex) {
+                    project.log().jerror("X404", null, null, "{0}: {1}", inputItem.name(), ex.getMessage());
+                    continue;
+                }
                 ((HNBlock.CompilationUnitBlock) c.getAst()).setCompilationUnit(c);
                 project.addCompilationUnit(c);
             }
@@ -159,5 +170,35 @@ public class HStage01Parser extends AbstractHStage {
                     : net.thevpc.jeep.source.JTextSourceFactory.fromString(expanded.get(i), items.get(i).name()));
         }
         return out;
+    }
+
+    /** the deepest folder that contains every input (a file input counts by its parent), or null when the inputs are not plain paths */
+    private static String commonFolder(JTextSourceRoot[] inputs) {
+        java.nio.file.Path common = null;
+        for (JTextSourceRoot input : inputs) {
+            java.nio.file.Path p;
+            try {
+                p = java.nio.file.Paths.get(input.getId()).toAbsolutePath().normalize();
+            } catch (RuntimeException ex) {
+                return null;
+            }
+            if (!java.nio.file.Files.isDirectory(p)) {
+                p = p.getParent();
+            }
+            if (p == null) {
+                return null;
+            }
+            if (common == null) {
+                common = p;
+            } else {
+                while (common != null && !p.startsWith(common)) {
+                    common = common.getParent();
+                }
+                if (common == null) {
+                    return null;
+                }
+            }
+        }
+        return common == null ? null : common.toString();
     }
 }

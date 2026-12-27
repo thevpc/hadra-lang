@@ -46,6 +46,17 @@ public class JConstructorFromIndex extends DefaultJConstructor {
                 return all;
             }
         });
+        this.declared = declaringType;
+        this.typesRef = types;
+        // the signature is built on first use: the class's type variables (class Box<T>(T value)) are set after its constructors exist
+        setGenericSignature(buildSignature(declaringType, types));
+    }
+
+    private JType declared;
+    private JTypes typesRef;
+    private boolean signatureFinal;
+
+    private JSignature buildSignature(JType declaringType, JTypes types) {
         String[] pts = ctr.getParameterTypes();
         boolean varArg = pts.length > 0 && pts[pts.length - 1].endsWith("...");
         JType[] pargs = new JType[pts.length];
@@ -54,12 +65,30 @@ public class JConstructorFromIndex extends DefaultJConstructor {
             if (varArg && i == pts.length - 1) {
                 n = n.substring(0, n.length() - 3) + "[]";
             }
-            // a parameter typed T is the class's type variable (class Box<T>(T value)), which forName cannot know
+            // a parameter typed T is the class's type variable, which forName cannot know
             pargs[i] = JMethodFromIndex.resolve(n, declaringType, declaringType.getTypes(), new JTypeVariable[0]);
         }
-        setGenericSignature(JSignature.of("", pargs, varArg));
+        return JSignature.of("", pargs, varArg);
     }
 
+    private void refreshSignature() {
+        if (!signatureFinal && declared != null && declared.getTypeParameters().length > 0) {
+            signatureFinal = true;
+            setGenericSignature(buildSignature(declared, typesRef));
+        }
+    }
+
+    @Override
+    public JSignature getGenericSignature() {
+        refreshSignature();
+        return super.getGenericSignature();
+    }
+
+    @Override
+    public JSignature getSignature() {
+        refreshSignature();
+        return super.getSignature();
+    }
 
     @Override
     public Object invoke(JInvokeContext context) {

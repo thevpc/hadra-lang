@@ -40,7 +40,8 @@ public class HLMain {
                 .when("--incremental", "-i").and(c -> !noMoreOptions).asFlag(a -> hl.setIncremental(a.booleanValue()))
                 .when("--root", "-r").and(c -> !noMoreOptions).asEntry(a -> hl.setProjectRoot(a.stringValue()))
                 .whenNonOption().asArg(a -> {
-                    String s = a.stringValue();
+                    // a file name or URL is the argument itself: `stringValue()` would ask for a `key=value` and fail with "missing value"
+                    String s = a.image();
                     if (moduleCommand == null && !noMoreOptions && (s.equals("sync-maven") || s.equals("check-maven") || s.equals("deps") || s.equals("check"))) {
                         moduleCommand = s;
                         noMoreOptions = true;

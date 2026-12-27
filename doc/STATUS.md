@@ -27,7 +27,7 @@ then all its files are (a module shares a dialect), otherwise nothing is touched
 | `c ? a : b` (nested too) | `(if (c) a else b)` |
 | `switch (x) { case A, B -> e; case 0..<10 -> f; default -> g }`, as a value or a statement; `case 2, 3:` | arrow cases never fall through; a value switch tests each case in order (`==`, `contains` for a range, `equals`) |
 | `@static @abstract @final @private @public…`, `@(private final)`, `@override` | the modifier words; `@override` is dropped (not checked) |
-| `@const @readonly @immutable @export`, `@use syntax`, `@nullsafety`, `@locale` | accepted and dropped (the checks they promise are **not** done); `@value`, `@open`, `@template`, `@allow` do something, see below |
+| `@const @readonly @export`, `@use syntax`, `@nullsafety`, `@locale` | accepted and dropped (the checks they promise are **not** done); `@value`, `@open`, `@template`, `@allow` do something, see below |
 
 **What the front end does beyond the table** (each is a test in `TestEndToEnd`, `dialectV1*`, and all together run in `TestExampleShopkit`):
 
@@ -340,3 +340,109 @@ and `case T v when g ->` / colon-form `case T v: … break;` read as `is` patter
 statement, `new A(new B(…))` (a nested `new` in the arguments was left unrewritten), try-with-resources over nested constructors. Suite: 361 run, 0 fail, 7 skipped.
 `@const`, `@readonly`, `@val` on a field or a local of a function/class body are `@final` (javac reports a reassignment); at the top level of a file, on a
 type/function and `@immutable` they are accepted and not checked. The deep `@const` and the `@immutable` field check are still **not done**.
+
+### 2026-12-27: arrays (`in`, declarators, mixed literals)
+- `x in arr` / `x !in arr` for every primitive array and object arrays (`HJavaDefaultOperators.in`, printed as a call by stages 08/09; no new keyword).
+- Array declarators of decisions row 3: `int[] a(1,2,3);` (elements), `int[3] z(7);` (fill), `int[4] z;` (allocate) — `HDialectV1.arrayDeclarators`.
+- Array literals: mixed numeric primitives widen (`[1.5, 2]` is `double[]`), and a declared wider primitive array type applies to the literal (`long[] q = [1, 2]`).
+- Snippet `arrin`; suite: 363 run, 0 fail, 0 err, 7 skipped.
+
+### 2026-12-27: generic class construction without type arguments
+- `Box(21)` for `type class Box<T>(T v)` is a `Box<Integer>` (was raw/Object, so `Box(21).map(x -> x * 2)` failed). Cause: the index stored the primary constructor's parameter type as `java.lang.Object`; `HIndexedConstructor` now uses the generic signature, `JConstructorFromIndex` rebuilds its signature once the class variables exist, and `inferConstructedType` boxes primitive arguments.
+- Snippets `shapes2`, `genbox`, `enumexc`, `basics5`, `textfreq`; suite: 368 run, 0 fail, 0 err, 7 skipped.
+
+### 2026-12-27: HL type names, `T?` and `T!`
+- Snippets use `Int`/`Double`/`Long`/`Char` (lowercase Java names stay accepted as legacy aliases, spec 7.4).
+- `Int?` is the box (was dropped: `Int? m = null` emitted `int m = null`); `Int!` and plain `Int` are the primitive; `T!` is parsed for any type (`String! s`). `Int[] a(1,2,3)` / `Int[3] z(7)` map to `int[]`.
+- Snippet `primnull`; suite: 369 run, 0 fail, 0 err, 7 skipped.
+
+## 2026-12-27: generic interface arguments, switch as first statement
+
+- A generic script class now converts to its generic interface (`MR<String>` → `Repo<String>`, as argument and in `Repo<String> q = r`).
+  Cause: the supertype was listed twice, once as `Repo` with arguments `T` and once as `pkg.Repo<T>` with none, and the second resolved to
+  `Repo<Object>`; `JTypeFromHIndex.resolveParents` now reads the arguments from the name and prefers an own type variable.
+- A `switch` that is the first statement of a function body used to be read as a map-object key (`parseMapObject`), i.e. as an expression
+  with no statement runs, and the errors stayed behind after the rollback (`expect case or default keywords`). `parseMapObject` now skips it.
+- Snippets `genrepo`, `fsm2`.
+
+## 2026-12-27: arrays of reference types
+
+- `new String[2]`, `String[2] xs;` and `Int?[]` used to fail (`failed to match method [](void,int)`): the V1 rewrite turned them into
+  `String[2]()`, which reads as an index of the name `String`. A reference element type is now created through
+  `java.lang.reflect.Array.newInstance` under a cast (any dimension up to 3); primitives keep `int[5]()`.
+- A literal mixing a primitive and a reference (`[1, "a"]`) takes the common super type of the boxes instead of the second operand's type.
+- Known limit: `val f = (Int a, Int b) -> a * b;` (a lambda with no target type) is still refused, with a poor message (`Not a Type`).
+- Snippets `refarrays`, `nullarr`.
+
+## 2026-12-27: enum constants with arguments and a body, array literals of sibling classes
+
+- `ADD("+") { fun … }, MUL("*") { fun … }` no longer gets `new` prepended (the call-style anonymous class rule took the second constant for one);
+  the rule now skips a `,` that sits directly in an enum body.
+- `[En(), Fr()]` (two classes sharing only an interface) is an array of that interface, not of `Object`.
+- Snippets `enumargs`, `ifacelit`, `stack2`.
+
+## 2026-12-27: matrix literal
+
+- `[1, 2 ; 3, 4]` is the array of rows `[[1, 2], [3, 4]]` (`HDialectV1.matrixLiterals`): a `;` directly inside a list literal ends a row; a
+  `[` after an operand is an index, and a `;` nested in parentheses, braces or inner brackets is left alone. Rows widen like any list literal
+  (`Double[][] d = [1.5, 2 ; 3, 4.5]`). Snippet `matrix`. Decisions row 13 now says it is built.
+
+## 2026-12-27: lambda without a target type
+
+- `val f = (Int a, Int b) -> a * b;` is still refused (a lambda has no type of its own, so there is nothing to infer a functional interface
+  from), but now with one message that says what to write (`Function<Int,Int> f = x -> x + 1;`) instead of a second `Not a Type` crash.
+
+## 2026-12-27: `@immutable` / `@value` are checked
+
+- On a class, `@immutable` (and `@value`, which implies it) now fails the compile with `HL-E-IMMUTABLE` when a body field is not
+  `@final`/`@val`/`@const`/`@readonly`, when a method assigns a field (`x = …`, `x += …`, `x++`, `this.x = …`; a local of the same name
+  declared with a type is left alone) or when a field or constructor parameter has a mutable library type (arrays, `List`, `Map`, `Set`,
+  `StringBuilder`, `Date`…). Textual like the null checks (`HDialectV1.immutableTypes`): a safety net over the source as written, not a
+  proof (a field of a user class that is itself mutable is not followed). The deep `@const` is still the shallow `@final` alias.
+- Snippet `immutok`; the failing forms are exercised in `TestBatchRun` scratch runs only (the compile error stops the run).
+
+## 2026-12-27: `@const` is deep for declared types
+
+- `@const List<Int> xs`, `@const Int[] a`, `@const StringBuilder b`… fail with `HL-E-CONST` (same mutable-type list as `@immutable`);
+  `@const Int k = 3` stays the final alias it was and `@const var x = …` (no written type) is not judged. Textual (`HDialectV1.deepConst`).
+  Snippet `constok`.
+
+## 2026-12-27: `if (x == null)` guards only when something leaves
+
+- Under `@nullsafety on`, `if (x == null) { log(); }` (the whole condition, no return/throw/break/continue in the body, no `else`) no longer
+  counts as a test of `x`: a later `x.length()` is `HL-E-NULL`. Before, any mention of the name ended the check for the rest of the file.
+  Still textual and conservative (a name declared twice, or tested in a compound condition, is not judged). Snippet `nullflow`.
+
+## 2026-12-27: the command line runs a program (first-project path)
+
+- `HLMain` read a plain file argument with `stringValue()`, which asks for `key=value`: `hl hello.hl` failed with `missing value for : hello.hl`
+  before compiling anything. It reads `image()` now.
+- `--run` executed the produced jar as a program (`Permission denied`) when no Nuts workspace resolves it. `HStage11JavaRun` falls back to running the
+  jar's single `main` class in the tool's JVM (an error names a missing or ambiguous entry point); a crash prints the program's own frames.
+- Several source files without `--root` failed with the misleading `missing source`; the project root is now the folder they share.
+- Measured: one file, three files (`model.hl store.hl main.hl`) and a folder run and print the right output; a type error exits `201`, a thrown
+  exception exits `201` with the program's trace. Guide: `doc/FIRST-PROJECT.md`.
+
+## 2026-12-27: `--run` rebuilds its output folder
+
+- An explicit `--run`/`--compile` did not include `CLEAN` (only the no-flag default did), so `target/hl/classes` kept the classes of earlier builds and
+  the jar carried them: a deleted or renamed class survived into the next run, and the in-JVM run failed with `IncompatibleClassChangeError` when an old
+  `A` collided with a new interface of the same name. `HL.compile` now adds `CLEAN` unless `--incremental` is set.
+- `TestCommandLineRun` drives the same `HL` calls as the command line (several files with no root, a type error, a throwing program): the first-project
+  path is covered by the suite now, not only by manual runs.
+
+## 2026-12-27: `System.in`
+
+- `new Scanner(System.in)` failed to parse (`invalid right operand for in`: `in` is a binary operator word and the parser takes only `this`/`super`/`class` as a
+  keyword member name). The dialect rewrites `System.in` to `net.hl.lang.HDefaults.stdin()` (new in the runtime library). Measured through the command
+  line: `echo "1 2 3" | … --run stdin.hl` prints `sum=6`. Other `x.in` members are not rewritten. Snippet `stdin`.
+- Also measured: `fun void main(String[] args)` runs (args empty: the command line does not forward program arguments yet), `System.exit(3)` exits 3.
+
+## 2026-12-27: a typo can no longer hang the parser
+
+- Measured: an unclosed `(` (`if (e.f(x); }`) in front of call-heavy code made the backtracking parser retry nested constructs exponentially: the
+  fuzz corpus produced an input that ran past 60 s (found because new snippets changed which mutations the fuzz test draws, not because of a new
+  parser change). The tokenizer now counts speculative attempts (`snapshot()`) and throws `JParseBudgetException` after 1,000,000 (override with
+  `-Djeep.parse.snapshotLimit=N`); `HStage01Parser` reports `X404 … look for an unclosed parenthesis, bracket or brace`. That input now fails in
+  about 2 s. A full suite run at a limit of 300,000 passed (390 tests), so no valid source in the corpus needs a third of the production limit.
+- Snippet `stdin` no longer calls `hasNext()` (the suite's standard input has data and the call blocks).

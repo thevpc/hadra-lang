@@ -868,6 +868,40 @@ public class HStage05CallResolver extends HStageType2 {
         return true;
     }
 
+    private static final List<String> NUMERIC_WIDENING = Arrays.asList("byte", "short", "char", "int", "long", "float", "double");
+
+    /** [1.5, 2] is a double array: two different numeric primitives widen to the larger one, anything else goes to the common super type */
+    private static JType widerNumeric(JType a, JType b) {
+        int ia = a.isPrimitive() ? NUMERIC_WIDENING.indexOf(a.getName()) : -1;
+        int ib = b.isPrimitive() ? NUMERIC_WIDENING.indexOf(b.getName()) : -1;
+        if (ia >= 0 && ib >= 0) {
+            return ia >= ib ? a : b;
+        }
+        if (a.getName().equals(b.getName())) {
+            return a;
+        }
+        // `[1, "a"]`: a primitive meets a reference, so the box takes part in the search for the common super type
+        JType ab = a.boxed();
+        JType bb = b.boxed();
+        JType common = ab.firstCommonSuperType(bb);
+        if (common == null || common.getName().equals("java.lang.Object")) {
+            // `[En(), Fr()]`: two classes that only share an interface still have a better element type than Object
+            java.util.ArrayDeque<JType> queue = new java.util.ArrayDeque<>(Arrays.asList(ab.getParents()));
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            while (!queue.isEmpty()) {
+                JType x = queue.poll();
+                if (!seen.add(x.getName()) || x.getName().equals("java.lang.Object")) {
+                    continue;
+                }
+                if (x.isAssignableFrom(bb)) {
+                    return x;
+                }
+                queue.addAll(Arrays.asList(x.getParents()));
+            }
+        }
+        return common != null ? common : a.getTypes().forName("java.lang.Object");
+    }
+
     private boolean onBrackets(HNBrackets node, HLJCompilerContext compilerContext) {
         if (node.fullChildInfo().equals("HNBracketsPostfix:right")) {
             //will be processed later
@@ -888,7 +922,7 @@ public class HStage05CallResolver extends HStageType2 {
                         if (arrType == null) {
                             arrType = allToL[i].getType();
                         } else {
-                            arrType = arrType.firstCommonSuperType(allToL[i].getType());
+                            arrType = widerNumeric(arrType, allToL[i].getType());
                         }
                     }
                 }
@@ -1361,9 +1395,29 @@ public class HStage05CallResolver extends HStageType2 {
                 //error should be already reported!
                 return true;
             }
+            widenArrayLiteral(node.getIdentifierType(), initValue);
             return implicitConvert(JTypePattern.of(node.getIdentifierType()), initValue, compilerContext);
         }
         return true;
+    }
+
+    /** `long[] q = [1, 2]`: a literal of narrower numeric elements takes the declared (wider) primitive array type */
+    private static void widenArrayLiteral(JType declared, HNode init) {
+        if (!(init instanceof HNBrackets) || !(init.getElement() instanceof HNElementExpr) || !declared.isArray()) {
+            return;
+        }
+        HNElementExpr e = (HNElementExpr) init.getElement();
+        JType lit = e.getType();
+        if (lit == null || !lit.isArray() || lit.getName().equals(declared.getName()) || declared.getName().endsWith("[][]") || lit.getName().endsWith("[][]")) {
+            return;
+        }
+        JType dc = declared.rootComponentType();
+        JType lc = lit.rootComponentType();
+        int id = dc.isPrimitive() ? NUMERIC_WIDENING.indexOf(dc.getName()) : -1;
+        int il = lc.isPrimitive() ? NUMERIC_WIDENING.indexOf(lc.getName()) : -1;
+        if (id >= 0 && il >= 0 && id > il) {
+            e.setType(declared);
+        }
     }
 
     /**
@@ -1438,12 +1492,16 @@ public class HStage05CallResolver extends HStageType2 {
             }
         }
         applyDeclareTokenType(node.getIdentifierToken(), identifierType, compilerContext);
+        if (identifierType.isLambda()) {
+            return;// reported above: there is no type to record
+        }
         node.setEffectiveIdentifierType(identifierType.getType());
     }
 
     private void applyDeclareTokenType(HNDeclareToken identifierToken, JTypePattern identifierType, HLJCompilerContext compilerContext) {
         if (identifierType.isLambda()) {
-            compilerContext.getLog().jerror("S000", null, identifierToken.getStartToken(), "type inference failed with unresolvable lambda expression");
+            compilerContext.getLog().jerror("S000", null, identifierToken.getStartToken(),
+                    "a lambda needs a target type: declare the variable with a functional interface, e.g. `Function<Int,Int> f = x -> x + 1;`");
             return;
         }
         if (identifierToken instanceof HNDeclareTokenIdentifier || identifierToken instanceof HNDeclareTokenList) {
@@ -1874,6 +1932,11 @@ public class HStage05CallResolver extends HStageType2 {
         }
         try {
             JType[] params = ctor.getSignature().argTypes();
+            if (ctor instanceof net.thevpc.jeep.JRawConstructor && ((net.thevpc.jeep.JRawConstructor) ctor).getGenericSignature() != null
+                    && ((net.thevpc.jeep.JRawConstructor) ctor).getGenericSignature().argTypes().length == params.length) {
+                // the erased signature of `Box(T v)` is `Box(Object)`: the variable is only in the generic one
+                params = ((net.thevpc.jeep.JRawConstructor) ctor).getGenericSignature().argTypes();
+            }
             JTypeVariable[] vars = declaring.getTypeParameters();
             Map<String, JType> bound = new LinkedHashMap<>();
             for (int i = 0; i < params.length && i < argTypes.size(); i++) {
@@ -1887,6 +1950,9 @@ public class HStage05CallResolver extends HStageType2 {
                 actual[i] = bound.get(vars[i].getName());
                 if (actual[i] == null) {
                     return declaring;
+                }
+                if (actual[i].isPrimitive()) {
+                    actual[i] = actual[i].boxed();// Box(21) is a Box<Integer>
                 }
             }
             return declaring.parametrize(actual);

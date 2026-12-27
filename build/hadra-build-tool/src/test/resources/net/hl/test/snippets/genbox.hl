@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+
+type class Box<T>(T v) {
+  fun <R> Box<R> map(Function<T,R> f) { return Box(f.apply(v)); }
+  fun T get() -> v;
+}
+var b = Box(21).map(x -> x * 2);
+println(b.get());
+fun <T extends Comparable<T>> T maxOf(List<T> l) { T m = l.get(0); for (T x : l) if (x.compareTo(m) > 0) m = x; return m; }
+println(maxOf(List.of(3, 9, 4)));
+println(maxOf(List.of("b", "z", "a")));
+Supplier<Integer> s = () -> 5; println(s.get());
+BiFunction<Integer,Integer,Integer> add = (x, y) -> x + y; println(add.apply(2, 3));

@@ -1,0 +1,13 @@
+@dialect prelude;
+type class V(Double x, Double y) {
+  def op V (this + V o) -> V(x + o.x, y + o.y);
+  def op V (this * Double k) -> V(x * k, y * k);
+  def op V (-this) -> V(-x, -y);
+  fun String toString() -> $"($x,$y)";
+}
+var a = V(1, 2);
+var b = V(3, 4);
+println(a + b);
+println(a * 2);
+println(-a);
+println(a + b * 2);

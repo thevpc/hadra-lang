@@ -1,0 +1,13 @@
+@dialect prelude;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+var pool = Executors.newFixedThreadPool(4);
+var cnt = new AtomicInteger();
+List<Future<Integer>> fs = new ArrayList<Future<Integer>>();
+for (Int i : 1..5) fs.add(pool.submit(() -> { cnt.incrementAndGet(); return i * 2; }));
+Int t = 0;
+for (Future<Integer> f : fs) t += f.get();
+pool.shutdown();
+println(t);
+println(cnt.get());

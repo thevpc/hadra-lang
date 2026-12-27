@@ -1,0 +1,11 @@
+@dialect prelude;
+import java.util.*;
+
+type interface Shape { fun Double area(); fun String name() -> "shape"; }
+type class Circle(Double r) : Shape { fun Double area() -> 3 * r * r; fun String name() -> "circle"; }
+type class Sq(Double s) : Shape { fun Double area() -> s * s; }
+fun Double total(List<Shape> l) { Double t = 0; for (Shape s : l) t += s.area(); return t; }
+var l = new ArrayList<Shape>();
+l.add(Circle(1)); l.add(Sq(2));
+println(total(l));
+for (Shape s : l) println(s.name());

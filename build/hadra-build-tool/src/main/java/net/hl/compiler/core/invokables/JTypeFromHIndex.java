@@ -166,11 +166,20 @@ public class JTypeFromHIndex extends DefaultJType {
         String[] names = hType.getSuperTypes();
         List<JType> out = new ArrayList<>();
         for (int i = 0; i < names.length; i++) {
-            JType t = resolveParent(names[i]);
+            String parentName = names[i];
+            String args = hType.getSuperTypeArguments(i);
+            int lt = parentName.indexOf('<');
+            if (lt > 0 && parentName.endsWith(">")) {
+                // an entry spelled `pkg.Repo<T>` carries its arguments in the name
+                if (args.isEmpty()) {
+                    args = parentName.substring(lt + 1, parentName.length() - 1);
+                }
+                parentName = parentName.substring(0, lt);
+            }
+            JType t = resolveParent(parentName);
             if (t == null) {
                 continue;
             }
-            String args = hType.getSuperTypeArguments(i);
             if (!args.isEmpty()) {
                 // `: Visitor<Integer>`: the supertype keeps its arguments, so a generic method bound through it infers them
                 try {
@@ -186,13 +195,15 @@ public class JTypeFromHIndex extends DefaultJType {
                         } else if (c == ',' && depth == 0) {
                             String a = args.substring(from, k).trim();
                             from = k + 1;
-                            JType at = a.indexOf('<') >= 0 ? null : resolveParent(a);
-                            if (at == null) {
-                                for (net.thevpc.jeep.JTypeVariable v : getTypeParameters()) {
-                                    if (v.getName().equals(a)) {
-                                        at = v;
-                                    }
+                            JType at = null;
+                            // an own type variable wins over any type of the same simple name (`: Repo<T>`)
+                            for (net.thevpc.jeep.JTypeVariable v : getTypeParameters()) {
+                                if (v.getName().equals(a)) {
+                                    at = v;
                                 }
+                            }
+                            if (at == null) {
+                                at = a.indexOf('<') >= 0 ? null : resolveParent(a);
                             }
                             if (at == null) {
                                 as = null;
