@@ -1018,6 +1018,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 walkForBoxing((HNode) c, ancestors, captured, assigned, uses);
             }
         }
+        if (node instanceof net.hl.compiler.ast.extra.HXInvokableCall && ((net.hl.compiler.ast.extra.HXInvokableCall) node).getBase() != null) {
+            // the receiver of a call (`expr` of `expr.get()`) is not among the node's children
+            walkForBoxing(((net.hl.compiler.ast.extra.HXInvokableCall) node).getBase(), ancestors, captured, assigned, uses);
+        }
         ancestors.remove(ancestors.size() - 1);
     }
 

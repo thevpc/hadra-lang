@@ -4383,6 +4383,15 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             HNode body;
             if (peek().id() == HTokenId.LEFT_CURLY_BRACKET) {
                 body = parseBraces(false, HNBlock.BlocType.LOCAL_BLOC);
+            } else if (peek().id() == HTokenId.IDENTIFIER && "throw".equals(peek().image)) {
+                // `default -> throw Error("x");` (HL-GRAMMAR §7: the arm of a switch may be a throw)
+                body = parseThrowOrNull();
+                if (body != null) {
+                    psc.endToken = body.getEndToken();
+                    if (peek().id() == HTokenId.SEMICOLON) {
+                        psc.endToken = next();
+                    }
+                }
             } else {
                 body = parseExpression();
                 if (body == null) {

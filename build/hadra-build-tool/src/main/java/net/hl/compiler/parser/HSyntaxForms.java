@@ -178,21 +178,38 @@ public final class HSyntaxForms {
      */
     private static ClassLoader packLoader(String name, String resource) {
         ClassLoader base = Thread.currentThread().getContextClassLoader() == null ? HSyntaxForms.class.getClassLoader() : Thread.currentThread().getContextClassLoader();
+        String extra = System.getProperty("hl.syntax.jars");
+        if (extra != null && !extra.isEmpty()) {
+            // `-Dhl.syntax.jars=a.jar:b.jar`: pack jars that are neither on the class path nor in a repository
+            final ClassLoader parent = base;
+            base = PACK_LOADERS.computeIfAbsent("jars:" + extra, k -> {
+                List<java.net.URL> urls = new ArrayList<>();
+                for (String f : extra.split(java.io.File.pathSeparator)) {
+                    try {
+                        urls.add(new java.io.File(f).toURI().toURL());
+                    } catch (java.net.MalformedURLException e) {
+                        throw new IllegalStateException("HL-E-SYNTAX-PACK: bad jar " + f);
+                    }
+                }
+                return new java.net.URLClassLoader(urls.toArray(new java.net.URL[0]), parent);
+            });
+        }
         if (!name.contains(":") || base.getResource("META-INF/hl/syntax/" + resource + ".hl") != null || name.startsWith("net.thevpc.hadralang:")
                 || "true".equals(System.getProperty("hl.skipDeps"))) {
             return base;
         }
+        final ClassLoader fetchParent = base;
         return PACK_LOADERS.computeIfAbsent(name, n -> {
             try {
                 net.thevpc.nuts.artifact.NDefinition def = net.thevpc.nuts.command.NFetch.of().id(n)
                         .dependencyFilter(net.thevpc.nuts.artifact.NDependencyFilter.ofRunnable()).getResultDefinition();
                 if (def != null && def.content().isPresent()) {
-                    return new java.net.URLClassLoader(new java.net.URL[]{def.content().get().toPath().get().toUri().toURL()}, base);
+                    return new java.net.URLClassLoader(new java.net.URL[]{def.content().get().toPath().get().toUri().toURL()}, fetchParent);
                 }
             } catch (Throwable ignore) {
                 // the module system cannot (or need not) fetch it: the class path is all there is
             }
-            return base;
+            return fetchParent;
         });
     }
 
@@ -335,6 +352,14 @@ public final class HSyntaxForms {
     // ------------------------------------------------------------------------------------------------------------ expansion
 
     private static String apply(String text, List<Form> forms, int depth) {
+        return apply(text, forms, depth, null);
+    }
+
+    /**
+     * {@code r2o}, when not null (the top level of a text), receives for every character of the result the offset in {@code text} it comes from:
+     * its own offset when copied, the start of the form when it belongs to an expansion.
+     */
+    private static String apply(String text, List<Form> forms, int depth, List<Integer> r2o) {
         if (depth > MAX_DEPTH) {
             throw new IllegalStateException("HL-E-SYNTAX: syntax forms expand into each other too deep");
         }
@@ -356,10 +381,13 @@ public final class HSyntaxForms {
                 while (endTok < toks.size() && toks.get(endTok).start < hooked.end) {
                     endTok++;
                 }
+                mapCopied(r2o, copied, toks.get(i).start);
                 out.append(text, copied, toks.get(i).start).append(hooked.replacement);
+                mapAll(r2o, hooked.replacement.length(), toks.get(i).start);
                 int lost = count(text.substring(toks.get(i).start, Math.max(toks.get(i).start, hooked.end)), '\n') - count(hooked.replacement, '\n');
                 for (int k = 0; k < lost; k++) {
                     out.append('\n');
+                    mapAll(r2o, 1, toks.get(i).start);
                 }
                 copied = Math.max(hooked.end, toks.get(i).end);
                 i = endTok - 1;
@@ -376,21 +404,95 @@ public final class HSyntaxForms {
                 }
                 String expansion = render(f.expansion, caps, f.name);
                 String expanded = apply(expansion, forms, depth + 1);
+                mapCopied(r2o, copied, toks.get(i).start);
                 out.append(text, copied, toks.get(i).start);
                 out.append(expanded);
+                mapAll(r2o, expanded.length(), toks.get(i).start);
                 // the lines the form spanned stay, as blank lines after it
                 String spanned = text.substring(toks.get(i).start, toks.get(end - 1).end);
                 int lost = count(spanned, '\n') - count(expanded, '\n');
                 for (int k = 0; k < lost; k++) {
                     out.append('\n');
+                    mapAll(r2o, 1, toks.get(i).start);
                 }
                 copied = toks.get(end - 1).end;
                 i = end - 1;
                 break;
             }
         }
+        mapCopied(r2o, copied, text.length());
         out.append(text.substring(copied));
+        if (r2o != null) {
+            r2o.add(text.length());
+        }
         return out.toString();
+    }
+
+    private static void mapCopied(List<Integer> r2o, int from, int to) {
+        if (r2o != null) {
+            for (int k = from; k < to; k++) {
+                r2o.add(k);
+            }
+        }
+    }
+
+    private static void mapAll(List<Integer> r2o, int count, int original) {
+        if (r2o != null) {
+            for (int k = 0; k < count; k++) {
+                r2o.add(original);
+            }
+        }
+    }
+
+    /** the same expansion, with the offset maps between the raw texts and the expanded ones (what the language server needs to point at the user's text) */
+    public static List<HDialectV1.MappedText> expandMapped(List<String> texts) {
+        List<String> expanded = expand(texts);
+        List<HDialectV1.MappedText> out = new ArrayList<>();
+        if (expanded == texts) {
+            for (String t : texts) {
+                out.add(HDialectV1.MappedText.identity(t));
+            }
+            return out;
+        }
+        // the maps are rebuilt by running the top-level pass once more over each blanked text with a map listener
+        List<Form> forms = new ArrayList<>();
+        Set<String> loaded = new HashSet<>();
+        HOOKS.set(new ArrayList<>());
+        try {
+            List<String> work = new ArrayList<>();
+            for (String t : texts) {
+                work.add(t == null ? null : collect(t, forms, loaded));
+            }
+            for (int k = 0; k < work.size(); k++) {
+                String w = work.get(k);
+                if (w == null) {
+                    out.add(HDialectV1.MappedText.identity(null));
+                    continue;
+                }
+                List<Integer> r2o = new ArrayList<>();
+                String result = apply(w, forms, 0, r2o);
+                int[] r = new int[r2o.size()];
+                for (int q = 0; q < r.length; q++) {
+                    r[q] = r2o.get(q);
+                }
+                int[] o = new int[w.length() + 1];
+                java.util.Arrays.fill(o, -1);
+                for (int q = r.length - 1; q >= 0; q--) {
+                    o[Math.min(r[q], w.length())] = q;// the first output offset a source offset gave
+                }
+                int last = 0;
+                for (int q = 0; q < o.length; q++) {
+                    if (o[q] < 0) {
+                        o[q] = last;// inside a form: the start of its expansion
+                    }
+                    last = o[q];
+                }
+                out.add(new HDialectV1.MappedText(result, r, o));
+            }
+        } finally {
+            HOOKS.remove();
+        }
+        return out;
     }
 
     private static int count(String s, char c) {

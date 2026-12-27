@@ -975,6 +975,43 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1SyntaxPackFromAJar() throws Exception {
+        java.nio.file.Path jar = java.nio.file.Files.createTempFile("hlpack", ".jar");
+        try (java.util.jar.JarOutputStream out = new java.util.jar.JarOutputStream(java.nio.file.Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("META-INF/hl/syntax/zap.hl"));
+            out.write("// @version 2.1\ndef syntax zap { zap \\x } => { (\\x + 1000) };".getBytes());
+            out.closeEntry();
+        }
+        System.setProperty("hl.syntax.jars", jar.toString());
+        try {
+            expect("@dialect prelude;\n@use syntax \"my.org:zap#2.1\";\nprintln(zap 5);", "1005\n");
+            RunHelper.Result r = RunHelper.run("@dialect prelude;\n@use syntax \"my.org:zap#9.9\";\nprintln(zap 5);");
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("asks for version 9.9"), r.errors);
+        } finally {
+            System.clearProperty("hl.syntax.jars");
+        }
+    }
+
+    @Test
+    public void dialectV1TenthProjectParserWithLocalClassesAndBoxedCaptures() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\nimport java.util.stream.*;\n\n// a tiny expression language: tokens, parser with local classes, evaluator with anonymous visitors\ntype enum Kind { NUM, PLUS, TIMES, LP, RP }\ntype class Token(Kind kind, String text);\n\nfun List<Token> lex(String src) {\n    var out = ArrayList<Token>();\n    var Int i = 0;\n    while (i < src.length()) {\n        var Char c = src.charAt(i);\n        if (Character.isWhitespace(c)) { i++; continue; }\n        if (Character.isDigit(c)) {\n            var Int j = i;\n            while (j < src.length() && Character.isDigit(src.charAt(j))) { j++; }\n            out.add(Token(Kind.NUM, src.substring(i, j)));\n            i = j;\n            continue;\n        }\n        switch (c) {\n            case '+' -> out.add(Token(Kind.PLUS, \"+\"));\n            case '*' -> out.add(Token(Kind.TIMES, \"*\"));\n            case '(' -> out.add(Token(Kind.LP, \"(\"));\n            case ')' -> out.add(Token(Kind.RP, \")\"));\n            default -> throw IllegalArgumentException(\"bad char \" + c);\n        }\n        i++;\n    }\n    return out;\n}\n\ntype interface Node { fun Int eval(); }\n\nfun Node parse(List<Token> toks) {\n    var Int pos = 0;\n    type class Num(Int v) : Node { fun Int eval() -> v; }\n    type class Bin(Node l, Node r, Boolean times) : Node {\n        fun Int eval() -> times ? l.eval() * r.eval() : l.eval() + r.eval();\n    }\n    Supplier<Node> expr = null;\n    Supplier<Node> primary = () -> {\n        var t = toks.get(pos);\n        pos++;\n        if (t.kind == Kind.LP) {\n            var n = expr.get();\n            pos++;\n            return n;\n        }\n        return Num(Integer.parseInt(t.text));\n    };\n    Supplier<Node> term = () -> {\n        var Node left = primary.get();\n        while (pos < toks.size() && toks.get(pos).kind == Kind.TIMES) { pos++; left = Bin(left, primary.get(), true); }\n        return left;\n    };\n    expr = () -> {\n        var Node left = term.get();\n        while (pos < toks.size() && toks.get(pos).kind == Kind.PLUS) { pos++; left = Bin(left, term.get(), false); }\n        return left;\n    };\n    return expr.get();\n}\n\nfor (src in List.of(\"1 + 2 * 3\", \"(1 + 2) * 3\", \"2 * (3 + 4) * 5\")) {\n    println(src + \" = \" + parse(lex(src)).eval());\n}\ntry { lex(\"1 $ 2\"); } catch (IllegalArgumentException e) { println(e.getMessage()); }\nvar counts = lex(\"1 + 2 * (3 + 4)\").stream().collect(Collectors.groupingBy(t -> t.kind, TreeMap::new, Collectors.counting()));\nprintln(counts);\n", "1 + 2 * 3 = 7\n(1 + 2) * 3 = 9\n2 * (3 + 4) * 5 = 70\nbad char $\n{NUM:4,PLUS:2,TIMES:1,LP:1,RP:1}\n");
+    }
+
+    @Test
+    public void positionsAfterASyntaxFormMapBackToTheRawText() {
+        String raw = "@dialect prelude;\ndef syntax twice { twice \\x } => { ((\\x) * 2) };\nInt a = twice 21;   Int marker = 5;\nprintln(a + marker);";
+        java.util.List<net.hl.compiler.parser.HDialectV1.MappedText> maps = new java.util.ArrayList<>();
+        java.util.List<String> out = net.hl.compiler.stages.HStage01Parser.preprocessSourceTexts(java.util.Collections.singletonList(raw), maps, false);
+        String expanded = out.get(0);
+        int inRewritten = expanded.indexOf("marker");
+        int inRaw = raw.indexOf("marker");
+        Assertions.assertTrue(inRewritten > 0 && inRewritten != inRaw, "the expansion changed the offsets");
+        Assertions.assertEquals(inRaw, maps.get(0).toOriginal(inRewritten));
+        Assertions.assertEquals(inRewritten, maps.get(0).toRewritten(inRaw));
+    }
+
+    @Test
     public void dialectV1ForwardedPrimaryParametersAreNotRedeclared() {
         expect("@dialect prelude;\ntype class A(String id, Int n) { fun void add(Int k) { n += k; } }\ntype class B(String id, Int n, Int rate) : A(id, n) { fun void add(Int k) { super.add(k); n += k * rate / 100; } }\nvar b = B(\"x\", 100, 10);\nb.add(50);\nprintln(b.n + \" \" + b.rate);", "155 10\n");
     }

@@ -108,6 +108,19 @@ public final class HDialectV1 {
             return new MappedText(text == null ? "" : text, m, m.clone());
         }
 
+        /** {@code inner}: raw text to expanded text (syntax forms), {@code this}: expanded text to rewritten text; the result maps rewritten text to raw text */
+        public MappedText composeWith(MappedText inner) {
+            int[] r2o = new int[rewrittenToOriginal.length];
+            for (int i = 0; i < r2o.length; i++) {
+                r2o[i] = inner.toOriginal(rewrittenToOriginal[i]);
+            }
+            int[] o2r = new int[inner.originalToRewritten.length];
+            for (int j = 0; j < o2r.length; j++) {
+                o2r[j] = toRewritten(inner.originalToRewritten[j]);
+            }
+            return new MappedText(text, r2o, o2r);
+        }
+
         public int toOriginal(int rewrittenOffset) {
             int i = Math.max(0, Math.min(rewrittenOffset, rewrittenToOriginal.length - 1));
             return rewrittenToOriginal[i];
