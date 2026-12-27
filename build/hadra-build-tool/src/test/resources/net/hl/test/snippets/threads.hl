@@ -1,0 +1,18 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+var counter = AtomicInteger();
+var pool = Executors.newFixedThreadPool(4);
+var futures = ArrayList<Future<Int>>();
+for (i in 1..10) { futures.add(pool.submit(() -> { counter.incrementAndGet(); return i * i; })); }
+var Int sum = 0;
+for (f in futures) { sum += f.get(); }
+pool.shutdown();
+println(sum + " " + counter.get());

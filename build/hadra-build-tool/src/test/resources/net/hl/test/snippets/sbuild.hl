@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+var sb = StringBuilder();
+for (i in 1..5) sb.append(i).append(i < 5 ? "," : "");
+sb.insert(0, "[").append("]").reverse();
+println(sb);

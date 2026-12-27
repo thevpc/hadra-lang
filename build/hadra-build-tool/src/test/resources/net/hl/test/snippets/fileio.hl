@@ -1,0 +1,17 @@
+@dialect prelude;
+import java.util.*;
+import java.nio.file.*;
+import java.io.*;
+
+var f = Files.createTempFile("hl", ".txt");
+Files.writeString(f, "a\nbb\nccc\n");
+var lines = Files.readAllLines(f);
+println(lines.size() + " " + lines.get(2));
+try (var br = new BufferedReader(new FileReader(f.toFile()))) {
+    String line; var n = 0;
+    while ((line = br.readLine()) != null) n += line.length();
+    println(n);
+}
+try (BufferedWriter w = new BufferedWriter(new FileWriter(f.toFile()))) { w.write("zz"); }
+println(Files.readString(f));
+Files.delete(f);

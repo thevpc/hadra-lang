@@ -1,0 +1,7 @@
+@dialect prelude;
+
+var sw = new java.io.StringWriter(); var pw = new java.io.PrintWriter(sw); pw.printf("%05.1f|%s", 3.14159, "q"); pw.flush();
+println(sw);
+var l = new java.util.ArrayList<String>(); l.add("z"); println(l);
+java.util.List<Int> k = new java.util.LinkedList<>(); k.add(1); println(k);
+println(new java.math.BigDecimal("1.5").add(java.math.BigDecimal.ONE));

@@ -1,0 +1,6 @@
+@dialect prelude;
+
+@val var z = 3; println(z);
+@readonly var Int q = 5; println(q);
+@const @immutable type class P(Int a) { @readonly var Int b = 1; fun Int get() -> a + b; }
+println(P(1).get());

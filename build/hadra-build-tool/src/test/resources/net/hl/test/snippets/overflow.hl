@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+Int big = Integer.MAX_VALUE;
+big++;
+println(big);
+Long l = 1L << 62;
+println(l * 2);
+println(Math.floorDiv(-7, 2) + " " + (-7 / 2) + " " + (7 % -3) + " " + 5.0 / 2 + " " + (Int) 3.99);
+println(0.1 + 0.2);
+println(Double.compare(0.0, -0.0) + " " + Double.isNaN(0.0 / 0.0));

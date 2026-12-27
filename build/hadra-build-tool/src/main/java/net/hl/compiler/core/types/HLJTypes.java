@@ -150,6 +150,11 @@ public class HLJTypes extends DefaultJTypes {
         } catch (ClassNotFoundException e) {
             //
         }
+        // a nested type written with dots (java.util.Map.Entry): its binary name uses '$' for each nesting level
+        int dot = name.lastIndexOf('.');
+        if (dot > 0 && dot < name.length() - 1 && Character.isUpperCase(name.charAt(name.lastIndexOf('.', dot - 1) + 1))) {
+            return createHostType0(name.substring(0, dot) + "$" + name.substring(dot + 1));
+        }
         return null;
     }
 

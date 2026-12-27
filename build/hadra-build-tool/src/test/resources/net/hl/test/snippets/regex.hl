@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+var m = Pattern.compile("(\\w+)@(\\w+)\\.com").matcher("mail bob@site.com now");
+if (m.find()) { println(m.group(1) + " at " + m.group(2)); }
+println("a1b22c333".replaceAll("[0-9]+", "#"));
+println("x,y;z".split("[,;]").length);

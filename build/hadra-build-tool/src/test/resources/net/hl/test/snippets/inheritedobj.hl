@@ -1,0 +1,17 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+
+var pq = new PriorityQueue<Integer>();
+pq.add(5); pq.add(1); pq.add(3);
+var out = new StringBuilder();
+while (!pq.isEmpty()) out.append(pq.poll());
+println(out);
+var words = List.of("pear", "fig", "banana");
+var sorted = new ArrayList<String>(words);
+sorted.sort(Comparator.comparing((String s) -> s.length()).reversed());
+println(sorted);
+println("x".formatted());

@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+Char c = 'x';
+println((c + 1) + " " + (Char) (c + 1) + Character.getNumericValue('7'));
+Int i = 'a';
+println(i);

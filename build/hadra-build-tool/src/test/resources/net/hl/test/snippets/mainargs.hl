@@ -1,0 +1,10 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+fun void main(String[] args) {
+    println("args=" + args.length);
+    System.err.println("to stderr");
+}

@@ -1,0 +1,7 @@
+@dialect prelude;
+println(0x1F + 0xff);
+println(1_000_000);
+println(0b101);
+println(1e3 + 2.5f + 10L);
+println(0xFFL);
+println(0B11 | 0x4);

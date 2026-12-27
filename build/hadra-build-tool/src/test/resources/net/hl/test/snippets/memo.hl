@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+var cache = HashMap<Int, Long>();
+fun Long fib(Int n) {
+    if (n < 2) return (Long) n;
+    if (cache.containsKey(n)) return cache.get(n);
+    var Long r = fib(n - 1) + fib(n - 2);
+    cache.put(n, r);
+    return r;
+}
+println(fib(50));

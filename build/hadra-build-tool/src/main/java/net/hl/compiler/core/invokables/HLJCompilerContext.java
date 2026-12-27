@@ -1450,7 +1450,12 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                             }
                         }
                     }
-                    JMethod[] possibleMethods = candidates.stream()
+                    // the same signature declared along the superclass chain (AbstractCollection.toString, Object.toString): the first, most derived one answers
+                    java.util.LinkedHashMap<String, JMethod> bySig = new java.util.LinkedHashMap<>();
+                    for (JMethod cm : candidates) {
+                        bySig.putIfAbsent(cm.getSignature().toString(), cm);
+                    }
+                    JMethod[] possibleMethods = bySig.values().stream()
                             .filter(x -> isVisible(x) && !x.isStatic()).toArray(JMethod[]::new);
                     JMethod m2 = null;
                     try {
@@ -1464,12 +1469,16 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                         failInfo.addAvailable(jMethod);
                     }
                     if (m2 != null) {
-                        JArgumentConverter[] ac = new JArgumentConverter[m2.getSignature().argsCount()];
+                        // a variable-arity method takes as many arguments as the call has (`"%d-%s".formatted(3, "z")`): the extra ones are elements of the array
+                        boolean varArgCall = m2.getSignature().isVarArgs() && type2.length >= m2.getSignature().argsCount() - 1;
+                        JArgumentConverter[] ac = new JArgumentConverter[varArgCall ? type2.length : m2.getSignature().argsCount()];
                         JType[] cTypes = new JType[ac.length + 1];
                         cTypes[0] = arg0;
                         for (int i = 0; i < ac.length; i++) {
                             int newIndex = i + 1;
-                            JType newType = m2.getSignature().argType(i);
+                            JType newType = varArgCall && i >= m2.getSignature().argsCount() - 1
+                                    ? m2.getSignature().argType(m2.getSignature().argsCount() - 1).componentType()
+                                    : m2.getSignature().argType(i);
                             ac[i] = new JArgumentConverterByIndex(newIndex, newType);
                             cTypes[i + 1] = newType;
                         }
@@ -2150,8 +2159,9 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             }
         }
         JType c = null;
-        if (name.indexOf('.') < 0) {
-            // a class of the project's own package beats an on-demand import, as in Java (`Stack` here, not java.util.Stack)
+        {
+            // a class of the project's own package beats an on-demand import, as in Java (`Stack` here, not java.util.Stack);
+            // a nested one is reached through its outer class (`Outer.Nested`)
             String pkg = project().getMetaPackageType() == null ? null : project().getMetaPackageType().getFullPackage();
             if (pkg != null && !pkg.isEmpty()) {
                 c = types.forNameOrNull(pkg + "." + name);
@@ -3419,6 +3429,17 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                         }
                         dotBaseType = JTypePattern.of(v);
                         requireStatic = true;
+                        // `Outer.Nested(args)` / `Outer.Nested`: a class declared inside the class named on the left
+                        JType nestedType = types().forNameOrNull(v.getName() + "." + name);
+                        if (nestedType != null && v.findDeclaredFieldOrNull(name) == null) {
+                            if (arguments == null) {
+                                return new HNElementType(nestedType, types());
+                            }
+                            JInvokable nestedCtor = findConstructorMatch(JOnError.NULL, nestedType, argTypes.toArray(new JTypePattern[0]), location, failInfo);
+                            if (nestedCtor != null) {
+                                return new HNElementConstructor(nestedType, nestedCtor, arguments);
+                            }
+                        }
                         break;
                     default:
                         dotBaseType = getTypePattern(true, dotBase);

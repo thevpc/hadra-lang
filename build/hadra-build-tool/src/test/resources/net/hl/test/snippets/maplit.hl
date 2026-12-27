@@ -1,0 +1,16 @@
+@dialect prelude;
+import java.util.*;
+
+var m = [1: "a", 2: "b"];
+println(m.get(2));
+Map<String,Int> e = [:];
+println(e.isEmpty());
+Map<String, Int> ages = ["ann": 30, "bob": 25];
+println(ages.get("bob") + 1);
+var nested = ["x": [1, 2], "y": [3]];
+println(nested.size());
+var t = true ? [1, 2] : [3];
+println(t.length);
+println(5 > 3 ? "y" : "n");
+var l = [1, 2, 3]; println(l[1]);
+for (en in ages.entrySet()) println(en.getKey() + "=" + en.getValue());

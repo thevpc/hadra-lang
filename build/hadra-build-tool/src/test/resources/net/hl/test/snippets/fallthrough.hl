@@ -1,0 +1,5 @@
+@dialect prelude;
+String cmd = "stop";
+switch (cmd) { case "go": println("g"); break; case "stop": println("s"); default: println("fallthrough"); }
+Int n = 2;
+switch (n) { case 1: println("one"); case 2: println("two"); case 3: println("three"); break; default: println("d"); }

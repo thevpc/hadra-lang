@@ -1,0 +1,13 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+fun <T> void swap(T[] a, Int i, Int j) { T t = a[i]; a[i] = a[j]; a[j] = t; }
+fun <T extends Comparable<T>> T maxOf(T a, T b) -> a.compareTo(b) >= 0 ? a : b;
+var arr = ["a", "b", "c"];
+swap(arr, 0, 2);
+println(Arrays.toString(arr) + maxOf(3, 8) + maxOf("x", "b"));
+fun <A, B> List<B> mapAll(List<A> xs, Function<A, B> f) { var r = ArrayList<B>(); for (x in xs) r.add(f.apply(x)); return r; }
+println(mapAll(List.of(1, 2, 3), x -> "n" + x));

@@ -1,0 +1,9 @@
+@dialect prelude;
+int[] a(1,2,3);
+String[] s("x","y");
+println(2 in a);
+println(7 in a);
+println(7 !in a);
+println("y" in s);
+double[] d = [1.5, 2];
+println(d[1]);

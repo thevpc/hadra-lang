@@ -249,6 +249,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 return onBreak((HNBreak) node, cuctx, path);
             case H_CONTINUE:
                 return onContinue((HNContinue) node, cuctx, path);
+            case H_DOT_CLASS: {
+                HNDotClass dc = (HNDotClass) node;
+                return new StringPrec(onTypeToken(dc.getTypeRefName(), cuctx, path).toString() + ".class");
+            }
             case H_DOT_THIS:
                 return onDotThis((HNDotThis) node, cuctx, path);
             case H_SWITCH:
@@ -811,6 +815,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
             // the transform wrapped the value of an expression-mode try in a return: the value is what it returns
             last = ((HNReturn) last).getExpr();
         }
+        if (last instanceof HNThrow && ((HNThrow) last).isYield() && yieldTargets.isEmpty()) {
+            // `case 2..6 -> { var s = "week"; yield s + "day"; }`: the yielded value is the value of the arm
+            last = ((HNThrow) last).getExceptionInstance();
+        }
         String v = nodeToString(last, cuctx, path).toString().trim();
         if (v.endsWith(";")) {
             v = v.substring(0, v.length() - 1);
@@ -1184,8 +1192,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 sb2.append(nodeToStatementString(aCase.getDoNode(), cuctx, path));
                 HNSwitch.SwitchCase cc = (HNSwitch.SwitchCase) aCase;
                 HNode doNode = cc.getDoNode();
-                if (HNodeUtils.requireExplicitBreak(doNode)) {
-                    sb2.append("\nbreak;");
+                boolean colonForm = cc.getOp() != null && ":".equals(cc.getOp().image);
+                if (HNodeUtils.requireExplicitBreak(doNode) && !(colonForm && net.hl.compiler.parser.HDialectV1.currentProjectIsV1())) {
+                    sb2.append("\nbreak;");// (a v1 `case x:` falls through into the next clause, as in Java)
                 }
             } else {
                 throw new JShouldNeverHappenException();
@@ -1212,7 +1221,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
     }
 
     private StringPrec onDotThis(HNDotThis node, HGenCompilationUnitContext cuctx, JNodePath path) {
-        return new StringPrec(node.getTypeRefName().getTypenameOrVar().name() + ".this");
+        return new StringPrec(node.getTypeRefName().getTypenameOrVar().name() + (node.isSuperRef() ? ".super" : ".this"));
     }
 
     private final java.util.Map<HNode, String> leapLabels = new java.util.IdentityHashMap<>();
@@ -2296,7 +2305,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         break;
                     }
                     case "rem": {
-                        if (args.length == 2) {
+                        if (args.length == 2 && m.getSignature().argType(0).isPrimitive()) {
                             return binop("%",
                                     JEvaluatable_ToString(args[0], cuctx, path/*.append(node)*/),
                                     JEvaluatable_ToString(args[1], cuctx, path/*.append(node)*/)
@@ -2570,7 +2579,8 @@ public class HStage09JavaGenerator extends AbstractHStage {
         if (node.getInvokableType() == HLInvokableType.CLASS_INIT) {
             //this is a static bloc!
             HNBlock jb = null;
-            sb.append("static");
+            sb.setLength(0);// a static initializer has no modifiers but its own `static`
+            sb.append(beforeMethod()).append("static");
             if (node.isImmediateBody()) {
                 if (node.getBody() != null && !(node.getBody() instanceof HNBlock)) {
                     jb = new HNBlock(HNBlock.BlocType.METHOD_BODY, new HNode[]{node.getBody()}, node.getBody().getStartToken(), node.getBody().getEndToken());
@@ -2936,6 +2946,11 @@ public class HStage09JavaGenerator extends AbstractHStage {
     /** `(args)` of an enum constant: the arguments of the constructor call it was written as, or nothing */
     private String enumArguments(HNDeclareIdentifier constant, HGenCompilationUnitContext cuctx, JNodePath path) {
         HNode init = constant.getInitValue() instanceof HNode ? (HNode) constant.getInitValue() : null;
+        if (init instanceof HNAnonymousNew) {
+            // a constant with a body: `ADD(args) { members }`
+            String text = onAnonymousNew((HNAnonymousNew) init, cuctx, path).toString();
+            return text.substring(text.indexOf('('));
+        }
         if (init instanceof net.hl.compiler.ast.extra.HXNew && ((net.hl.compiler.ast.extra.HXNew) init).getArgs().length > 0) {
             HNode[] args = ((net.hl.compiler.ast.extra.HXNew) init).getArgs();
             StringBuilder sb = new StringBuilder("(");
@@ -3092,10 +3107,15 @@ public class HStage09JavaGenerator extends AbstractHStage {
 //        }
         if (!node.isNullableInstance()
                 && !node.isUncheckedMember()) {
+            // the dot and its right operand share one element, and so one implicit conversion: it is applied once, around the dot
+            HNode right = node.getRight();
+            String rightText = right.getElement() != null && right.getElement() == node.getElement()
+                    ? nodeToString0(right, cuctx, path.append(node)).toString()
+                    : nodeToString(right, cuctx, path.append(node)).toString();
             return new StringPrec(
                     nodeToString(node.getLeft(), cuctx, path.append(node))
                     + "."
-                    + nodeToString(node.getRight(), cuctx, path.append(node))
+                    + rightText
             );
         } else {
             throw new JFixMeLaterException();
@@ -3199,9 +3219,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         JMethod jm = (JMethod) ik;
                         if (jm.getDeclaringType().getName().equals("net.hl.lang.ext.HJavaDefaultOperators")) {
                             //this is a standard operator
-                            if (jm.getName().equals("pow")) {
-                                // power is a call (`^^`), not a Java operator
-                                return new StringPrec(cuctx.nameWithImports(jm.getDeclaringType()) + ".pow(" + nodeToString(node.getLeft(), cuctx, path.append(node))
+                            if (jm.getName().equals("pow") || jm.getName().equals("rem") && !jm.getSignature().argType(0).isPrimitive()) {
+                                // power is a call (`^^`), and so is `%` on a string (formatting): neither is a Java operator
+                                return new StringPrec(cuctx.nameWithImports(jm.getDeclaringType()) + "." + jm.getName() + "(" + nodeToString(node.getLeft(), cuctx, path.append(node))
                                         + ", " + nodeToString(node.getRight(), cuctx, path.append(node)) + ")", 16);
                             }
                             return binop(node.getName(), nodeToString(node.getLeft(), cuctx, path.append(node)), nodeToString(node.getRight(), cuctx, path.append(node)));

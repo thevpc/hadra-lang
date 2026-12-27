@@ -18,6 +18,8 @@ public class HNDotThis extends HNode {
 
     private HNTypeToken typeRefName;
     private JType typeRef;
+    /** `A.super`: the supertype's own implementation (a default method of an interface), not an enclosing instance */
+    private boolean superRef;
     protected HNDotThis() {
         super(HNNodeId.H_DOT_THIS);
     }
@@ -48,7 +50,17 @@ public class HNDotThis extends HNode {
             HNDotThis o =(HNDotThis) node;
             this.typeRefName= JNodeUtils.bindCopy(this, copyFactory, o.typeRefName);
             this.dotToken=o.dotToken;
+            this.superRef=o.superRef;
         }
+    }
+
+    public boolean isSuperRef() {
+        return superRef;
+    }
+
+    public HNDotThis setSuperRef(boolean superRef) {
+        this.superRef = superRef;
+        return this;
     }
 
     public HNTypeToken getTypeRefName() {
@@ -63,7 +75,7 @@ public class HNDotThis extends HNode {
 
     @Override
     public String toString() {
-        return String.valueOf(typeRefName)+".this";
+        return String.valueOf(typeRefName)+(superRef ? ".super" : ".this");
     }
 
 }

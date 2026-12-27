@@ -101,6 +101,7 @@ public class HStage01Parser extends AbstractHStage {
         for (String raw : rawTexts) {
             v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
         }
+        net.hl.compiler.parser.HDialectV1.setCurrentProjectIsV1(v1);
         net.hl.compiler.parser.HDialectV1.beginProject(rawTexts);
         for (String raw : rawTexts) {
             net.hl.compiler.parser.HDialectV1.MappedText mapped =

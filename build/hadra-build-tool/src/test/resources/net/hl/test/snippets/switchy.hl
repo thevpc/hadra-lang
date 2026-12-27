@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+fun String day(Int d) -> switch (d) {
+    case 1, 7 -> "weekend";
+    case 2..6 -> { var s = "week"; yield s + "day"; }
+    default -> "?";
+};
+println(day(1) + day(3) + day(9));
+String cmd = "stop";
+switch (cmd) { case "go": println("g"); break; case "stop": println("s"); default: println("fallthrough"); }

@@ -1,0 +1,16 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.util.concurrent.*;
+
+String text = "the quick brown fox jumps over the lazy dog the end";
+Map<String, Integer> freq = new TreeMap<>();
+for (w in text.split(" ")) { freq.merge(w, 1, Integer::sum); }
+for (Map.Entry<String, Integer> e : freq.entrySet()) {
+    if (e.getValue() > 1) { println(e.getKey() + "=" + e.getValue()); }
+}
+println(text.toUpperCase().substring(0, 9));
+var sb = new StringBuilder();
+for (c in "hello".toCharArray()) { sb.append((char)(c + 1)); }
+println(sb.reverse());

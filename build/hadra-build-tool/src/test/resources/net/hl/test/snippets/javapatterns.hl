@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+
+type class Ver(Int major, Int minor) {
+    fun Boolean equals(Object o) -> o instanceof Ver && ((Ver) o).major == major;
+    fun Int hashCode() -> major;
+}
+println(Ver(1,2).equals(Ver(1,9)));
+Object o = 42;
+if (o instanceof Integer i && i > 40) println("big " + i);
+String d = switch (o) { case Integer n when n > 100 -> "huge"; case Integer n -> "int" + n; case String s -> "str"; default -> "other"; };
+println(d);
+Object s = "x";
+switch (s) { case Integer n: println("i"); break; case String t: println("s" + t); break; default: println("d"); }

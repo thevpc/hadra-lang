@@ -369,6 +369,9 @@ public class HStage05CallResolver extends HStageType2 {
         }
 
         JType tv = node.getTypeRefName().getTypeVal();
+        if (node.isSuperRef()) {
+            return tv != null;// `A.super`: any supertype of the class, whose default method is called
+        }
         if (tv != null) {
             JType y = compilerContext.lookupEnclosingType(node);
             while (y != null) {
@@ -1590,6 +1593,7 @@ public class HStage05CallResolver extends HStageType2 {
                 }
                 JInvokable m = compilerContext.findConstructorMatch(JOnError.TRACE, declaringType, argTypes.toArray(new JTypePattern[0]), node.getStartToken(), null);
                 if (m != null) {
+                    declaringType = inferConstructedType(declaringType, m, argTypes);
                     HNElement e = node.getElement();
                     if (e instanceof HNElementConstructor) {
                         HNElementConstructor cc = (HNElementConstructor) e;
@@ -1767,12 +1771,20 @@ public class HStage05CallResolver extends HStageType2 {
      * (`Comparator<T>`), hence `T = Job`; the lambdas of the argument are then typed with that.
      */
     private void propagateExpectedTypes(HNElement outer, HLJCompilerContext compilerContext) {
+        propagateExpectedTypes(outer, compilerContext, null, 0);
+    }
+
+    /** {@code inherited}: what the call this one is an argument of already pinned down (`groupingBy(…, mapping(w -> …))`: T = String reaches `mapping`) */
+    private void propagateExpectedTypes(HNElement outer, HLJCompilerContext compilerContext, Map<String, JType> inherited, int level) {
         GenericView og = genericView(outer);
-        if (og == null || og.nodes == null || og.nodes.length != og.params.length) {
+        if (og == null || og.nodes == null || og.nodes.length != og.params.length || level > 4) {
             return;
         }
         // the outer call's own variables, from its other arguments (`Collections.sort(jobs, …)`: T = Job)
         Map<String, JType> outerBound = new LinkedHashMap<>();
+        if (inherited != null) {
+            outerBound.putAll(inherited);
+        }
         for (int j = 0; j < og.nodes.length; j++) {
             JTypePattern at = compilerContext.getTypePattern(false, og.nodes[j]);
             if (at != null && at.isType() && og.params[j] != null) {
@@ -1815,10 +1827,12 @@ public class HStage05CallResolver extends HStageType2 {
                 continue;
             }
             boolean hasLambda = false;
+            boolean hasCall = false;
             for (HNode n : ig.nodes) {
                 hasLambda |= n instanceof HNLambdaExpression;
+                hasCall |= n.getElement() instanceof HNElementMethod;
             }
-            if (!hasLambda) {
+            if (!hasLambda && !hasCall) {
                 continue;
             }
             Map<String, JType> free = new LinkedHashMap<>();
@@ -1844,10 +1858,43 @@ public class HStage05CallResolver extends HStageType2 {
                 inner.setInferredReturnType(result);
             }
             inner.expectedBindings = free;
+            // the arguments of this argument may be calls with lambdas of their own: they inherit what was just pinned down
+            propagateExpectedTypes(inner, compilerContext, free, level + 1);
         }
     }
 
     /** binds the free variables of {@code produced} (`Comparator<T>`) from the type {@code expected} (`Comparator<? super Job>`) at the same positions */
+    /**
+     * `TreeMap(m)` with `m : Map<String, List<Int>>` builds a `TreeMap<String, List<Int>>`: the class's own type variables are bound by matching the
+     * constructor's declared parameters against the arguments (what Java's `new TreeMap<>(m)` does). The raw type stays when a variable is left unbound.
+     */
+    private static JType inferConstructedType(JType declaring, JInvokable ctor, List<JTypePattern> argTypes) {
+        if (declaring == null || !declaring.isRawType() || declaring.getTypeParameters().length == 0 || argTypes.isEmpty()) {
+            return declaring;
+        }
+        try {
+            JType[] params = ctor.getSignature().argTypes();
+            JTypeVariable[] vars = declaring.getTypeParameters();
+            Map<String, JType> bound = new LinkedHashMap<>();
+            for (int i = 0; i < params.length && i < argTypes.size(); i++) {
+                JTypePattern at = argTypes.get(i);
+                if (at != null && at.isType() && params[i] != null) {
+                    bindTypeVariables(params[i], at.getType(), vars, bound, 0);
+                }
+            }
+            JType[] actual = new JType[vars.length];
+            for (int i = 0; i < vars.length; i++) {
+                actual[i] = bound.get(vars[i].getName());
+                if (actual[i] == null) {
+                    return declaring;
+                }
+            }
+            return declaring.parametrize(actual);
+        } catch (RuntimeException any) {
+            return declaring;
+        }
+    }
+
     private static void unifyExpected(JType produced, JType expected, Map<String, JType> free, int depth) {
         if (produced == null || expected == null || depth > 8) {
             return;
@@ -1876,6 +1923,22 @@ public class HStage05CallResolver extends HStageType2 {
 
     private void inferGenericReturn(HNElement ee, HLJCompilerContext compilerContext) {
         inferPending = false;
+        if (ee instanceof HNElementConstructor) {
+            // `ArrayList(list)`, `TreeMap(m)`: the class's variables come from the constructor's arguments
+            HNElementConstructor cc = (HNElementConstructor) ee;
+            if (cc.getInvokable() != null && cc.getArgNodes() != null && cc.getDeclaringType() != null && cc.getDeclaringType().isRawType()
+                    && cc.getDeclaringType().getTypeParameters().length > 0) {
+                List<JTypePattern> argTypes = new ArrayList<>();
+                for (HNode an : cc.getArgNodes()) {
+                    argTypes.add(compilerContext.getTypePattern(false, an));
+                }
+                JType inferred = inferConstructedType(cc.getDeclaringType(), cc.getInvokable(), argTypes);
+                if (inferred != cc.getDeclaringType()) {
+                    cc.setDeclaringType(inferred);
+                }
+            }
+            return;
+        }
         GenericView g = genericView(ee);
         if (g == null) {
             return;
@@ -2225,6 +2288,13 @@ public class HStage05CallResolver extends HStageType2 {
                     applyDeclareTokenType(arguments.get(i), JTypePattern.of(paramType), compilerContext);
                 }
             }
+            if (((HNLambdaExpression) node).isImmediateBody() && ((HNLambdaExpression) node).getBody() instanceof HNLambdaExpression) {
+                // curried: the lambda it returns is typed by the result of the functional interface (`Function<Int,Function<Int,Int>>`: `Function<Int,Int>`)
+                JType result = functionalResultArgument(type);
+                if (result != null) {
+                    inferType(((HNLambdaExpression) node).getBody(), wildcardBound(result, compilerContext), compilerContext);
+                }
+            }
         }
     }
 
@@ -2544,7 +2614,8 @@ public class HStage05CallResolver extends HStageType2 {
 //            return false;
         }
         HNElementLambda element = (HNElementLambda) node.getElement();
-        element.setArgTypes(argTypes.toArray(new JType[0]), t == null ? null : t.getType());
+        // `a -> b -> a + b`: a body that is itself a lambda has no type of its own, the target's result type gives it one (see inferType)
+        element.setArgTypes(argTypes.toArray(new JType[0]), t == null || t.isLambda() ? null : t.getType());
         return ok;
     }
 

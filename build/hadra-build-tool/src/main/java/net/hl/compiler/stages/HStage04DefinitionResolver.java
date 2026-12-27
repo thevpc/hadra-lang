@@ -602,6 +602,11 @@ public class HStage04DefinitionResolver extends HStageType2 {
     }
 
     private boolean onDeclareInvokable(HNDeclareInvokable method, HLJCompilerContext compilerContext) {
+        if (method.getInvokableType() == HLInvokableType.CLASS_INIT) {
+            // `static { … }`: a block that runs when the class loads, not a method: there is nothing to declare
+            method.setElement(new HNElementStatement(compilerContext.types()));
+            return true;
+        }
         HNDeclareType tn = compilerContext.lookupEnclosingDeclareTypeImmediate(method);
 //        DefaultJType jType = (DefaultJType) compilerContext.lookupEnclosingType(method);
         if (tn != null) {

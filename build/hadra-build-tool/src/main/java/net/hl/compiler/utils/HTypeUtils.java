@@ -122,10 +122,26 @@ public class HTypeUtils {
                 JType[] up = v.upperBounds();
                 return up != null && up.length > 0 && up[0] != null ? up[0] : object;
             }
+            if (isDeclaredInSource(v)) {
+                return v;// `fun <A> f(List<A> xs) { for (x in xs) … }`: the element is an A, whatever A is bounded by
+            }
             JType[] up = v.upperBounds();
             return up != null && up.length > 0 && up[0] != null ? up[0] : object;
         }
         return t;
+    }
+
+    /** a type variable of the project's own code (as opposed to the free variable of a library type, which stands for "anything") */
+    static boolean isDeclaredInSource(net.thevpc.jeep.JTypeVariable v) {
+        Object d = v.getDeclaration();
+        JType owner = null;
+        if (d instanceof net.thevpc.jeep.JMethod) {
+            owner = ((net.thevpc.jeep.JMethod) d).getDeclaringType();
+        } else if (d instanceof JType) {
+            owner = (JType) d;
+        }
+        // (the variable of a source function (`fun <A> …`) has no declaration object; the free variable of a library type belongs to its host class)
+        return d == null || owner instanceof net.hl.compiler.core.invokables.JTypeFromHIndex || owner instanceof net.hl.compiler.core.types.HType;
     }
 
     public static JType findParameterized(JType type, String rawName, int depth) {

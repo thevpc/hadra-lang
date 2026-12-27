@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+type interface A { fun String hi() -> "A"; }
+type interface B { fun String hi() -> "B"; }
+type class C() : A, B { fun String hi() -> A.super.hi() + B.super.hi(); }
+println(C().hi());

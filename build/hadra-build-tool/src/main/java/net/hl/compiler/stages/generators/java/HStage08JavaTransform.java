@@ -147,7 +147,8 @@ public class HStage08JavaTransform extends AbstractHStage {
             ConvertedJMethod2 c = (ConvertedJMethod2) invokable;
             JArgumentConverter[] argConverters = c.getArgConverters();
             JInvokable other = c.getOther();
-            int newArgCount = other.getSignature().argsCount();
+            // a variable-arity method called through its receiver (`"%d-%s".formatted(3, "z")`) has one converter per actual argument
+            int newArgCount = argConverters != null && other.getSignature().isVarArgs() ? argConverters.length : other.getSignature().argsCount();
             HNode[] args2 = new HNode[newArgCount];
             for (int i = 0; i < newArgCount; i++) {
                 if (argConverters != null && argConverters[i] != null) {
@@ -211,7 +212,7 @@ public class HStage08JavaTransform extends AbstractHStage {
                         break;
                     }
                     case "rem": {
-                        if (args.length == 2) {
+                        if (args.length == 2 && m.getSignature().argType(0).isPrimitive()) {
                             return HJavaGenUtils.binop("%", args);
                         }
                         break;
@@ -319,6 +320,9 @@ public class HStage08JavaTransform extends AbstractHStage {
             return HJavaGenUtils.binop("<=", args);
         } else if (invokable instanceof CompareToLessThanInvokable) {
             return HJavaGenUtils.binop("<", args);
+        } else if (invokable instanceof NegateInvokable) {
+            // `x !in xs`: the negation of the `in` call
+            return HJavaGenUtils.not(prepareInvokableCall(base, args, ((NegateInvokable) invokable).getBase(), compilerContext));
         } else {
             throw new IllegalArgumentException("Unsupported Invokable " + invokable.getClass().getSimpleName());
         }
@@ -434,6 +438,9 @@ public class HStage08JavaTransform extends AbstractHStage {
             }
             case H_ANONYMOUS_NEW: {
                 return copy0(node);
+            }
+            case H_DOT_THIS: {
+                return copy0(node);// `Outer.this`, `A.super`
             }
             case H_OBJECT_NEW: {
                 return onObjectNew((HNObjectNew) node, compilerContext);

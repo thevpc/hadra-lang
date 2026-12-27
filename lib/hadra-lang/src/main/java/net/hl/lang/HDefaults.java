@@ -298,6 +298,14 @@ public class HDefaults {
         }
     }
 
+    /** `x!`: the value, or a NullPointerException that says it was asserted not to be null */
+    public static <T> T nonNull(T value) {
+        if (value == null) {
+            throw new NullPointerException("a value asserted not null with `!` is null");
+        }
+        return value;
+    }
+
     /** like {@link #println(Object)} without the line end */
     public static void print(Object any) {
         System.out.print(format(any));
@@ -358,6 +366,88 @@ public class HDefaults {
 
     public static boolean readBoolean() {
         return _s().nextBoolean();
+    }
+
+
+    /** the map literal `[k: v, …]`: insertion ordered, typed by its entries */
+    public static <K, V> java.util.Map<K, V> mapOf() {
+        return new java.util.LinkedHashMap<K, V>();
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        return m;
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1, K k2, V v2) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        return m;
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1, K k2, V v2, K k3, V v3) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        m.put(k3, v3);
+        return m;
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        m.put(k3, v3);
+        m.put(k4, v4);
+        return m;
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4, K k5, V v5) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        m.put(k3, v3);
+        m.put(k4, v4);
+        m.put(k5, v5);
+        return m;
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4, K k5, V v5, K k6, V v6) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        m.put(k3, v3);
+        m.put(k4, v4);
+        m.put(k5, v5);
+        m.put(k6, v6);
+        return m;
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4, K k5, V v5, K k6, V v6, K k7, V v7) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        m.put(k3, v3);
+        m.put(k4, v4);
+        m.put(k5, v5);
+        m.put(k6, v6);
+        m.put(k7, v7);
+        return m;
+    }
+    public static <K, V> java.util.Map<K, V> mapOf(K k1, V v1, K k2, V v2, K k3, V v3, K k4, V v4, K k5, V v5, K k6, V v6, K k7, V v7, K k8, V v8) {
+        java.util.Map<K, V> m = new java.util.LinkedHashMap<K, V>();
+        m.put(k1, v1);
+        m.put(k2, v2);
+        m.put(k3, v3);
+        m.put(k4, v4);
+        m.put(k5, v5);
+        m.put(k6, v6);
+        m.put(k7, v7);
+        m.put(k8, v8);
+        return m;
+    }
+    /** more than eight entries: key, value, key, value… */
+    public static java.util.Map<Object, Object> mapOf(Object... kv) {
+        java.util.Map<Object, Object> m = new java.util.LinkedHashMap<Object, Object>();
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            m.put(kv[i], kv[i + 1]);
+        }
+        return m;
     }
 
 }

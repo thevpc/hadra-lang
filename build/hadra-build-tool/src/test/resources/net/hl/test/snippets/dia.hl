@@ -1,0 +1,10 @@
+@dialect prelude;
+import java.util.*;
+Map<String, List<Int>> m = HashMap();
+m.put("ab", List.of(1));
+var t = TreeMap(m);
+for (e in t.entrySet()) { println(e.getKey().length() + e.getValue().size()); }
+var l = ArrayList(List.of("x", "yy"));
+println(l.get(1).length());
+var t2 = new TreeMap<>(m);
+println(t2.firstKey().length());

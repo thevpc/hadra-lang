@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+var dq = ArrayDeque<Int>();
+dq.addFirst(1); dq.addLast(2); dq.push(0);
+println(dq + " " + dq.peekLast() + " " + dq.pop());
+var pq = PriorityQueue<Int>(Comparator.reverseOrder());
+pq.add(3); pq.add(9); pq.add(1);
+println(pq.poll() + " " + pq.poll());
+var ll = LinkedList<String>(List.of("a", "b", "c"));
+ll.removeIf(s -> s == "b");
+println(ll);

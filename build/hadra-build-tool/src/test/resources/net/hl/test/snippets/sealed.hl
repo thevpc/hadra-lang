@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+type interface Expr { }
+type class Num(Int v) : Expr;
+type class Add(Expr l, Expr r) : Expr;
+fun Int eval(Expr e) -> switch (e) { case is Num n -> n.v; case is Add a -> eval(a.l) + eval(a.r); default -> 0; };
+println(eval(Add(Num(1), Add(Num(2), Num(3)))));

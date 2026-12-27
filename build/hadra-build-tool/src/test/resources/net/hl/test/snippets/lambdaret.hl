@@ -1,0 +1,16 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+Function<Int, Function<Int, Int>> add = a -> b -> a + b;
+println(add.apply(2).apply(3));
+BinaryOperator<Int> mx = (a, b) -> a > b ? a : b;
+println(mx.apply(4, 9));
+Supplier<Supplier<String>> ss = () -> () -> "deep";
+println(ss.get().get());

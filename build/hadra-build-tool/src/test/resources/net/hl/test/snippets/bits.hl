@@ -1,0 +1,10 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+Int x = 0b1011;
+println((x & 0b0110) + " " + (x | 0x10) + " " + (x << 2) + " " + (x >> 1) + " " + (x >>> 1) + " " + (~x) + " " + (x ^ 0xFF));
+println(Integer.toBinaryString(x) + " " + Integer.bitCount(x) + " " + Long.toHexString(255L));
+println(1_000_000 + 0x1F);

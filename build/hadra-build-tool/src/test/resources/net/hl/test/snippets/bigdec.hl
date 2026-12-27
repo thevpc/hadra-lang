@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+var a = java.math.BigDecimal("1.10");
+var b = java.math.BigDecimal("2.205");
+println(a.add(b).setScale(2, java.math.RoundingMode.HALF_UP));
+println(java.math.BigInteger.valueOf(2).pow(70));

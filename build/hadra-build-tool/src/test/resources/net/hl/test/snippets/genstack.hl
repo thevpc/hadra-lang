@@ -1,0 +1,19 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.util.concurrent.*;
+
+type interface Stack2<T> { fun void push(T x); fun T pop(); fun Boolean isEmpty(); }
+type class ArrStack<T>() : Stack2<T> {
+    var List<T> items = ArrayList();
+    fun void push(T x) { items.add(x); }
+    fun T pop() { return items.remove(items.size() - 1); }
+    fun Boolean isEmpty() -> items.isEmpty();
+}
+Stack2<String> st = ArrStack();
+st.push("a"); st.push("b"); st.push("c");
+while (!st.isEmpty()) { print(st.pop()); }
+println();
+Optional<String> o = Optional.of("x");
+println(o.map(s -> s + "!").orElse("none"));

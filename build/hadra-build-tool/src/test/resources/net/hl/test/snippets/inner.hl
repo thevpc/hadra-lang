@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+type class Outer(Int base) {
+    type class Inner(Int k) { fun Int sum() -> k + 1; }
+    fun Int run() { var i = Inner(base); return i.sum(); }
+}
+println(Outer(4).run());

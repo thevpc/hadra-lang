@@ -241,7 +241,31 @@ public class HJavaDefaultOperators {
     }
     //endregion
 
+    //region in (array membership)
+    public static boolean in(Object x, Object[] a) { for (Object o : a) { if (java.util.Objects.equals(o, x)) return true; } return false; }
+    public static boolean in(int x, int[] a) { for (int o : a) { if (o == x) return true; } return false; }
+    public static boolean in(long x, long[] a) { for (long o : a) { if (o == x) return true; } return false; }
+    public static boolean in(double x, double[] a) { for (double o : a) { if (o == x) return true; } return false; }
+    public static boolean in(char x, char[] a) { for (char o : a) { if (o == x) return true; } return false; }
+    public static boolean in(byte x, byte[] a) { for (byte o : a) { if (o == x) return true; } return false; }
+    public static boolean in(short x, short[] a) { for (short o : a) { if (o == x) return true; } return false; }
+    public static boolean in(boolean x, boolean[] a) { for (boolean o : a) { if (o == x) return true; } return false; }
+    //endregion
+
     //region rem
+    /** `"%d-%s" % (3, "z")`: string formatting; a tuple gives the arguments, any other value is the only one */
+    public static String rem(String format, Object args) {
+        if (args instanceof net.hl.lang.Tuple) {
+            net.hl.lang.Tuple t = (net.hl.lang.Tuple) args;
+            Object[] a = new Object[t.size()];
+            for (int i = 0; i < a.length; i++) {
+                a[i] = t.valueAt(i);
+            }
+            return String.format(format, a);
+        }
+        return String.format(format, args);
+    }
+
     public static int rem(byte a, byte b) {
         return a % b;
     }
@@ -1105,5 +1129,146 @@ public class HJavaDefaultOperators {
 
     public static boolean xor(boolean a, boolean b) {
         return a ^ b;
+    }
+
+    // `Char c; c + 1` is an int, as in Java (without these the widening to int, long, float and double all match)
+    public static int plus(char a, char b) {
+        return a + b;
+    }
+
+    public static int plus(char a, int b) {
+        return a + b;
+    }
+
+    public static int plus(int a, char b) {
+        return a + b;
+    }
+
+    public static int plus(char a, short b) {
+        return a + b;
+    }
+
+    public static int plus(short a, char b) {
+        return a + b;
+    }
+
+    public static int plus(char a, byte b) {
+        return a + b;
+    }
+
+    public static int plus(byte a, char b) {
+        return a + b;
+    }
+
+    public static int minus(char a, char b) {
+        return a - b;
+    }
+
+    public static int minus(char a, int b) {
+        return a - b;
+    }
+
+    public static int minus(int a, char b) {
+        return a - b;
+    }
+
+    public static int minus(char a, short b) {
+        return a - b;
+    }
+
+    public static int minus(short a, char b) {
+        return a - b;
+    }
+
+    public static int minus(char a, byte b) {
+        return a - b;
+    }
+
+    public static int minus(byte a, char b) {
+        return a - b;
+    }
+
+    public static int mul(char a, char b) {
+        return a * b;
+    }
+
+    public static int mul(char a, int b) {
+        return a * b;
+    }
+
+    public static int mul(int a, char b) {
+        return a * b;
+    }
+
+    public static int mul(char a, short b) {
+        return a * b;
+    }
+
+    public static int mul(short a, char b) {
+        return a * b;
+    }
+
+    public static int mul(char a, byte b) {
+        return a * b;
+    }
+
+    public static int mul(byte a, char b) {
+        return a * b;
+    }
+
+    public static int div(char a, char b) {
+        return a / b;
+    }
+
+    public static int div(char a, int b) {
+        return a / b;
+    }
+
+    public static int div(int a, char b) {
+        return a / b;
+    }
+
+    public static int div(char a, short b) {
+        return a / b;
+    }
+
+    public static int div(short a, char b) {
+        return a / b;
+    }
+
+    public static int div(char a, byte b) {
+        return a / b;
+    }
+
+    public static int div(byte a, char b) {
+        return a / b;
+    }
+
+    public static int rem(char a, char b) {
+        return a % b;
+    }
+
+    public static int rem(char a, int b) {
+        return a % b;
+    }
+
+    public static int rem(int a, char b) {
+        return a % b;
+    }
+
+    public static int rem(char a, short b) {
+        return a % b;
+    }
+
+    public static int rem(short a, char b) {
+        return a % b;
+    }
+
+    public static int rem(char a, byte b) {
+        return a % b;
+    }
+
+    public static int rem(byte a, char b) {
+        return a % b;
     }
 }

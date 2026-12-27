@@ -1,0 +1,12 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+println(String.format("%08.3f|%+d|%x|%5s|%-5s|%c|%b|%e", 3.14159, 5, 255, "ab", "cd", 'z', true, 12345.678));
+println("a-b-c".split("-", 2).length + " " + "  x ".trim().isEmpty() + " " + "abc".contains("bc") + " " + "Abc".equalsIgnoreCase("aBC"));
+println("tab\there \"q\" \\ \u00e9");
+var sj = StringJoiner(", ", "{", "}");
+sj.add("a").add("b");
+println(sj);

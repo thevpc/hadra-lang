@@ -1,0 +1,11 @@
+@dialect prelude;
+import java.util.*;
+
+var x = 1; var y = 2;
+x <=> y;
+println(x + " " + y);
+var a = [5, 6]; a[0] <=> a[1]; println(a[0] + "" + a[1]);
+println("%d-%s" % (3, "z"));
+println("%.2f" % 3.14159);
+println(7 % 3);
+println(5 !in List.of(1,2,3)); println(5 !in 1..4);

@@ -1,0 +1,12 @@
+@dialect prelude;
+import java.util.*;
+
+type class Outer(Int base) {
+    static type class Nested(Int z) { fun Int twice() -> z * 2; }
+    fun Int calc() -> base + 1;
+}
+Outer.Nested n = Outer.Nested(4);
+println(n.twice());
+println(Outer(3).calc());
+var m = new Outer.Nested(5);
+println(m.twice());

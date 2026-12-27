@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+var f = File.createTempFile("hlx", ".txt");
+Files.write(f.toPath(), List.of("one", "two", "three"));
+var lines = Files.readAllLines(f.toPath());
+println(lines.size() + " " + lines.get(2));
+try (var w = PrintWriter(f)) { w.println("alpha"); w.print("beta"); }
+println(Files.readString(f.toPath()).length());
+var sc = Scanner("5 7\nhello");
+println(sc.nextInt() + sc.nextInt() + sc.nextLine() + sc.nextLine());
+f.delete();

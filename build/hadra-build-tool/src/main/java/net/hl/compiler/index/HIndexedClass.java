@@ -35,7 +35,7 @@ public class HIndexedClass implements HIndexedElement {
         JType nn = type.getDeclaringType();
         while (nn != null) {
             simpleName2 = nn.getName() + "." + simpleName2;
-            nn = type.getDeclaringType();
+            nn = nn.getDeclaringType();// (it was `type.getDeclaringType()`: a nested class made this loop for ever)
         }
 
         if (type.getDeclaringType() != null) {
@@ -75,7 +75,7 @@ public class HIndexedClass implements HIndexedElement {
         HNDeclareType nn = type.getDeclaringType();
         while (nn != null) {
             simpleName2 = nn.getName() + "." + simpleName2;
-            nn = type.getDeclaringType();
+            nn = nn.getDeclaringType();
         }
 
         if (type.getDeclaringType() != null) {

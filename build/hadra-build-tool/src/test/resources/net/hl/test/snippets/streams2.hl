@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+var words = List.of("apple", "banana", "cherry", "avocado");
+println(words.stream().collect(Collectors.groupingBy(w -> w.charAt(0), Collectors.mapping(w -> w.length(), Collectors.toList()))));
+println(words.stream().sorted(Comparator.comparing((String w) -> w.length()).reversed()).toList());
+println(IntStream.range(0, 5).mapToObj(Integer::toString).collect(Collectors.joining("|")));
+println(words.stream().mapToInt(String::length).summaryStatistics().getMax());

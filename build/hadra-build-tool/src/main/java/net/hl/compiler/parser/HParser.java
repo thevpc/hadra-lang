@@ -327,6 +327,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             skip();
             switch (next.sval) {
                 case "this":
+                case "super":
                 case "class": {
                     HNTypeToken typeToken = null;
                     if (o1 instanceof HNTypeToken) {
@@ -365,7 +366,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     if (next.sval.equals("class")) {
                         return new HNDotClass(typeToken, op.copy(), o1.getStartToken(), next);
                     } else {
-                        return new HNDotThis(typeToken, op.copy(), o1.getStartToken(), next);
+                        return new HNDotThis(typeToken, op.copy(), o1.getStartToken(), next).setSuperRef("super".equals(next.sval));
                     }
                 }
 
@@ -2348,9 +2349,10 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                         if (jNode != null) {
                             jTokenBoundsBuilder.visit(jNode);
                             HNDeclareInvokable fct = new HNDeclareInvokable(
-                                    null,
+                                    JTokenUtils.createTokenIdPointer(jNode.getStartToken(), "$clinit"),
                                     jNode.getStartToken(), jTokenBoundsBuilder.getEndToken());
                             fct.addAnnotations(annotations.getChildren());
+                            fct.setInvokableType(HLInvokableType.CLASS_INIT);
                             fct.setBody(jNode);
                             fct.setReturnTypeName(null);
                             fct.setSignature(
@@ -3103,6 +3105,26 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     }
                 }
             }
+            // `ADD { fun Int apply(…) … }`: a constant with a body is an instance of an anonymous subclass of the enum
+            List<JToken> body = new ArrayList<>();
+            if (peek().id() == HTokenId.LEFT_CURLY_BRACKET) {
+                int depth = 0;
+                while (true) {
+                    JToken b = next();
+                    if (b.isEOF()) {
+                        break;
+                    }
+                    body.add(b);
+                    if (b.id() == HTokenId.LEFT_CURLY_BRACKET) {
+                        depth++;
+                    } else if (b.id() == HTokenId.RIGHT_CURLY_BRACKET) {
+                        depth--;
+                        if (depth == 0) {
+                            break;
+                        }
+                    }
+                }
+            }
             seq.add(HTokenUtils.createToken("@"));
             seq.add(JTokenUtils.createTokenIdPointer(enumName, "enumconstant"));
             seq.add(HTokenUtils.createToken("static"));
@@ -3110,6 +3132,9 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             seq.add(enumName.copy());
             seq.add(constant);
             seq.add(HTokenUtils.createToken("="));
+            if (!body.isEmpty()) {
+                seq.add(JTokenUtils.createTokenIdPointer(enumName, "new"));
+            }
             seq.add(enumName.copy());
             if (args.isEmpty()) {
                 seq.add(HTokenUtils.createToken("("));
@@ -3117,6 +3142,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             } else {
                 seq.addAll(args);
             }
+            seq.addAll(body);
             seq.add(HTokenUtils.createToken(";"));
             JToken sep = peek();
             if (sep.id() == HTokenId.COMMA) {
@@ -4434,6 +4460,35 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
 //                stmt = parseStatement(log());
 //            }
         }
+        if (p.id() == HTokenId.COLON && !psc.functionalSwitch && HDialectV1.currentProjectIsV1()) {
+            // v1: `case x: a(); b(); break;` is a run of statements up to the next clause, and falls through when it does not leave (Java)
+            List<HNode> run = new ArrayList<>();
+            while (true) {
+                JToken q = peek();
+                if (q.isEOF() || q.id() == HTokenId.RIGHT_CURLY_BRACKET || q.id() == HTokenId.KEYWORD_CASE || q.id() == HTokenId.KEYWORD_DEFAULT
+                        || q.id() == HTokenId.SEMICOLON && run.isEmpty() && false) {
+                    break;
+                }
+                if (q.id() == HTokenId.SEMICOLON) {
+                    psc.endToken = next();
+                    continue;
+                }
+                HNode one = parseStatement(log());
+                if (one == null) {
+                    break;
+                }
+                run.add(one);
+                psc.endToken = one.getEndToken();
+            }
+            if ("is".equals(condName) && !run.isEmpty() && run.get(run.size() - 1) instanceof HNBreak && ((HNBreak) run.get(run.size() - 1)).leapVal() == 0) {
+                run.remove(run.size() - 1);// a type pattern clause never falls through: its `break;` is the end it already has
+            }
+            if (run.isEmpty()) {
+                return psc.endToken == null ? null : new HNBlock(HNBlock.BlocType.LOCAL_BLOC, new HNode[0], psc.endToken, psc.endToken);
+            }
+            return run.size() == 1 ? run.get(0)
+                    : new HNBlock(HNBlock.BlocType.LOCAL_BLOC, run.toArray(new HNode[0]), run.get(0).getStartToken(), run.get(run.size() - 1).getEndToken());
+        }
         stmt = parseExpressionOrStatement(psc.functionalSwitch, true);
         if (stmt == null) {
             log().jerror("X173", "switch statement", peek(), "expected switch " + condName + " " + (psc.functionalSwitch ? "expression" : "statement"));
@@ -4966,6 +5021,16 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     }
                     psc.defaultVisited = true;
                     HNode stmt = _parseSwitch_parseCaseBody(psc, "default");
+                    if (stmt instanceof HNBlock && jNodeHSwitch.getCases().stream().anyMatch(c -> c instanceof HNSwitch.SwitchIs)) {
+                        // with type pattern clauses the switch is a chain of tests: the last `break;` of the default is the end it already has
+                        List<HNode> sts = new ArrayList<>(((HNBlock) stmt).getStatements());
+                        if (!sts.isEmpty() && sts.get(sts.size() - 1) instanceof HNBreak && ((HNBreak) sts.get(sts.size() - 1)).leapVal() == 0) {
+                            sts.remove(sts.size() - 1);
+                            stmt = new HNBlock(HNBlock.BlocType.LOCAL_BLOC, sts.toArray(new HNode[0]), stmt.getStartToken(), stmt.getEndToken());
+                        }
+                    } else if (stmt instanceof HNBreak && jNodeHSwitch.getCases().stream().anyMatch(c -> c instanceof HNSwitch.SwitchIs) && ((HNBreak) stmt).leapVal() == 0) {
+                        stmt = new HNBlock(HNBlock.BlocType.LOCAL_BLOC, new HNode[0], stmt.getStartToken(), stmt.getEndToken());
+                    }
                     jNodeHSwitch.setElse(stmt);
                     p = peek();
                     if (p.id() == HTokenId.RIGHT_CURLY_BRACKET || p.id() == HTokenIdOffsets.OFFSET_CLOSE_BRACE2) {

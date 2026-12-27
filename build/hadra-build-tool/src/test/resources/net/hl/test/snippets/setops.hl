@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+type class Pt(Int x, Int y) {
+    fun Boolean equals(Object o) -> o is Pt && ((Pt) o).x == x && ((Pt) o).y == y;
+    fun Int hashCode() -> 31 * x + y;
+}
+var s = HashSet<Pt>();
+s.add(Pt(1, 2)); s.add(Pt(1, 2)); s.add(Pt(2, 1));
+println(s.size() + " " + s.contains(Pt(2, 1)));
+var ts = TreeSet<String>(List.of("pear", "fig", "apple"));
+println(ts + " " + ts.first() + " " + ts.headSet("g"));

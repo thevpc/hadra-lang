@@ -1,0 +1,3 @@
+@dialect prelude;
+import java.util.*;
+var q = new ArrayDeque<Integer>(); println(q.toString());

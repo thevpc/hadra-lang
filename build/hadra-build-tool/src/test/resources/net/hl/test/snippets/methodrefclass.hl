@@ -1,0 +1,12 @@
+@dialect prelude;
+import java.util.*;
+
+var names = List.of("bob","al","christine");
+var s = new ArrayList<String>(names);
+s.sort(Comparator.comparingInt(String::length).reversed());
+println(s);
+type enum Color { RED, GREEN }
+var m = new EnumMap<Color, Int>(Color.class);
+m.put(Color.RED, 2);
+println(m);
+println(String.class.getSimpleName());

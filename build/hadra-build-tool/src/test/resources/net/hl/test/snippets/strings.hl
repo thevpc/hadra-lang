@@ -1,0 +1,14 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+import java.time.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+var s = "Hello, World";
+println(s.substring(7).toUpperCase() + s.indexOf("o") + s.chars().filter(Character::isUpperCase).count());
+println(String.join("/", List.of("a", "b")) + "x".repeat(3) + "  t ".strip() + "A".compareTo("B"));
+println("%d-%s-%5.2f".formatted(3, "z", 2.5));

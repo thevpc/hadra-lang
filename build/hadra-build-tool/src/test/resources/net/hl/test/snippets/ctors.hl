@@ -1,0 +1,12 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+type class P(String name, Int age) {
+    fun this(String name) -> this(name, 18);
+    fun this() -> this("anon");
+    fun String show() -> name + ":" + age;
+}
+println(P("a", 3).show() + " " + P("b").show() + " " + P().show());

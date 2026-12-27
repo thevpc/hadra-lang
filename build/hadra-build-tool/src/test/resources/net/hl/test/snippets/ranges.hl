@@ -1,0 +1,12 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+var s = 0;
+for (i in 1..5) s += i;
+for (i in 10..7) s += i;
+for (i in 0..<10 step 3) s += i;
+println(s);
+println((1..5).stream().boxed().map(i -> i * i).toList());

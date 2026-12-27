@@ -1,0 +1,15 @@
+@dialect prelude;
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+import java.io.*;
+import java.nio.file.*;
+@abstract type class Animal(String name) {
+    fun abstract String sound();
+    fun String speak() -> name + " says " + sound();
+}
+type class Dog(String name) : Animal(name) { fun String sound() -> "woof"; }
+type class Cat() : Animal("cat") { fun String sound() -> "meow"; fun String speak() -> super.speak() + "!"; }
+var zoo = List.of(Dog("rex"), Cat());
+for (a in zoo) println(a.speak());
+println(zoo.stream().map(a -> a.sound()).collect(Collectors.joining()));

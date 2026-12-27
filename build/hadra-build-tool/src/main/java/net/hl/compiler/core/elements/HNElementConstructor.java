@@ -58,6 +58,12 @@ public class HNElementConstructor extends HNElementInvokable implements Cloneabl
         return declaringType;
     }
 
+    /** the type the call builds once the class's variables are inferred (`TreeMap<String, List<Int>>`) */
+    public HNElementConstructor setDeclaringType(JType declaringType) {
+        this.declaringType = declaringType;
+        return this;
+    }
+
     public JTypePattern getTypePattern() {
         JType t = getDeclaringType();
         if (t == null) {

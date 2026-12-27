@@ -1,0 +1,9 @@
+@dialect prelude;
+import java.util.*;
+
+var a = new int[5]; a[2] = 3; println(a[2] + a.length);
+var g = new int[2][3]; g[1][2] = 7; println(g[1][2]);
+var s = new String[]{"x","y"}; println(s.length + s[1]);
+var m = new int[][]{{1,2},{3,4}}; println(m[1][0]);
+println(Arrays.stream(new int[]{4,5,6}).sum());
+int n = 3; var z = new double[n * 2]; println(z.length);
