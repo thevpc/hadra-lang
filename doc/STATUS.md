@@ -458,3 +458,10 @@ type/function and `@immutable` they are accepted and not checked. The deep `@con
   `main` builds `target/hl/com.example-shop-1.0.0.jar`, runs through `hl --run <folder> -- args`, and the jar runs with
   `java -cp jar:runtime com.example.Shop`. Not done: `Main-Class` in the manifest and a runnable (`java -jar`) jar that carries the runtime.
   `TestCommandLineRun.aModuleFolderWithPackagesRuns`.
+
+## 2026-12-27: `scripts/hl`
+
+- `scripts/hl <files|folder> [-- args]` compiles and runs without an installed Nuts workspace (hides the compiler's INFO progress lines, keeps errors,
+  returns the tool's exit code). Measured: `hello.hl` exits 0, an unresolved symbol and an exception in the program exit 201.
+- Measured and recorded as a limit: `Int x = "text";` compiles (implicit String → Int by parsing) and fails at run time; `TestCommandLineRun` now uses an
+  unresolved symbol for its compile-error case.

@@ -60,10 +60,10 @@ public class TestCommandLineRun {
     }
 
     @Test
-    public void aTypeErrorFailsTheProject() throws Exception {
+    public void anUnresolvedSymbolFailsTheProject() throws Exception {
         Path dir = Files.createTempDirectory("hl-cli-bad");
         Path a = dir.resolve("bad.hl");
-        Files.writeString(a, "@dialect prelude;\nInt x = \"text\";\n");
+        Files.writeString(a, "@dialect prelude;\nprintln(undefinedName);\n");
         String[] out = new String[1];
         HProject p = run(out, a);
         Assertions.assertFalse(p.isSuccessful());
