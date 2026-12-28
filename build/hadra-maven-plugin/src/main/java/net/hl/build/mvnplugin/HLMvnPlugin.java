@@ -104,6 +104,10 @@ public class HLMvnPlugin extends AbstractMojo {
                 hl.addClassPathItem(item);
             }
         }
+        File moduleDescriptor = new File(project.getBasedir(), "module.hl");
+        if (moduleDescriptor.isFile()) {
+            hl.addSourceFile(moduleDescriptor);
+        }
         hl.addSourceFile(getSourceDirectory());
         hl.setJavaFolder(getOutputDirectory() == null ? null : getOutputDirectory().getPath());
 

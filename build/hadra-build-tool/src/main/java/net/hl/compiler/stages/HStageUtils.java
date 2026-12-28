@@ -111,6 +111,26 @@ public class HStageUtils {
                     }
                 }
             }
+            // Java 9+ app class loaders and Nuts' composite/immutable class loaders are not URLClassLoader:
+            // locate the hadra-lang artifact from the code source of one of its classes instead
+            for (ClassLoader candidate : new ClassLoader[]{cl, HStageUtils.class.getClassLoader(), ClassLoader.getSystemClassLoader()}) {
+                if (candidate == null) {
+                    continue;
+                }
+                try {
+                    Class<?> tuple = Class.forName("net.hl.lang.Tuple", false, candidate);
+                    java.security.CodeSource cs = tuple.getProtectionDomain().getCodeSource();
+                    URL location = cs == null ? null : cs.getLocation();
+                    if (location != null) {
+                        DepIdAndFile e = hadraLangDepIdAndFileForPath(location.toString());
+                        if (e != null) {
+                            found.add(e);
+                        }
+                    }
+                } catch (ClassNotFoundException | LinkageError | SecurityException ignore) {
+                    // not visible from this class loader
+                }
+            }
         }
         if (checkCompilerVM) {
             //this happens when using sunfire under netbeans!

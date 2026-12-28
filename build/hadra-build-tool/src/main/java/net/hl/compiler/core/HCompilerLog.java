@@ -27,12 +27,28 @@ import java.util.logging.Level;
  */
 public class HCompilerLog extends DefaultJCompilerLog {
 
+    private Level minLevel;
 
     public HCompilerLog() {
     }
 
+    public Level getMinLevel() {
+        return minLevel;
+    }
+
+    public void setMinLevel(Level minLevel) {
+        this.minLevel = minLevel;
+    }
+
+    public boolean isInfoVisible() {
+        return minLevel == null || minLevel.intValue() <= Level.INFO.intValue();
+    }
+
     @Override
     public void printFooter() {
+        if (!isInfoVisible() && getErrorCount() == 0) {
+            return;
+        }
         NPrintStream out = NSession.of().out();
         String op = getOperationName();
         if (op == null) {
@@ -64,10 +80,13 @@ public class HCompilerLog extends DefaultJCompilerLog {
 
     @Override
     public void printlnMessage(JSourceMessage jSourceMessage) {
+        final Level level = jSourceMessage.getLevel();
+        if (minLevel != null && level.intValue() < minLevel.intValue()) {
+            return;
+        }
         NPrintStream out = NSession.of().out();
         boolean showCompilationSource = true;
         final JTextSourceToken token = jSourceMessage.getToken();
-        final Level level = jSourceMessage.getLevel();
         final String id = jSourceMessage.getId();
         final Message message = jSourceMessage.getMessage();
 

@@ -121,6 +121,32 @@ public final class HDialectV1 {
             return new MappedText(text, r2o, o2r);
         }
 
+        /** Returns a mapping adjusted after {@code length} characters were inserted at {@code at}. */
+        public MappedText withInsertion(String newText, int at, int length) {
+            int oldLen = text.length();
+            int newLen = newText == null ? oldLen + length : newText.length();
+            int clampedAt = Math.max(0, Math.min(at, oldLen));
+            int[] r2o = new int[newLen + 1];
+            for (int i = 0; i <= newLen; i++) {
+                int oldOffset;
+                if (i <= clampedAt) {
+                    oldOffset = i;
+                } else if (i <= clampedAt + length) {
+                    oldOffset = clampedAt;
+                } else {
+                    oldOffset = i - length;
+                }
+                oldOffset = Math.max(0, Math.min(oldOffset, oldLen));
+                r2o[i] = rewrittenToOriginal[oldOffset];
+            }
+            int[] o2r = new int[originalToRewritten.length];
+            for (int j = 0; j < o2r.length; j++) {
+                int r = originalToRewritten[j];
+                o2r[j] = r >= clampedAt ? Math.min(newLen, r + length) : r;
+            }
+            return new MappedText(newText == null ? text : newText, r2o, o2r);
+        }
+
         public int toOriginal(int rewrittenOffset) {
             int i = Math.max(0, Math.min(rewrittenOffset, rewrittenToOriginal.length - 1));
             return rewrittenToOriginal[i];
@@ -143,6 +169,14 @@ public final class HDialectV1 {
      * is kept (else the first one) and the others are blanked. Applied to all the texts of a project, after each was rewritten.
      */
     public static List<String> unifyPackages(List<String> rewritten) {
+        return unifyPackages(rewritten, null);
+    }
+
+    /**
+     * Same as {@link #unifyPackages(List)} while adjusting the dialect offset
+     * mappings for the self-package import inserted into non-keeper files.
+     */
+    public static List<String> unifyPackages(List<String> rewritten, List<MappedText> mappings) {
         int keeper = -1;
         for (int i = 0; i < rewritten.size() && keeper < 0; i++) {
             if (rewritten.get(i).contains(MOD_MARK)) {
@@ -169,8 +203,16 @@ public final class HDialectV1 {
         for (int i = 0; i < rewritten.size(); i++) {
             String t = rewritten.get(i);
             if (i != keeper && (t.contains(PKG_MARK) || t.contains(MOD_MARK))) {
-                t = blankHeader(t, PKG_MARK, true, withTypes);
-                t = blankHeader(t, MOD_MARK, false, withTypes);
+                java.util.List<int[]> insertions = new ArrayList<>();
+                t = blankHeader(t, PKG_MARK, true, withTypes, insertions);
+                t = blankHeader(t, MOD_MARK, false, withTypes, insertions);
+                if (mappings != null && i < mappings.size() && !insertions.isEmpty()) {
+                    MappedText adjusted = mappings.get(i);
+                    for (int[] ins : insertions) {
+                        adjusted = adjusted.withInsertion(t, ins[0], ins[1]);
+                    }
+                    mappings.set(i, adjusted);
+                }
             }
             out.add(t);
         }
@@ -191,6 +233,11 @@ public final class HDialectV1 {
     }
 
     private static String blankHeader(String t, String mark, boolean keepPackage, java.util.Set<String> withTypes) {
+        return blankHeader(t, mark, keepPackage, withTypes, null);
+    }
+
+    private static String blankHeader(String t, String mark, boolean keepPackage, java.util.Set<String> withTypes,
+                                      java.util.List<int[]> insertions) {
         int m = t.indexOf(mark);
         if (m < 0) {
             return t;
@@ -213,7 +260,11 @@ public final class HDialectV1 {
                 blank.replace(0, tag.length(), tag);
                 // the types of a package see each other without an import (as in Java); the declarations of the file live in the module class,
                 // which is in another package, so the file imports its own (same line: the line numbers stay valid)
-                return t.substring(0, start) + blank + (withTypes.contains(pkg) ? " import " + pkg + ".*;" : "") + t.substring(m + mark.length());
+                String selfImport = withTypes.contains(pkg) ? " import " + pkg + ".*;" : "";
+                if (!selfImport.isEmpty() && insertions != null) {
+                    insertions.add(new int[]{start + blank.length(), selfImport.length()});
+                }
+                return t.substring(0, start) + blank + selfImport + t.substring(m + mark.length());
             }
         }
         return t.substring(0, start) + blank + t.substring(m + mark.length());

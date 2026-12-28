@@ -71,28 +71,6 @@ public class HL extends HOptions<HL> {
 
     public HProject compile() {
         HL options = this;
-        HadraContext context = languageContext().newContext();
-        NSession session = NSession.of();
-        HProject project = new HProject(context, projectContext.indexer());
-        Chronometer globalChronometer = Chronometer.start();
-        session.out().println(
-                StringUtils.center2(
-                        "[ " + NText.ofStyled("Hadra Lang Build Tool", NTextStyle.primary(1)).toString()
-                                + " ]",
-                        80, '-')
-        );
-        project.log().jinfo("X000", null, null, "compiler started");
-
-        if (sources().length == 0 && new File(".", "pom.xml").isFile()) {
-            addSourceMavenProject(".");
-        }
-        if (sources().length == 0) {
-            addSourceFile(".");
-        }
-        for (JTextSourceRoot source : sources()) {
-            project.log().jinfo("X000", null, null, "input: {0}", source);
-        }
-
         if (containsAnyTask(HTask.COMPILE, HTask.RUN)) {
             if (!containsAnyTask(HTask.getLanguagePorts().toArray(new HTask[0]))) {
                 addTask(HTask.JAVA);
@@ -118,6 +96,42 @@ public class HL extends HOptions<HL> {
         }
         if (containsAnyTask(HTask.RESOLVED_AST)) {
             addTask(HTask.AST);
+        }
+
+        HadraContext context = languageContext().newContext();
+        NSession session = NSession.of();
+        HProject project = new HProject(context, projectContext.indexer());
+        Chronometer globalChronometer = Chronometer.start();
+        if (project.log() instanceof HCompilerLog) {
+            if (getLogLevel() != null) {
+                ((HCompilerLog) project.log()).setMinLevel(getLogLevel());
+            } else if (containsAnyTask(HTask.RUN)) {
+                // running a program prints only the program's own output (plus warnings/errors)
+                ((HCompilerLog) project.log()).setMinLevel(Level.WARNING);
+            } else {
+                ((HCompilerLog) project.log()).setMinLevel(Level.INFO);
+            }
+        }
+        boolean showInfo = !(project.log() instanceof HCompilerLog)
+                || ((HCompilerLog) project.log()).isInfoVisible();
+        if (showInfo) {
+            session.out().println(
+                    StringUtils.center2(
+                            "[ " + NText.ofStyled("Hadra Lang Build Tool", NTextStyle.primary(1)).toString()
+                                    + " ]",
+                            80, '-')
+            );
+        }
+        project.log().jinfo("X000", null, null, "compiler started");
+
+        if (sources().length == 0 && new File(".", "pom.xml").isFile()) {
+            addSourceMavenProject(".");
+        }
+        if (sources().length == 0) {
+            addSourceFile(".");
+        }
+        for (JTextSourceRoot source : sources()) {
+            project.log().jinfo("X000", null, null, "input: {0}", source);
         }
 
         try {

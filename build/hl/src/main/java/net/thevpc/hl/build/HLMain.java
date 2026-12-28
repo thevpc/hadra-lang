@@ -45,6 +45,14 @@ public class HLMain {
                 .when("--c++", "--cpp").and(c -> !noMoreOptions).asFlag(a -> hl.setTask(HTask.CPP, a.booleanValue()))
                 .when("--cs", "--c#").and(c -> !noMoreOptions).asFlag(a -> hl.setTask(HTask.CS, a.booleanValue()))
                 .when("--run").and(c -> !noMoreOptions).asFlag(a -> hl.setTask(HTask.RUN, a.booleanValue()))
+                .when("--verbose", "-v").and(c -> !noMoreOptions).asFlag(a -> {
+                    if (a.booleanValue()) {
+                        hl.setLogLevel(java.util.logging.Level.INFO);
+                    }
+                })
+                .when("--log-level").and(c -> !noMoreOptions).asEntry(a ->
+                        hl.setLogLevel(java.util.logging.Level.parse(a.stringValue().toUpperCase()))
+                )
                 .when("--incremental", "-i").and(c -> !noMoreOptions).asFlag(a -> hl.setIncremental(a.booleanValue()))
                 .when("--root", "-r").and(c -> !noMoreOptions).asEntry(a -> hl.setProjectRoot(a.stringValue()))
                 .whenNonOption().asArg(a -> {

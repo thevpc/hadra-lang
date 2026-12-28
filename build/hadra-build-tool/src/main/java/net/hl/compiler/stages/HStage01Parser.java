@@ -124,7 +124,7 @@ public class HStage01Parser extends AbstractHStage {
         }
         // one package header per project, whatever the files declare (same lengths: the dialect maps stay valid)
         net.hl.compiler.parser.HDialectV1.endProject();
-        texts = net.hl.compiler.parser.HDialectV1.unifyPackages(texts);
+        texts = net.hl.compiler.parser.HDialectV1.unifyPackages(texts, dialectMappings);
         return HTemplateExpander.expand(texts);
     }
 
