@@ -83,6 +83,8 @@ or a name declared twice, is not followed.
 ## Not available yet (so you do not build on it)
 
 - A lambda with no target type: `var f = (Int a) -> a;` is refused; declare `var Function<Int,Int> f = a -> a;`.
+- `Int x = "12";` compiles: a `String` converts to `Int` implicitly by parsing it at run time, so `Int x = "text"` throws `NumberFormatException` when it runs
+  instead of failing to compile. Declare what you mean, and do not rely on the compiler to catch a string/number mix-up.
 - Flow-sensitive null safety beyond the textual rules above.
 - Program arguments are forwarded (`-- a b`), but only on the in-JVM run path and through `NExec` when a Nuts workspace resolves the jar (the latter is untested here).
 - Running a project that has Maven/Nuts dependencies through the plain `java -cp` path: the in-JVM run only has this tool's class path.

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Compile and run HL sources without an installed Nuts workspace.
+#   hl file.hl [more.hl ...]           compile and run (several files = one project)
+#   hl folder                          compile and run a folder / module project
+#   hl file.hl -- arg1 arg2            what follows -- is main(String[] args)
+#   hl --java file.hl                  only compile (writes target/hl/...)
+# Needs Java 25 and a build of this repository (mvn -o install -DskipTests at the root).
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+export JAVA_HOME="${JAVA_HOME:-/usr/lib64/jvm/java-25-openjdk}"
+M2="${HOME}/.m2/repository"
+CP="$M2/net/thevpc/hl/hadra-lang/1.2.0.0/hadra-lang-1.2.0.0.jar"
+CP="$CP:$(ls "$M2"/net/thevpc/jeep/jeep/*/jeep-*.jar | grep -v -e sources -e javadoc | tail -1)"
+CP="$CP:$HERE/build/hadra-build-tool/target/classes:$HERE/build/hl/target/classes:$HERE/build/hl/target/dependency/*"
+case " $* " in
+  *" --run "*|*" --java "*|*" --clean "*|*" check "*|*" deps "*) MODE="" ;;
+  *) MODE="--run" ;;
+esac
+# the compiler logs its progress as INFO lines: hide them, keep warnings, errors and the program's own output; the exit code is the tool's
+"$JAVA_HOME/bin/java" -cp "$CP" net.thevpc.hl.build.HLMain $MODE "$@" 2>&1 \
+  | grep --line-buffered -v -E '^[0-9T:.-]+ INFO |^-+\[|^Dec [0-9]+, [0-9]+ .* (AM|PM) |^INFO: nuts could not run'
+exit "${PIPESTATUS[0]}"
