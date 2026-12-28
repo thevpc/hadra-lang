@@ -1,3 +1,7 @@
-class ${name} {
+<#if package?? && package != "">
+def package ${package};
+
+</#if>
+type ${name}() {
 
 }

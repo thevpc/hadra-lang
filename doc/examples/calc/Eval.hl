@@ -1,8 +1,8 @@
-package calc.core;
+def package calc.core;
 
 import java.util.*;
 
-type class Tokens {
+type Tokens {
     @static fun List<String> split(String text) {
         var List<String> out = ArrayList();
         var StringBuilder num("");
@@ -19,11 +19,11 @@ type class Tokens {
     }
 }
 
-type class Evaluator {
+type Evaluator {
     var Stack<Double> values = Stack();
     var Stack<String> ops = Stack();
 
-    fun Void reduce() {
+    fun void reduce() {
         var Double b = values.pop();
         var Double a = values.pop();
         values.push(Op.of(ops.pop()).apply(a, b));

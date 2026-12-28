@@ -27,6 +27,17 @@ public abstract class HOptions<T extends HOptions> {
     private boolean incremental = false;
     /** the arguments the program receives in `main(String[] args)`: what follows `--` on the command line */
     private java.util.List<String> programArgs = new java.util.ArrayList<>();
+    /** explicit log level; when null, build defaults to INFO and run defaults to WARNING */
+    private java.util.logging.Level logLevel;
+
+    public java.util.logging.Level getLogLevel() {
+        return logLevel;
+    }
+
+    public T setLogLevel(java.util.logging.Level logLevel) {
+        this.logLevel = logLevel;
+        return (T) this;
+    }
 
     public Set<String> getClassPath() {
         return Collections.unmodifiableSet(classpath);
@@ -44,6 +55,7 @@ public abstract class HOptions<T extends HOptions> {
         this.targetFolder = t.targetFolder;
         this.incremental = t.incremental;
         this.programArgs = new java.util.ArrayList<>(t.programArgs);
+        this.logLevel = t.logLevel;
         this.projectRoot = t.projectRoot;
         return (T) this;
     }

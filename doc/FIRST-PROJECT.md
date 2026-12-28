@@ -2,21 +2,7 @@
 
 Measured 2026-12-27 against the compiler in this repository. It states what works, how to run it, and what you should not rely on yet.
 
-## Run a program: the short way
-
-```shell
-scripts/hl hello.hl                 # compile and run one file
-scripts/hl model.hl store.hl main.hl   # several files = one project
-scripts/hl myproject                # a folder (module.hl + src/main/hl/…)
-scripts/hl app.hl -- alpha "b c"    # what follows -- is main(String[] args)
-scripts/hl --java app.hl            # compile only
-```
-
-Prerequisites: Java 25 (`JAVA_HOME` or `/usr/lib64/jvm/java-25-openjdk`) and `mvn -o install -DskipTests` run once at the repository root
-(jeep first, then `lib/hadra-lang`, `build/hadra-build-tool`, `build/hl`). Exit code `0` is success, `201` a compilation error or an exception in
-the program. The rest of this section is what the script does.
-
-## Run a program: by hand
+## Run a program
 
 Without an installed Nuts workspace, run the tool from the build output:
 
@@ -64,12 +50,12 @@ Start with `@dialect prelude;` (or a `def module` header). Types are `Int Long D
 @dialect prelude;
 import java.util.*;
 
-@immutable type class Item(String name, Int qty, Double price) {
+@immutable type Item(String name, Int qty, Double price) {
   fun Double total() -> qty * price;
 }
-fun Double grandTotal(List<Item> l) { Double t = 0; for (Item i : l) t += i.total(); return t; }
+fun Double grandTotal(List<Item> l) { var Double t = 0; for (i : l) t += i.total(); return t; }
 
-var items = new ArrayList<Item>();
+var items = ArrayList<Item>();
 items.add(Item("pen", 3, 1.5));
 println($"total: ${grandTotal(items)}");      // interpolation is $name and ${expr}
 ```
@@ -87,7 +73,7 @@ or a name declared twice, is not followed.
 
 ## Not available yet (so you do not build on it)
 
-- A lambda with no target type: `val f = (Int a) -> a;` is refused; declare `Function<Int,Int> f = a -> a;`.
+- A lambda with no target type: `var f = (Int a) -> a;` is refused; declare `var Function<Int,Int> f = a -> a;`.
 - `Int x = "12";` compiles: a `String` converts to `Int` implicitly by parsing it at run time, so `Int x = "text"` throws `NumberFormatException` when it runs
   instead of failing to compile. Declare what you mean, and do not rely on the compiler to catch a string/number mix-up.
 - Flow-sensitive null safety beyond the textual rules above.

@@ -2,17 +2,17 @@ def module "org.example:calc#1.0" {
     info { description = "A generic linked stack, an enum with behaviour, a tokenizer and a shunting-yard evaluator" }
 }
 
-package calc.core;
+def package calc.core;
 
 import java.util.*;
 
-type class Node<T>(T value, Node<T> next) { }
+type Node<T>(T value, Node<T> next) { }
 
-type class Stack<T> {
+type Stack<T> {
     var Node<T> head = null;
     var Int size = 0;
 
-    fun Void push(T v) {
+    fun void push(T v) {
         head = Node(v, head);
         size = size + 1;
     }
@@ -29,7 +29,7 @@ type class Stack<T> {
     fun Bool isEmpty() -> head == null;
 }
 
-type enum Op(String symbol, Int precedence) {
+@enum type Op(String symbol, Int precedence) {
     ADD("+", 1), SUB("-", 1), MUL("*", 2), DIV("/", 2);
 
     fun Double apply(Double a, Double b) {

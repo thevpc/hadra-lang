@@ -1,15 +1,15 @@
-package inv.shop;
+def package inv.shop;
 
 import java.util.*;
 import java.util.function.*;
 
-type class Store : Described {
+type Store : Described {
     var List<Item> items = ArrayList();
     var String title;
 
     fun this(String title) { this.title = title; }
 
-    fun Void add(Item item) {
+    fun void add(Item item) {
         for (x : items) {
             if (x.sku == item.sku) throw IllegalArgumentException($"duplicate sku ${item.sku}");
         }

@@ -1,3 +1,7 @@
+<#if package?? && package != "">
+def package ${package};
+
+</#if>
 fun void main(String[] args) {
     println("Hello world");
 }

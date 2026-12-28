@@ -44,7 +44,7 @@ Non-goals for the first iteration:
 
 | Concept | Meaning |
 |---|---|
-| **Package** | Namespace of a declaration. Comes from the folder, or from a qualified name (`def type class toto.MyClass`). Not a per-file property and not an artifact identity. |
+| **Package** | Namespace of a declaration. Comes from the folder, or from a qualified name (`type toto.MyClass`). Not a per-file property and not an artifact identity. |
 | **Module** | A buildable artifact: `group:artifact#version`, sources, dependencies, output. |
 | **Workspace** | A root module and the child modules it lists. A single module is a workspace of one. |
 | **Caller** | The workspace root of a build. Props and versions flow from it to the modules it builds. |
@@ -70,7 +70,7 @@ def module "com.example:hello#1.0" {
     }
 }
 
-def type class Main { ... }
+type Main { ... }
 ```
 
 Rules:
@@ -96,7 +96,7 @@ Rules:
   (`src/main/hl/com/example/core/Money.hl` → `com.example.core`).
 - A qualified name (`toto.MyClass`) states its package explicitly and is **absolute**.
 - A loose file with no folder uses the unnamed package.
-- An explicit `package a.b;` statement (optional, HL-GRAMMAR.md §2.2) **wins** over the
+- An explicit `def package a.b;` statement (optional, HL-GRAMMAR.md §2.2) **wins** over the
   folder for the unqualified names of that file. This is what gives a loose single-file
   project a package.
 - If the statement (or a single qualified package) differs from the folder, it is only
@@ -104,7 +104,7 @@ Rules:
   Nothing is logged for a loose file, nor for a file whose types are in several distinct
   packages, since a mismatch is then inevitable.
 - **One package per file.** A module may hold files that declare different packages. The types
-  of a file live in that file's package (`package lib.model;` → `lib.model.Item`), and the Java
+  of a file live in that file's package (`def package lib.model;` → `lib.model.Item`), and the Java
   output follows. The types of one package see each other without an import, as in Java; a type
   of another package is imported as in Java (`import lib.model.*;`). A file that declares no
   package belongs to the module's own package (the one its `def module` coordinates give).
@@ -142,12 +142,12 @@ Rules:
   example Maven's own placeholders in a `maven` fragment) is written `\${`. `$"…"`
   strings are not used in module blocks.
 - **Existing directives.** `@project "g:a#v";` and `@deps { "g:a#v" for scope; }` in
-  HL-GRAMMAR.md §2.1 are superseded by `def module`. `@use syntax`, `@dialect`,
+  HL-GRAMMAR.md §2.1 are superseded by `def module`. `def syntax`, `@dialect`,
   `@locale` and `@nullsafety` stay directives.
 - **Tokens.** `?=` is declared as an assignment operator in the standard dialect. The
   header is lexed before extensions, so the header lexer recognizes `=`, `?=` and `!`
   itself and does not depend on that declaration.
-- **`package`** stays reserved: `package a.b;` remains the optional Java package
+- **`package`** is no longer reserved: `def package a.b;` is the optional Java package
   statement of HL-GRAMMAR.md §2.2. The form `package g:a#v` is retired (§10).
 
 ---
@@ -392,7 +392,7 @@ def module "com.example:shop#1.0" {
    id of each resolved artifact.
 9. **Plugin repositories are Maven-only.** HL has no build plugins, so there is no HL
    counterpart: `<pluginRepositories>` goes in the `maven` block (§8.1).
-   Syntax extensions and dialects (`@use syntax`, `@dialect`) are ordinary coordinates
+   Syntax extensions and dialects (`def syntax`, `@dialect`) are ordinary coordinates
    resolved from `repositories`; to trust them from one repository only, limit that
    repository with `@groups` (e.g. `@groups("net.thevpc.hadralang")`).
    Update intervals, checksum policy, mirrors, proxies and offline mode are user
@@ -573,6 +573,8 @@ invoked. The same module builds the same way from any directory.
   origin (workspace or repository), hashes, and how each version was chosen.
 - `META-INF/hl/module.tson` inside the jar — identity, resolved props, resolved deps
   and versions, available to code through a built-in accessor.
+- `META-INF/hl/index.tson` — packages and types, `def import` / `def syntax` entries, syntax classes, and
+  resolution-changing declarations (SPEC §13.6 rule 8); derived data used for resolution and tooling.
 - Aggregators emit a merged workspace SBOM.
 
 ### 7.1 Commands
@@ -703,7 +705,7 @@ did not implement this model and are removed.
 | D13 | Maven source of truth | HL descriptors; poms generated |
 | D14 | Poms committed | Yes, with `hl check-maven` drift check |
 | D15 | Legacy `@project` / `@deps` and `package g:a#v` | Replaced by `def module`; the implemented `package g:a#v` / `import package` forms stay one release with a deprecation warning |
-| D16 | Module exports and `private` deps | Full jar visibility first; `private` deferred and designed together with exports |
+| D16 | Module exports and `private` deps | Full jar visibility first; `private` deferred and designed together with exports (JPMS: packages exported by default, `@private def package p;` hides one; `requires`/`opens`/`provides` later in the module block; SPEC §13.6 rule 9, OD-34) |
 | D17 | Package-like `module foo {}` blocks | Removed |
 | D18 | Sharing versions | `props` and `versions` flowing from the caller |
 | D19 | Caller | The workspace root |

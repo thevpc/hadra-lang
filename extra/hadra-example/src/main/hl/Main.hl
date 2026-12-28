@@ -1,6 +1,6 @@
-package net.thevpc.hlexamples;
-int z; 
+def package net.thevpc.hlexamples;
+var Int z;
 fun main(String[] args){
     println("hello world");
-    int a=2;
+    var Int a=2;
 }

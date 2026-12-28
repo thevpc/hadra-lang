@@ -11,11 +11,11 @@ def module "org.example:shopkit#1.0" {                  // [G2.3] module header;
         "org.junit.jupiter:junit-jupiter#5.10.2" for test;
     }
 }
-@use syntax "net.thevpc.hadralang:hl-contracts#1.2.0";   // [D12.6] opt-in first-party pack: roles and contracts
+def syntax "net.thevpc.hadralang:hl-contracts#1.2.0";   // [D12.6] opt-in first-party pack: roles and contracts
 @nullsafety on;                                          // [D7.4] HL types are non-null unless T?
 @locale("en");                                           // [D8.8] picks the plural rule table
 
-package org.example.shopkit;
+def package org.example.shopkit;
 
 import java.util.*;
 import java.time.LocalDate;
@@ -26,7 +26,7 @@ import java.time.LocalDate;
 // 1. Value classes, operators, extension functions
 // ---------------------------------------------------------------------------------------------
 
-@value type class Money(Long cents, String currency) {   // [D7.15] no identity: === compares fields
+@value type Money(Long cents, String currency) {   // [D7.15] no identity: === compares fields
     def op Money (this + Money) {                        // [G3.3] pattern in parentheses; unnamed operand is `value`
         require(currency == value.currency, "currency mismatch");
         return Money(cents + value.cents, currency);
@@ -51,7 +51,7 @@ fun String String.capitalized() -> length() == 0 ? this : substring(0, 1).toUppe
 // 2. An open enum: other modules may add constants, nobody may change these  [D9.1]
 // ---------------------------------------------------------------------------------------------
 
-@open type enum OrderStatus(String label) {
+@open @enum type OrderStatus(String label) {
     DRAFT("Draft"), CONFIRMED("Confirmed"), SHIPPED("Shipped"), CANCELLED("Cancelled");
 
     fun Set<OrderStatus> next() -> switch (this) {
@@ -61,23 +61,23 @@ fun String String.capitalized() -> length() == 0 ? this : substring(0, 1).toUppe
     };
 }
 // In another artifact (module shopkit-sla), compiled later:
-//     type enum OrderStatus += { ON_HOLD("On hold") }
+//     @enum type OrderStatus += { ON_HOLD("On hold") }
 
 // ---------------------------------------------------------------------------------------------
 // 3. Classes: ':' inheritance, interfaces, primary constructors, nullability, defaults
 // ---------------------------------------------------------------------------------------------
 
-type interface Priced { fun Money price(); }
+@interface type Priced { fun Money price(); }
 
-@abstract type class Entity(@final String id) {          // an annotation on a primary parameter makes it a field
+@abstract type Entity(@final String id) {          // an annotation on a primary parameter makes it a field
     @override
     fun String toString() -> $"${this.getClass().getSimpleName()}#$id";
 }
 
-type class Person(String id, @final String name) : Entity(id);
-type class Customer(String id, @final String name, var String? email = null) : Entity(id);
+type Person(String id, @final String name) : Entity(id);
+type Customer(String id, @final String name, var String? email = null) : Entity(id);
 
-type class Product(String id, @final String name, @final Money unit, var Int stock = 0)
+type Product(String id, @final String name, @final Money unit, var Int stock = 0)
         : Entity(id), Priced {                           // superclass called, interface resolved by type
     @override
     fun Money price() -> unit;
@@ -86,11 +86,11 @@ type class Product(String id, @final String name, @final Money unit, var Int sto
     fun this(String id, String name, Money unit) -> this(id, name, unit, 0);   // secondary constructor
 }
 
-@value type class OrderLine(String productId, Int qty, Money unit) {
+@value type OrderLine(String productId, Int qty, Money unit) {
     fun Money total() -> unit * qty;
 }
 
-type class Order(String id, @final Customer customer) : Entity(id) {
+type Order(String id, @final Customer customer) : Entity(id) {
     @private var List<OrderLine> lines = ArrayList();    // constructor shorthand, no 'new'
     var OrderStatus status = OrderStatus.DRAFT;
     var LocalDate placedOn = d"2026-12-23";              // [G1.3] prefixed literal, registered by an extension
@@ -128,7 +128,7 @@ type class Order(String id, @final Customer customer) : Entity(id) {
 // 4. Templates: generated names, a per-parameter erased/static split, lexicons  [D8]
 // ---------------------------------------------------------------------------------------------
 
-@template type class Repo<\E : Entity, String Es = plural(E)> {   // E static; Es a value parameter, default from the lexicon
+@template type Repo<\E : Entity, String Es = plural(E)> {   // E static; Es a value parameter, default from the lexicon
     @private var Map<String, E> byId = HashMap();
 
     fun void save\{E}(E e) { byId[e.id] = e; }                // saveCustomer, saveProduct, ...
@@ -146,18 +146,18 @@ type class Order(String id, @final Customer customer) : Entity(id) {
 
 def lexicon plural += ["Person": "People"];                   // append-only; the same pair again would be a no-op
 
-@export type alias CustomerRepo = Repo<Customer>;             // stable Java name for the instance
-@export type alias ProductRepo  = Repo<Product>;
-@export type alias PersonRepo   = Repo<Person>;
+type CustomerRepo = Repo<Customer>;                    // alias of a template instance: names the generated class (stable Java name)
+type ProductRepo  = Repo<Product>;
+type PersonRepo   = Repo<Person>;
 
-@template type class Window<T, Int N> {                       // all-static: T unboxed, N a constant
+@template type Window<T, Int N> {                       // all-static: T unboxed, N a constant
     @private var T[N] buf;                                    // a dimension is legal on a var declarator
     @private var Int pos = 0;
     fun void push(T v) { buf[pos % N] = v; pos++; }
     fun T[] snapshot() -> buf[0..<Math.min(pos, N)];          // slice
 }
 
-type class Cache<K, V, Int Size>(@private Map<K, V> map = LinkedHashMap()) {   // K, V erased; Size static
+type Cache<K, V, Int Size>(@private Map<K, V> map = LinkedHashMap()) {   // K, V erased; Size static
     fun V? get(K k) -> map[k];
     fun void put(K k, V v) {
         if map.size() >= Size { map.remove(map.keySet().iterator().next()); }
@@ -169,7 +169,7 @@ type class Cache<K, V, Int Size>(@private Map<K, V> map = LinkedHashMap()) {   /
 // 5. A small DSL: receiver lambdas and trailing blocks
 // ---------------------------------------------------------------------------------------------
 
-type class ReportBuilder(@final String title) {
+type ReportBuilder(@final String title) {
     @private var List<String> rows = ArrayList();
     fun void row(String label, Money amount) { rows.add($"  $label: $amount"); }
     fun void section(String name, ReportBuilder.() -> void body) { rows.add(name + ":"); this.body(); }

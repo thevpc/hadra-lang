@@ -1,11 +1,11 @@
-# Syntax registry, `def precedence`, `@use syntax` packs, anonymous classes (design, 2026-12-26)
+# Syntax registry, `def precedence`, `def syntax` packs, anonymous classes (design, 2026-12-26)
 
 Status: **built (2026-12-26/27)**: anonymous and local classes, user infix/prefix/postfix symbols with `def precedence`, L2 syntax forms (optional and repeated clauses, hygiene) with class-path, folder and coordinate packs, and L3 Java hooks (`HSyntaxHook`). STATUS.md has the details and the remaining limit (a column-exact source map for expansions). Written after measuring what the compiler does today, so each section says what is
 missing in the code, not only what is wanted. Decisions of the owner are marked **[decided]**.
 
 ## 0. One mechanism behind three requests
 
-`def precedence`, user operator symbols, `@use syntax` packs (LINQ, DSL forms) all need the same thing: **the grammar the parser uses is
+`def precedence`, user operator symbols, `def syntax` packs (LINQ, DSL forms) all need the same thing: **the grammar the parser uses is
 data, built per project**, not the fixed grammar `HadraLanguage` builds once.
 
 Measured today:
@@ -29,7 +29,7 @@ SyntaxRegistry
 ```
 
 `HadraLanguage` becomes the *default registry*; a project registry is that plus what the module header, `def` declarations and
-`@use syntax` packs add. The tokenizer and `DefaultJParser.parseExpressionBinary` read the registry (the parser already asks
+`def syntax` packs add. The tokenizer and `DefaultJParser.parseExpressionBinary` read the registry (the parser already asks
 `operators().getOperatorPrecedence(...)`; the two new hooks added on 2026-12-26 — `isRightAssociativeOperator` and the
 prefix-strength cast — are the first steps). Determinism (INV-2) holds: the registry is fixed before parsing, so the tree depends only
 on spelling and the active packs, never on types.
@@ -57,7 +57,7 @@ Needs: SyntaxRegistry `groups`, tokenizer symbols for user spellings, `JOperator
 today), `HDialectV1.operator()` extended from "existing token → method name" to "any spelling → method name" (the name scheme
 `symbolName` already exists).
 
-## 2. `@use syntax "coords#version"` **[decided: common syntaxes must be possible, LINQ wireable; local source and jar both]**
+## 2. `def syntax "coords#version"` **[decided: common syntaxes must be possible, LINQ wireable; local source and jar both]**
 
 What a pack may contain, in three layers, each usable without the next:
 
@@ -81,9 +81,9 @@ points at the user's clause, not at generated text; the registry keeps a source 
 
 Loading:
 
-* **Jar / coordinates**: `@use syntax "g:a#v"` is resolved by the module system exactly like a dependency (`deps {…}`), the jar's
+* **Jar / coordinates**: `def syntax "g:a#v"` is resolved by the module system exactly like a dependency (`deps {…}`), the jar's
   `META-INF/hl/syntax/*.hl` carries L1/L2, its `ServiceLoader` entries L3.
-* **Local source**: `@use syntax path "./syntax/query"` (a folder of `.hl` files containing only `def` declarations; compiled first, in
+* **Local source**: `def syntax path "./syntax/query"` (a folder of `.hl` files containing only `def` declarations; compiled first, in
   its own phase with the *default* registry, so a pack cannot depend on a pack it is defining). Local packs may not carry L3.
 * Order: packs apply in the order written; a clash between two packs on one spelling in one scope is `HL-E-SYNTAX-CLASH` (SPEC §8.3).
 * A pack's version is part of the compile cache key; a file records the packs it was parsed with so tools (LSP) re-parse identically.
@@ -97,7 +97,7 @@ Syntax: the grammar already says so (§6.5): `new T(args) { members }` and call 
 
 ### What is different from Java, and what is hard
 
-Measured on 2026-12-26 with `type class Local(String m) : Runnable { … }` declared in a function body:
+Measured on 2026-12-26 with `type Local(String m) : Runnable { … }` declared in a function body:
 
 1. **The backend has no local types.** `HNBlock.findDeclaredTypes()` returns top-level statements only, so the indexer sees 0 classes; the
    definition stage casts the type to `JTypeFromHIndex` and throws `ClassCastException`; and a call `Local(msg)` cannot find the type,
@@ -130,5 +130,5 @@ single interface; a lambda stays the way for a functional interface.
 
 1. Mutable captured `var`: **error** (Java rule, simplest, predictable) or **auto-box** (friendlier, hides a heap cell)? Recommendation: error with a
    hint to use an array/`AtomicInteger`, same as lambdas today.
-2. Do local *named* classes come with it (`type class Local … ` inside a function)? Recommendation: yes, it is the same machinery.
+2. Do local *named* classes come with it (`type Local … ` inside a function)? Recommendation: yes, it is the same machinery.
 3. Add the `object : T { … }` spelling, or only `new T(args) { … }` / `T(args) { … }`? Recommendation: only the two the grammar has.

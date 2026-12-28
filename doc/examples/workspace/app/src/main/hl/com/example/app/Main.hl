@@ -1,5 +1,5 @@
-package com.example.app;
+def package com.example.app;
 
-fun Void main(String[] args) {
+fun void main(String[] args) {
     println("shop app");
 }

@@ -1,0 +1,21 @@
+<idea-plugin>
+  <id>net.thevpc.hl.idea</id>
+  <name>HadraLang</name>
+  <version>1.2.0</version>
+  <vendor>thevpc</vendor>
+  <category>Languages</category>
+  <idea-version since-build="253"/>
+  <description><![CDATA[
+    HadraLang (<code>.hl</code>) support using the standalone HadraLang Language Server Protocol server.
+  ]]></description>
+  <depends>com.intellij.modules.platform</depends>
+  <depends>com.intellij.modules.lsp</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <platform.lsp.serverSupportProvider implementation="net.thevpc.hl.idea.HlLspServerSupportProvider"/>
+    <fileType name="HadraLang"
+              implementationClass="net.thevpc.hl.idea.HlFileType"
+              fieldName="INSTANCE"
+              language="TEXT"
+              extensions="hl"/>
+  </extensions>
+</idea-plugin>

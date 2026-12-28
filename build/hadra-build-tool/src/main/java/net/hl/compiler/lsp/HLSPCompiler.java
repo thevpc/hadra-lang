@@ -886,7 +886,17 @@ public final class HLSPCompiler {
     public static Snapshot compile(HadraLanguage language, List<Source> inputSources, String rootId,
                                    boolean forceV1) {
         ClassLoader previousLoader = Thread.currentThread().getContextClassLoader();
-        Thread.currentThread().setContextClassLoader(HLSPCompiler.class.getClassLoader());
+        ClassLoader compilerLoader = HLSPCompiler.class.getClassLoader();
+        String langJar = System.getProperty("hadra.lang.library.jar");
+        if (langJar != null && !langJar.trim().isEmpty()) {
+            try {
+                java.net.URL url = new java.io.File(langJar.trim()).toURI().toURL();
+                compilerLoader = new java.net.URLClassLoader(new java.net.URL[]{url}, compilerLoader);
+            } catch (java.net.MalformedURLException ignore) {
+                // keep the default compiler class loader
+            }
+        }
+        Thread.currentThread().setContextClassLoader(compilerLoader);
         try {
             return compile0(language, inputSources, rootId, forceV1);
         } finally {

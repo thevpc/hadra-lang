@@ -16,6 +16,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import javax.swing.JComponent;
 import javax.swing.event.ChangeListener;
+import net.hl.ide.hl4nb.project.HLSourcesImpl;
 import org.netbeans.api.project.ProjectManager;
 import org.netbeans.api.templates.TemplateRegistration;
 import org.netbeans.spi.project.ui.support.ProjectChooser;
@@ -177,18 +178,23 @@ public class HadraLangScriptProjectWizardIterator implements WizardDescriptor.In
                     FileUtil.createFolder(projectRoot, entry.getName());
                     continue;
                 }
+                String entryName = entry.getName();
                 byte[] bytes = readAllBytes(str);
-                FileObject fo = FileUtil.createData(projectRoot, entry.getName());
-                if ("pom.xml".equals(entry.getName())) {
+                if ("pom.xml".equals(entryName)) {
                     bytes = filterPomXml(bytes);
-                } else if ("src/main/hl/Main.hl".equals(entry.getName())) {
+                } else if ("module.hl".equals(entryName)) {
+                    bytes = filterModuleHl(bytes);
+                } else if ("src/main/hl/Main.hl".equals(entryName)) {
                     bytes = filterMainHl(bytes);
+                    entryName = "src/main/hl/" + packagePath() + "/Main.hl";
                 }
+                FileObject fo = FileUtil.createData(projectRoot, entryName);
                 try (OutputStream out = fo.getOutputStream()) {
                     out.write(bytes);
                 }
             }
         }
+        FileUtil.createFolder(projectRoot, HLSourcesImpl.TEST_ROOT);
     }
 
     private static byte[] readAllBytes(InputStream in) throws IOException {
@@ -221,11 +227,64 @@ public class HadraLangScriptProjectWizardIterator implements WizardDescriptor.In
         return s.isEmpty() ? "1.0.0" : s;
     }
 
+    private String packageName() {
+        return sanitizePackagePart(groupId()) + "." + sanitizeSegment(artifactId());
+    }
+
+    private String packagePath() {
+        return packageName().replace('.', '/');
+    }
+
+    private static String sanitizePackagePart(String dotted) {
+        String[] items = (dotted == null || dotted.isBlank() ? "com.example" : dotted.trim()).split("\\.");
+        StringBuilder sb = new StringBuilder();
+        for (String item : items) {
+            if (sb.length() > 0) {
+                sb.append('.');
+            }
+            sb.append(sanitizeSegment(item));
+        }
+        return sb.toString();
+    }
+
+    private static String sanitizeSegment(String raw) {
+        String s = raw == null ? "" : raw.trim();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isJavaIdentifierPart(c)) {
+                sb.append(c);
+            } else {
+                sb.append('_');
+            }
+        }
+        if (sb.length() == 0) {
+            return "app";
+        }
+        if (!Character.isJavaIdentifierStart(sb.charAt(0))) {
+            sb.insert(0, '_');
+        }
+        return sb.toString();
+    }
+
     private byte[] filterMainHl(byte[] original) {
         try {
             String body = new String(original, StandardCharsets.UTF_8);
-            String header = "package " + groupId() + ":" + artifactId() + "#" + version() + ";\n\n";
-            return (header + body).getBytes(StandardCharsets.UTF_8);
+            body = body.replace("__PACKAGE_NAME__", packageName());
+            return body.getBytes(StandardCharsets.UTF_8);
+        } catch (Exception ex) {
+            Exceptions.printStackTrace(ex);
+            return original;
+        }
+    }
+
+    private byte[] filterModuleHl(byte[] original) {
+        try {
+            String text = new String(original, StandardCharsets.UTF_8);
+            text = text.replace("__GROUP_ID__", groupId())
+                    .replace("__ARTIFACT_ID__", artifactId())
+                    .replace("__VERSION__", version());
+            return text.getBytes(StandardCharsets.UTF_8);
         } catch (Exception ex) {
             Exceptions.printStackTrace(ex);
             return original;

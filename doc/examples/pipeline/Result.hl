@@ -2,12 +2,12 @@ def module "org.example:pipeline#1.0" {
     info { description = "Generics with static factories, abstract classes and super calls, statics, a user construct" }
 }
 
-package pipe.core;
+def package pipe.core;
 
 import java.util.*;
 import java.util.function.*;
 
-type class Result<T>(T value, String error) {
+type Result<T>(T value, String error) {
     @static fun <U> Result<U> ok(U v) -> Result(v, null);
     @static fun <U> Result<U> fail(String message) -> Result(null, message);
     fun Bool isOk() -> error == null;
@@ -18,7 +18,7 @@ type class Result<T>(T value, String error) {
     fun T orElse(T other) -> if isOk() value else other;
 }
 
-@abstract type class Stage {
+@abstract type Stage {
     var String name;
     var Int runs = 0;
     fun this(String name) { this.name = name; }
@@ -26,12 +26,12 @@ type class Result<T>(T value, String error) {
     fun Int run(Int x) { runs = runs + 1; return apply(x); }
 }
 
-type class Doubler : Stage {
+type Doubler : Stage {
     fun this() { super("double"); }
     fun Int apply(Int x) -> x * 2;
 }
 
-type class Adder : Stage {
+type Adder : Stage {
     var Int by;
     fun this(Int by) { super("add"); this.by = by; }
     fun Int apply(Int x) -> x + by;

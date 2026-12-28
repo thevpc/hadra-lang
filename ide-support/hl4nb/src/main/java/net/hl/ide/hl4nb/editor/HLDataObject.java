@@ -6,6 +6,7 @@
 package net.hl.ide.hl4nb.editor;
 
 import java.io.IOException;
+import org.netbeans.core.spi.multiview.text.MultiViewEditorElement;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -14,6 +15,7 @@ import org.openide.loaders.DataObject;
 import org.openide.loaders.DataObjectExistsException;
 import org.openide.loaders.MultiDataObject;
 import org.openide.loaders.MultiFileLoader;
+import org.openide.util.Lookup;
 import org.openide.util.NbBundle.Messages;
 
 @Messages({
@@ -81,12 +83,16 @@ public class HLDataObject extends MultiDataObject {
 
     public HLDataObject(FileObject pf, MultiFileLoader loader) throws DataObjectExistsException, IOException {
         super(pf, loader);
-        registerEditor("text/x-hl", false);
+        registerEditor("text/x-hl", true);
     }
 
     @Override
     protected int associateLookup() {
         return 1;
+    }
+
+    public static MultiViewEditorElement createEditor(Lookup lookup) {
+        return new MultiViewEditorElement(lookup);
     }
 
 }

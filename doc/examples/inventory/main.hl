@@ -1,4 +1,4 @@
-package inv.shop;
+def package inv.shop;
 
 import java.util.*;
 import java.util.function.*;

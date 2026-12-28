@@ -36,16 +36,6 @@ import org.openide.filesystems.MIMEResolver;
         extension = "hl",
         position = 281
 )
-@LanguageRegistration(
-        mimeType = "text/x-hl",
-        useMultiview = false
-)
-@PathRecognizerRegistration(
-        mimeTypes = "text/x-hl",
-        sourcePathIds = {ClassPath.SOURCE},
-        libraryPathIds = {ClassPath.BOOT, ClassPath.COMPILE},
-        binaryLibraryPathIds = {ClassPath.COMPILE}
-)
 //@ActionReferences({
 //    @ActionReference(id = @ActionID(category = "System", id = "org.openide.actions.OpenAction"), path = "Loaders/text/x-hl/Actions", position = 100),
 //    @ActionReference(id = @ActionID(category = "Edit", id = "org.openide.actions.CutAction"), path = "Loaders/text/x-hl/Actions", position = 300, separatorBefore = 200),

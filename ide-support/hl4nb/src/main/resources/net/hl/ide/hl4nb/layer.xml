@@ -6,16 +6,25 @@
             <file name="HLNewClass.hl" url="HLNewClass.hl">
                 <attr name="displayName" bundlevalue="net.hl.ide.hl4nb.Bundle#Templates/Other/HLNewClass.hl"/>
                 <attr name="template" boolvalue="true"/>
+                <attr name="javax.script.ScriptEngine" stringvalue="freemarker"/>
+                <attr name="instantiatingIterator" newvalue="net.hl.ide.hl4nb.project.templates.HLNewFileWizardIterator"/>
+                <attr name="requireProject" boolvalue="true"/>
                 <attr name="position" intvalue="100"/>
             </file>
             <file name="HLNewScript.hl" url="HLNewScript.hl">
                 <attr name="displayName" bundlevalue="net.hl.ide.hl4nb.Bundle#Templates/Other/HLNewScript.hl"/>
                 <attr name="template" boolvalue="true"/>
+                <attr name="javax.script.ScriptEngine" stringvalue="freemarker"/>
+                <attr name="instantiatingIterator" newvalue="net.hl.ide.hl4nb.project.templates.HLNewFileWizardIterator"/>
+                <attr name="requireProject" boolvalue="true"/>
                 <attr name="position" intvalue="200"/>
             </file>
             <file name="HLNewFile.hl" url="HLNewFile.hl">
                 <attr name="displayName" bundlevalue="net.hl.ide.hl4nb.Bundle#Templates/Other/HLNewFile.hl"/>
                 <attr name="template" boolvalue="true"/>
+                <attr name="javax.script.ScriptEngine" stringvalue="freemarker"/>
+                <attr name="instantiatingIterator" newvalue="net.hl.ide.hl4nb.project.templates.HLNewFileWizardIterator"/>
+                <attr name="requireProject" boolvalue="true"/>
                 <attr name="position" intvalue="300"/>
             </file>
         </folder>
@@ -24,8 +33,74 @@
         <folder name="text">
             <folder name="x-hl">
                 <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
+                <folder name="MultiView">
+                    <file name="net-hl-ide-hl4nb-editor-HLDataObject-createEditor.instance">
+                        <attr name="instanceCreate" methodvalue="org.netbeans.core.spi.multiview.MultiViewFactory.createMultiViewDescription"/>
+                        <attr name="instanceClass" stringvalue="org.netbeans.core.multiview.ContextAwareDescription"/>
+                        <attr name="class" stringvalue="net.hl.ide.hl4nb.editor.HLDataObject"/>
+                        <attr name="displayName" bundlevalue="net.hl.ide.hl4nb.Bundle#HLSource"/>
+                        <attr name="preferredID" stringvalue="hl.source"/>
+                        <attr name="persistenceType" intvalue="1"/>
+                        <attr name="position" intvalue="100"/>
+                        <attr name="method" stringvalue="createEditor"/>
+                        <attr name="sourceview" boolvalue="true"/>
+                    </file>
+                </folder>
+                <file name="net-hl-ide-hl4nb-editor-HLEditorKit.instance">
+                    <attr name="instanceClass" stringvalue="net.hl.ide.hl4nb.editor.HLEditorKit"/>
+                    <attr name="instanceOf" stringvalue="javax.swing.text.EditorKit"/>
+                </file>
+                <file name="net-hl-ide-hl4nb-HLnbLanguageServerProvider.instance">
+                    <attr name="instanceClass" stringvalue="net.hl.ide.hl4nb.HLnbLanguageServerProvider"/>
+                    <attr name="instanceOf" stringvalue="org.netbeans.modules.lsp.client.spi.LanguageServerProvider"/>
+                </file>
+                <file name="hl.tmLanguage.json" url="nbresloc:/net/hl/ide/hl4nb/hl.tmLanguage.json">
+                    <attr name="textmate-grammar" stringvalue="source.hl"/>
+                </file>
                 <folder name="FontsColors">
                     <folder name="NetBeans">
+                        <folder name="Defaults">
+                            <file name="FontAndColors.xml" url="FontAndColors.xml">
+                                <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
+                            </file>
+                        </folder>
+                    </folder>
+                    <folder name="NetBeans55">
+                        <folder name="Defaults">
+                            <file name="FontAndColors.xml" url="FontAndColors.xml">
+                                <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
+                            </file>
+                        </folder>
+                    </folder>
+                    <folder name="FlatLafLight">
+                        <folder name="Defaults">
+                            <file name="FontAndColors.xml" url="FontAndColors.xml">
+                                <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
+                            </file>
+                        </folder>
+                    </folder>
+                    <folder name="FlatLafDark">
+                        <folder name="Defaults">
+                            <file name="FontAndColors.xml" url="FontAndColors.xml">
+                                <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
+                            </file>
+                        </folder>
+                    </folder>
+                    <folder name="NetBeansEarth">
+                        <folder name="Defaults">
+                            <file name="FontAndColors.xml" url="FontAndColors.xml">
+                                <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
+                            </file>
+                        </folder>
+                    </folder>
+                    <folder name="CityLights">
+                        <folder name="Defaults">
+                            <file name="FontAndColors.xml" url="FontAndColors.xml">
+                                <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
+                            </file>
+                        </folder>
+                    </folder>
+                    <folder name="BlueTheme">
                         <folder name="Defaults">
                             <file name="FontAndColors.xml" url="FontAndColors.xml">
                                 <attr name="SystemFileSystem.localizingBundle" stringvalue="net.hl.ide.hl4nb.Bundle"/>
