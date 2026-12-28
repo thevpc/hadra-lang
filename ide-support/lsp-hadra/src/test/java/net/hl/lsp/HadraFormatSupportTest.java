@@ -250,7 +250,7 @@ class HadraFormatSupportTest {
     void dialectV1IsRewrittenByCompilerFrontEndAndMappedBack() {
         String text = """
                 @dialect prelude;
-                type class Box(Int value) {
+                type Box(Int value) {
                   fun Bool positive() -> value > 0;
                   fun Int twice(Int v) -> v * 2;
                 }
@@ -264,7 +264,7 @@ class HadraFormatSupportTest {
         List<DocumentSymbol> symbols = SUPPORT.documentSymbols(document);
         DocumentSymbol box = symbols.stream().filter(s -> s.name().equals("Box")).findFirst().orElseThrow();
         assertEquals(SymbolKind.CLASS, box.kind());
-        assertEquals(Range.of(1, 11, 1, 14), box.selectionRange());
+        assertEquals(Range.of(1, 5, 1, 8), box.selectionRange());
         DocumentSymbol positive = box.children().stream()
                 .filter(s -> s.name().equals("positive")).findFirst().orElseThrow();
         assertEquals(Range.of(2, 11, 2, 19), positive.selectionRange());
@@ -294,7 +294,7 @@ class HadraFormatSupportTest {
         assertTrue(boolHover.contents().contains("type boolean"), boolHover.contents());
 
         List<Diagnostic> bad = SUPPORT.diagnose(doc("v1-error.hl",
-                "@dialect prelude;\ntype class Box(Int value) { }\nBox b = Box(5);\nInt z = b.missing();\n"));
+                "@dialect prelude;\ntype Box(Int value) { }\nBox b = Box(5);\nInt z = b.missing();\n"));
         Diagnostic diag = diagnosticWithCode(bad, "S044");
         assertEquals(Range.of(3, 10, 3, 17), diag.range());
     }
@@ -397,7 +397,7 @@ class HadraFormatSupportTest {
     void enumDeclarationAndConstantsResolveWithoutSyntheticHelpers() {
         String text = """
                 @dialect prelude;
-                type enum Kind { INCOME, EXPENSE, TRANSFER }
+                @enum type Kind { INCOME, EXPENSE, TRANSFER }
                 Kind k = Kind.INCOME;
                 """;
         TextDocument document = doc("enum.hl", text);
@@ -406,27 +406,27 @@ class HadraFormatSupportTest {
         List<DocumentSymbol> symbols = SUPPORT.documentSymbols(document);
         DocumentSymbol kind = symbols.stream().filter(s -> s.name().equals("Kind")).findFirst().orElseThrow();
         assertEquals(SymbolKind.ENUM, kind.kind());
-        assertEquals(Range.of(1, 10, 1, 14), kind.selectionRange());
+        assertEquals(Range.of(1, 11, 1, 15), kind.selectionRange());
         assertEquals(List.of("INCOME", "EXPENSE", "TRANSFER"),
                 kind.children().stream().map(DocumentSymbol::name).toList());
         assertEquals(List.of(SymbolKind.ENUM_MEMBER, SymbolKind.ENUM_MEMBER, SymbolKind.ENUM_MEMBER),
                 kind.children().stream().map(DocumentSymbol::kind).toList());
         List<SemanticToken> constants = SUPPORT.semanticTokens(document);
         assertTrue(constants.stream().anyMatch(t -> t.type().equals("enumMember")
-                && t.range().equals(Range.of(1, 17, 1, 23))), "enum constant token: " + constants);
+                && t.range().equals(Range.of(1, 18, 1, 24))), "enum constant token: " + constants);
         assertFalse(symbols.stream().anyMatch(s -> s.name().equals("valueOf") || s.name().equals("values")),
                 "synthetic enum helpers: " + symbols);
 
         List<Location> declDef = SUPPORT.definition(document, Position.of(1, 11));
         assertEquals(1, declDef.size());
-        assertEquals(Range.of(1, 10, 1, 14), declDef.get(0).range());
+        assertEquals(Range.of(1, 11, 1, 15), declDef.get(0).range());
         WorkspaceEdit declRename = SUPPORT.rename(document, Position.of(1, 11), "Type");
         assertNotNull(declRename);
         assertEquals(3, declRename.changes().get(document.uri()).size());
 
         List<Location> def = SUPPORT.definition(document, Position.of(2, 10));
         assertEquals(1, def.size());
-        assertEquals(Range.of(1, 10, 1, 14), def.get(0).range());
+        assertEquals(Range.of(1, 11, 1, 15), def.get(0).range());
 
         WorkspaceEdit rename = SUPPORT.rename(document, Position.of(2, 10), "Type");
         assertNotNull(rename);
@@ -434,7 +434,7 @@ class HadraFormatSupportTest {
 
         List<Location> constantDef = SUPPORT.definition(document, Position.of(2, 15));
         assertEquals(1, constantDef.size());
-        assertEquals(Range.of(1, 17, 1, 23), constantDef.get(0).range());
+        assertEquals(Range.of(1, 18, 1, 24), constantDef.get(0).range());
     }
 
     @Test
@@ -448,16 +448,16 @@ class HadraFormatSupportTest {
                 }
                 """;
         String mainText = """
-                package com.example.demo;
+                def package com.example.demo;
 
                 fun Void main(String[] args) {
                     println("Hello from HadraLang!");
                 }
                 """;
         String demoText = """
-                package com.example.demo;
+                def package com.example.demo;
 
-                type class Demo() {
+                type Demo() {
 
                 }
                 """;
@@ -486,9 +486,9 @@ class HadraFormatSupportTest {
                 }
                 """);
         String moneyText = """
-                package com.example.core;
+                def package com.example.core;
 
-                type class Money(Int cents, String currency) {
+                type Money(Int cents, String currency) {
                     fun Int amount() -> cents;
                 }
                 *******************************************************************************
@@ -506,7 +506,7 @@ class HadraFormatSupportTest {
                 "methods: " + moneySymbol.children());
         List<Location> def = SUPPORT.definition(moneyDoc, Position.of(3, 25));
         assertEquals(1, def.size());
-        assertEquals(Range.of(2, 21, 2, 26), def.get(0).range());
+        assertEquals(Range.of(2, 15, 2, 20), def.get(0).range());
     }
 
     @Test
@@ -661,28 +661,28 @@ class HadraFormatSupportTest {
     @Test
     void packageDeclarationsAndWildcardImportsResolveAsNamespaces() {
         String text = """
-                package foo.bar;
+                def package foo.bar;
                 import java.util.*;
                 fun void main() { }
                 """;
         TextDocument document = doc("packages.hl", text);
         assertTrue(SUPPORT.diagnose(document).isEmpty(), "diagnostics: " + SUPPORT.diagnose(document));
 
-        Hover packageHover = SUPPORT.hover(document, Position.of(0, 10));
+        Hover packageHover = SUPPORT.hover(document, Position.of(0, 14));
         assertNotNull(packageHover);
         assertTrue(packageHover.contents().contains("package foo.bar"), packageHover.contents());
         Hover importHover = SUPPORT.hover(document, Position.of(1, 9));
         assertNotNull(importHover);
         assertTrue(importHover.contents().contains("import package java.util.*"), importHover.contents());
 
-        List<Location> refs = SUPPORT.references(document, Position.of(0, 10), true);
+        List<Location> refs = SUPPORT.references(document, Position.of(0, 14), true);
         assertEquals(1, refs.size(), "package declaration: " + refs);
 
         List<SemanticToken> tokens = SUPPORT.semanticTokens(document);
         assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
-                && t.range().equals(Range.of(0, 8, 0, 11))), "package token: " + tokens);
+                && t.range().equals(Range.of(0, 12, 0, 15))), "package token: " + tokens);
         assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
-                && t.range().equals(Range.of(0, 12, 0, 15))), "package segment token: " + tokens);
+                && t.range().equals(Range.of(0, 16, 0, 19))), "package segment token: " + tokens);
         assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
                 && t.range().equals(Range.of(1, 7, 1, 11))), "wildcard package token: " + tokens);
         assertTrue(tokens.stream().anyMatch(t -> t.type().equals("namespace")
@@ -813,7 +813,7 @@ class HadraFormatSupportTest {
                 }
                 """;
         String mainText = """
-                package com.example.app;
+                def package com.example.app;
                 fun Void main(String[] args) { println("ok"); }
                 """;
         Files.writeString(module, moduleText);
@@ -939,5 +939,24 @@ class HadraFormatSupportTest {
         assertEquals(2, rename.changes().size(), "changes: " + rename.changes());
         assertEquals(1, rename.changes().get(lib.toUri().toString()).size());
         assertEquals(1, rename.changes().get(mainDoc.uri()).size());
+    }
+
+    @Test
+    void typeDeclarationsOfStandardDialectV1AreSymbolsOfTheirKind() {
+        String text = """
+                def package demo.shapes;
+                @interface type Shape { fun Double area(); }
+                @enum type Unit { CM, M }
+                type Square(Double side) : Shape { fun Double area() -> side * side; }
+                type Names = java.util.List<String>;
+                """;
+        TextDocument document = doc("types.hl", text);
+        assertTrue(SUPPORT.diagnose(document).isEmpty(), "diagnostics: " + SUPPORT.diagnose(document));
+        List<DocumentSymbol> symbols = SUPPORT.documentSymbols(document);
+        assertEquals(SymbolKind.INTERFACE, symbols.stream().filter(s -> s.name().equals("Shape")).findFirst().orElseThrow().kind());
+        assertEquals(SymbolKind.ENUM, symbols.stream().filter(s -> s.name().equals("Unit")).findFirst().orElseThrow().kind());
+        DocumentSymbol square = symbols.stream().filter(s -> s.name().equals("Square")).findFirst().orElseThrow();
+        assertEquals(SymbolKind.CLASS, square.kind());
+        assertEquals(Range.of(3, 5, 3, 11), square.selectionRange());
     }
 }

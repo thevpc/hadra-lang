@@ -1,8 +1,8 @@
 @dialect prelude;
 import java.util.*;
 
-type class Outer(Int base) {
-    static type class Nested(Int z) { fun Int twice() -> z * 2; }
+type Outer(Int base) {
+    static type Nested(Int z) { fun Int twice() -> z * 2; }
     fun Int calc() -> base + 1;
 }
 Outer.Nested n = Outer.Nested(4);

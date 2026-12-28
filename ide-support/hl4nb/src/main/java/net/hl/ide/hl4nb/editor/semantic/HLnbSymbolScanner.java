@@ -136,7 +136,10 @@ public final class HLnbSymbolScanner {
             "boolean", "byte", "short", "int", "long", "float", "double", "char", "void",
             "bool", "string", "object", "decimal", "bigint", "bigdecimal",
             "int8", "int16", "int32", "int64", "int128", "uint", "ulong",
-            "uint8", "uint16", "uint32", "uint64", "uint128", "date", "time", "datetime"
+            "uint8", "uint16", "uint32", "uint64", "uint128", "date", "time", "datetime",
+            // Standard Dialect v1: the value types are capitalised (HL-SPEC D14)
+            "Bool", "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "String", "Object", "Decimal", "BigInt", "BigDecimal",
+            "Int8", "Int16", "Int32", "Int64", "Int128", "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "Date", "Time", "DateTime"
     ));
 
     private static final Set<String> DECLARATION_TERMINATORS = new HashSet<>(Arrays.asList(
@@ -307,7 +310,8 @@ public final class HLnbSymbolScanner {
         Set<String> knownTypeNames = new HashSet<>(PRIMITIVE_TYPES);
         for (int i = 0; i < tokens.size(); i++) {
             Tok t = tokens.get(i);
-            if (!(t.is("class") || t.is("interface") || t.is("struct") || t.is("enum") || t.is("record"))) {
+            boolean typeHead = t.is("type");
+            if (!(typeHead || t.is("class") || t.is("interface") || t.is("struct") || t.is("enum") || t.is("record"))) {
                 continue;
             }
             if (i > 0 && tokens.get(i - 1).is(".")) {
@@ -315,6 +319,9 @@ public final class HLnbSymbolScanner {
             }
             if (i + 1 >= tokens.size() || !tokens.get(i + 1).identifier) {
                 continue;
+            }
+            if (typeHead && i + 2 < tokens.size() && tokens.get(i + 2).is("=")) {
+                continue;// `type Id = Int | String;` is an alias: no class of its own
             }
             Tok nameTok = tokens.get(i + 1);
             int bodyOpen = -1;
@@ -338,7 +345,7 @@ public final class HLnbSymbolScanner {
                     break;
                 }
             }
-            TypeDecl type = new TypeDecl(nameTok.text, t.text, nameTok.start, end, bodyOpen, bodyClose);
+            TypeDecl type = new TypeDecl(nameTok.text, typeHead ? kindOfTypeDeclaration(tokens, i) : t.text, nameTok.start, end, bodyOpen, bodyClose);
             types.add(type);
             knownTypeNames.add(nameTok.text);
         }
@@ -364,7 +371,7 @@ public final class HLnbSymbolScanner {
                 continue;
             }
             if (i > 0 && (tokens.get(i - 1).is(".") || tokens.get(i - 1).is("@") || tokens.get(i - 1).is("fun")
-                    || tokens.get(i - 1).is("class") || tokens.get(i - 1).is("interface")
+                    || tokens.get(i - 1).is("type") || tokens.get(i - 1).is("class") || tokens.get(i - 1).is("interface")
                     || tokens.get(i - 1).is("struct") || tokens.get(i - 1).is("enum")
                     || tokens.get(i - 1).is("record") || tokens.get(i - 1).is("package")
                     || tokens.get(i - 1).is("import") || tokens.get(i - 1).is("new"))) {
@@ -426,6 +433,42 @@ public final class HLnbSymbolScanner {
         }
         return new ScanResult(source, tokens, new ArrayList<>(dedup.values()), types,
                 directImports, wildcardImports, packageName);
+    }
+
+    /**
+     * `type Name` declares a class unless an annotation before it gives another kind: `@interface type`, `@enum type`, `@record type`
+     * (Standard Dialect v1: the kind of a type is an annotation).
+     */
+    static String kindOfTypeDeclaration(List<Tok> tokens, int typeIndex) {
+        int j = typeIndex - 1;
+        while (j >= 1) {
+            if (tokens.get(j).is(")")) {
+                int depth = 0;
+                int k = j;
+                for (; k >= 0; k--) {
+                    if (tokens.get(k).is(")")) {
+                        depth++;
+                    } else if (tokens.get(k).is("(")) {
+                        depth--;
+                        if (depth == 0) {
+                            break;
+                        }
+                    }
+                }
+                j = k - 1;
+                continue;
+            }
+            if ((tokens.get(j).identifier || tokens.get(j).keyword) && tokens.get(j - 1).is("@")) {
+                String name = tokens.get(j).text;
+                if (name.equals("interface") || name.equals("enum") || name.equals("record")) {
+                    return name;
+                }
+                j -= 2;
+                continue;
+            }
+            break;
+        }
+        return "class";
     }
 
     private static boolean isInsidePackageOrImport(List<Tok> tokens, int index) {

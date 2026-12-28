@@ -48,8 +48,9 @@ public class HStage11JavaRun extends AbstractHStage {
                 String mainClass = mains.get(0);
                 try {
                     NExec.of()
-                            .command(buildCommand(project, jar, mainClass, options.getProgramArgs()))
+                            .command(buildCommand(project, jar, mainClass, options.getProgramArgs(), options.getClassPath()))
                             .sleepDuration(NDuration.ofSeconds(1))
+                            .out(NExecOutput.ofStream((java.io.OutputStream) System.out))// the JVM's current stdout (a caller may have replaced it to capture the program's output)
                             .err(NExecOutput.ofRedirect())
                             .failFast(true)
                             .executionType(NExecutionType.EMBEDDED)
@@ -183,9 +184,13 @@ public class HStage11JavaRun extends AbstractHStage {
         return false;
     }
 
-    private static java.util.List<String> buildCommand(HProject project, java.io.File jar, String mainClass, java.util.List<String> args) {
+    private static java.util.List<String> buildCommand(HProject project, java.io.File jar, String mainClass, java.util.List<String> args,
+                                                       java.util.Collection<String> extraClassPath) {
         java.util.LinkedHashSet<String> cpEntries = new java.util.LinkedHashSet<>();
         cpEntries.add(jar.getAbsolutePath());
+        for (String extra : extraClassPath) {
+            cpEntries.add(new java.io.File(extra).getAbsolutePath());
+        }
         if (project.getIndexedProject() != null) {
             for (net.hl.compiler.utils.DepIdAndFile dep : project.getIndexedProject().getDependencies()) {
                 if (dep.getFile() != null) {

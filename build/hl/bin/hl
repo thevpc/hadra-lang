@@ -1,0 +1,13 @@
+#!/bin/sh
+# hl: the Hadra Lang tool, run from the local Maven repository and the build output (after `mvn install` of this repository).
+#     hl run hello.hl      hl new "com.example:hello#1.0"      hl help
+# With a Nuts workspace that has `hl` installed, `nuts hl <command>` does the same.
+HERE=$(cd "$(dirname "$0")" && pwd)
+M2=${M2_REPO:-$HOME/.m2/repository}
+VERSION=${HL_VERSION:-1.2.0.0}
+JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java
+# the fresh jars of `mvn install` come first: the copies in target/dependency go stale after a rebuild
+CP="$M2/net/thevpc/hl/hadra-lang/$VERSION/hadra-lang-$VERSION.jar"
+CP="$CP:$M2/net/thevpc/hl/hadra-build-tool/$VERSION/hadra-build-tool-$VERSION.jar"
+CP="$CP:$HERE/../target/classes:$HERE/../target/dependency/*"
+exec "$JAVA" -cp "$CP" net.thevpc.hl.build.HLMain "$@"

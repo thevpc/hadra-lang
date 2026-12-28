@@ -43,6 +43,7 @@ public class AnnValue {
             } else if (value instanceof String) {
                 this.type = Type.STRING;
             } else if ((value instanceof Boolean)
+                            || (value instanceof Character)
                             || (value instanceof Byte)
                             || (value instanceof Integer)
                             || (value instanceof Short)

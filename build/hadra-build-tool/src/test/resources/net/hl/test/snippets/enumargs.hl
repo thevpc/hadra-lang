@@ -1,5 +1,5 @@
 @dialect prelude;
-type enum Op(String sym) {
+@enum type Op(String sym) {
   ADD("+") { fun Int apply(Int a, Int b) -> a + b; },
   MUL("*") { fun Int apply(Int a, Int b) -> a * b; };
   fun abstract Int apply(Int a, Int b);

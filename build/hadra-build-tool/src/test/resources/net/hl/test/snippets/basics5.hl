@@ -1,7 +1,7 @@
 @dialect prelude;
 import java.util.*;
 
-type class Counter {
+type Counter {
   private Int n = 0;
   fun Counter inc() { n++; return this; }
   fun Int value() -> n;

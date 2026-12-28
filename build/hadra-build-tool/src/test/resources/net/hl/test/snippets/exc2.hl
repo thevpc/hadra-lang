@@ -4,7 +4,7 @@ import java.util.function.*;
 import java.util.stream.*;
 import java.util.concurrent.*;
 
-type class MyErr(String m) : RuntimeException(m) {}
+type MyErr(String m) : RuntimeException(m) {}
 fun Int risky(Int n) {
     if (n > 2) { throw MyErr("too big " + n); }
     return n;

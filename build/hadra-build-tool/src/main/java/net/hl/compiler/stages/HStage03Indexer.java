@@ -58,6 +58,13 @@ public class HStage03Indexer extends AbstractHStage {
                 indexer.indexLibrary(new File(dependencyFile.getFile()), !incremental, clog);
             }
         }
+        // the class path items of the caller (`hl build` gives the output of the modules this one depends on)
+        for (Object extra : options.getClassPath()) {
+            File f = new File(String.valueOf(extra));
+            if (f.exists()) {
+                indexer.indexLibrary(f, !incremental, clog);
+            }
+        }
         // check if stdlib is included in the dependencies
         // if not, use compiler's classpath stdlib
         HIndexedClass tupleType = indexer.searchType("net.hl.lang.Tuple");

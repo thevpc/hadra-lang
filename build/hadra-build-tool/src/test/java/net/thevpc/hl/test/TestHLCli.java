@@ -1,0 +1,220 @@
+package net.thevpc.hl.test;
+
+import net.hl.compiler.cli.HLCli;
+import net.thevpc.hl.test.util.TestHelper;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** the `hl` command line (doc/spec/HL-CLI.md): what each command does in a folder, and its exit code */
+public class TestHLCli {
+    @BeforeAll
+    static void beforeAll() {
+        TestHelper.openWorkspace();
+    }
+
+    private static final class Out {
+        int code;
+        String out;
+        String err;
+    }
+
+    private static Out hl(Path cwd, String... args) throws Exception {
+        PrintStream oldOut = System.out;
+        ByteArrayOutputStream so = new ByteArrayOutputStream();
+        ByteArrayOutputStream se = new ByteArrayOutputStream();
+        PrintStream out = new PrintStream(so, true, "UTF-8");
+        PrintStream err = new PrintStream(se, true, "UTF-8");
+        System.setOut(out);// the program of `hl run` writes to the JVM's stdout
+        Out r = new Out();
+        try {
+            r.code = HLCli.run(args, cwd, out, err);
+        } finally {
+            System.setOut(oldOut);
+        }
+        r.out = new String(so.toByteArray(), StandardCharsets.UTF_8);
+        r.err = new String(se.toByteArray(), StandardCharsets.UTF_8);
+        return r;
+    }
+
+    @Test
+    public void newCreatesAModule() throws Exception {
+        Path dir = Files.createTempDirectory("hl-new");
+        Out r = hl(dir, "new", "com.example:hello-lib#2.0");
+        Assertions.assertEquals(0, r.code, r.err);
+        Path m = dir.resolve("hello-lib");
+        Assertions.assertTrue(Files.readString(m.resolve("module.hl")).contains("def module \"com.example:hello-lib#2.0\""));
+        Path main = m.resolve("src/main/hl/com/example/hello_lib/Main.hl");
+        Assertions.assertTrue(Files.readString(main).startsWith("def package com.example.hello_lib;"));
+        Assertions.assertTrue(Files.isDirectory(m.resolve("src/test/hl")));
+        Assertions.assertFalse(Files.exists(m.resolve("pom.xml")), "no pom is written");
+    }
+
+    @Test
+    public void newSingleFileAndWorkspace() throws Exception {
+        Path dir = Files.createTempDirectory("hl-new2");
+        Assertions.assertEquals(0, hl(dir, "new", "g:one", "--single-file").code);
+        Assertions.assertTrue(Files.readString(dir.resolve("one.hl")).startsWith("def module \"g:one#1.0\""));
+        Assertions.assertEquals(0, hl(dir, "new", "g:ws#3", "--workspace").code);
+        Assertions.assertTrue(Files.readString(dir.resolve("ws/module.hl")).contains("modules { \"app\" }"));
+        Assertions.assertTrue(Files.readString(dir.resolve("ws/app/module.hl")).contains("\"g:app#3\""));
+    }
+
+    @Test
+    public void newNeverOverwrites() throws Exception {
+        Path dir = Files.createTempDirectory("hl-new3");
+        Assertions.assertEquals(0, hl(dir, "new", "g:a#1").code);
+        Out again = hl(dir, "new", "g:a#1");
+        Assertions.assertEquals(1, again.code);
+        Assertions.assertTrue(again.err.contains("not empty"), again.err);
+        Assertions.assertEquals(2, hl(dir, "new").code, "the coordinates are required");
+        Assertions.assertEquals(2, hl(dir, "new", "nope").code, "bad coordinates are a usage error");
+    }
+
+    @Test
+    public void aNewModuleBuildsRunsAndCleans() throws Exception {
+        Path dir = Files.createTempDirectory("hl-run");
+        Assertions.assertEquals(0, hl(dir, "new", "com.example:hello#1.0").code);
+        Path m = dir.resolve("hello");
+        Out build = hl(m, "build");
+        Assertions.assertEquals(0, build.code, build.err);
+        Assertions.assertTrue(Files.isDirectory(m.resolve("target")), "the build output is in target/");
+        Out run = hl(m, "run", "--", "x", "y");
+        Assertions.assertEquals(0, run.code, run.err);
+        Assertions.assertTrue(run.out.contains("Hello from hello"), run.out);
+        Assertions.assertEquals(0, hl(m, "clean").code);
+        Assertions.assertFalse(Files.exists(m.resolve("target")));
+    }
+
+    @Test
+    public void aWorkspaceBuildsItsModulesInDependencyOrder() throws Exception {
+        Path dir = Files.createTempDirectory("hl-ws");
+        Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"app\" \"core\" }\n}\n");
+        Path core = dir.resolve("core");
+        Path app = dir.resolve("app");
+        Files.createDirectories(core.resolve("src/main/hl/lib"));
+        Files.createDirectories(app.resolve("src/main/hl/app"));
+        Files.writeString(core.resolve("module.hl"), "def module \"g:core#1\" { }\n");
+        Files.writeString(app.resolve("module.hl"), "def module \"g:app#1\" {\n  deps { \"g:core#1\" }\n}\n");
+        Files.writeString(core.resolve("src/main/hl/lib/Greeter.hl"), "def package lib;\ntype Greeter(String who) { fun String hello() -> \"hello \" + who; }\n");
+        Files.writeString(app.resolve("src/main/hl/app/Main.hl"), "def package app;\nimport lib.*;\nfun void main(String[] args) { println(Greeter(\"ws\").hello()); }\n");
+        System.setProperty("hl.skipDeps", "true");// `g:core#1` is a workspace module, not something to fetch
+        try {
+            Out r = hl(dir, "run", "--module", "app");
+            Assertions.assertEquals(0, r.code, r.err + r.out);
+            Assertions.assertTrue(r.out.contains("hello ws"), r.out);
+            Assertions.assertTrue(r.out.indexOf("core") < r.out.indexOf("app") || r.out.contains("building core"), r.out);
+        } finally {
+            System.clearProperty("hl.skipDeps");
+        }
+    }
+
+    @Test
+    public void filesCompileWithoutAModule() throws Exception {
+        Path dir = Files.createTempDirectory("hl-files");
+        Files.writeString(dir.resolve("hello.hl"), "println(\"hi\");\n");
+        Out r = hl(dir, "run", "hello.hl");
+        Assertions.assertEquals(0, r.code, r.err);
+        Assertions.assertTrue(r.out.contains("hi"), r.out);
+        Files.writeString(dir.resolve("bad.hl"), "@dialect prelude;\nvar Int x = nope(1);\n");
+        Assertions.assertEquals(1, hl(dir, "build", "bad.hl").code, "a compile error is exit code 1");
+    }
+
+    @Test
+    public void usageErrorsAreExitCodeTwo() throws Exception {
+        Path dir = Files.createTempDirectory("hl-usage");
+        Assertions.assertEquals(2, hl(dir, "--nope").code);
+        Assertions.assertEquals(2, hl(dir, "build", "--format", "xml").code);
+        Assertions.assertEquals(2, hl(dir, "sync-maven", "--c").code, "sync-maven is for the Java backend");
+        Assertions.assertEquals(2, hl(dir, "new", "g:a", "--single-file", "--workspace").code);
+        Assertions.assertEquals(2, hl(dir, "build").code, "no module.hl here or above");
+    }
+
+    @Test
+    public void helpAndVersion() throws Exception {
+        Path dir = Files.createTempDirectory("hl-help");
+        Out h = hl(dir, "help");
+        Assertions.assertEquals(0, h.code);
+        for (String c : new String[]{"new", "build", "run", "test", "clean", "deps", "check", "sync-maven", "check-maven", "publish"}) {
+            Assertions.assertTrue(h.out.contains(c), c);
+        }
+        Assertions.assertTrue(hl(dir, "--version").out.startsWith("hl "));
+        Assertions.assertEquals(0, hl(dir).code, "no argument prints the help");
+    }
+
+    @Test
+    public void depsAndTheMavenSyncOfAModule() throws Exception {
+        Path dir = Files.createTempDirectory("hl-deps");
+        Files.writeString(dir.resolve("module.hl"), "def module \"g:m#1.0\" {\n  deps { \"org.example:util#2.0\"; \"org.junit.jupiter:junit-jupiter#5.10.2\" for test }\n}\n");
+        Out deps = hl(dir, "deps");
+        Assertions.assertEquals(0, deps.code, deps.err);
+        Assertions.assertTrue(deps.out.contains("org.example:util"), deps.out);
+        Assertions.assertEquals(3, hl(dir, "check-maven").code, "no pom yet: drift");
+        Assertions.assertEquals(0, hl(dir, "sync-maven").code);
+        Assertions.assertTrue(Files.isRegularFile(dir.resolve("pom.xml")));
+        Assertions.assertEquals(0, hl(dir, "check-maven").code, "the pom is in sync");
+    }
+
+    @Test
+    public void theFlagOnlyFormIsStillAcceptedWithAWarning() throws Exception {
+        Path dir = Files.createTempDirectory("hl-legacy");
+        Files.writeString(dir.resolve("old.hl"), "println(\"legacy\");\n");
+        Out r = hl(dir, "--run", "old.hl");
+        Assertions.assertEquals(0, r.code, r.err);
+        Assertions.assertTrue(r.err.contains("deprecated"), r.err);
+        Assertions.assertTrue(r.out.contains("legacy"), r.out);
+    }
+
+    @Test
+    public void anAutoDependencyBringsTheDefaultEnvironmentOfItsModule() throws Exception {
+        Path dir = Files.createTempDirectory("hl-auto");
+        Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" \"plain\" }\n}\n");
+        Path core = dir.resolve("core");
+        Path app = dir.resolve("app");
+        Path plain = dir.resolve("plain");
+        Files.createDirectories(core.resolve("src/main/hl/lib"));
+        Files.createDirectories(app.resolve("src/main/hl/app"));
+        Files.createDirectories(plain.resolve("src/main/hl/plain"));
+        Files.writeString(core.resolve("module.hl"), "def module \"g:core#1\" { }\ndef import lib.*;\ndef import java.util.*;\n");
+        Files.writeString(core.resolve("src/main/hl/lib/Greeter.hl"), "def package lib;\ntype Greeter(String who) { fun String hello() -> \"hello \" + who; }\n");
+        Files.writeString(app.resolve("module.hl"), "def module \"g:app#1\" { }\n@auto def deps \"g:core#1\";\n");
+        Files.writeString(app.resolve("src/main/hl/app/Main.hl"),
+                "def package app;\nfun void main(String[] args) { var List<String> l = List.of(Greeter(\"auto\").hello()); println(l); }\n");
+        // a module that depends on core without `@auto` gets nothing
+        Files.writeString(plain.resolve("module.hl"), "def module \"g:plain#1\" {\n  deps { \"g:core#1\" }\n}\n");
+        Files.writeString(plain.resolve("src/main/hl/plain/Main.hl"),
+                "def package plain;\nfun void main(String[] args) { println(Greeter(\"x\").hello()); }\n");
+        System.setProperty("hl.skipDeps", "true");
+        try {
+            Out r = hl(dir, "run", "--module", "app");
+            Assertions.assertEquals(0, r.code, r.err + r.out);
+            Assertions.assertTrue(r.out.contains("[hello auto]"), r.out);
+            Assertions.assertTrue(Files.readString(core.resolve("target/hl/classes/META-INF/hl/env.hl")).contains("def import lib.*;"),
+                    "the module carries its environment");
+            Assertions.assertEquals(1, hl(dir, "build", "--module", "plain").code, "no `@auto`: the types of core are not imported");
+        } finally {
+            System.clearProperty("hl.skipDeps");
+        }
+    }
+
+    @Test
+    public void anAutoDependencyWithoutAnEnvironmentIsAnError() throws Exception {
+        Path dir = Files.createTempDirectory("hl-auto2");
+        Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" }\n}\n");
+        Files.createDirectories(dir.resolve("core/src/main/hl/lib"));
+        Files.createDirectories(dir.resolve("app/src/main/hl/app"));
+        Files.writeString(dir.resolve("core/module.hl"), "def module \"g:core#1\" { }\n");
+        Files.writeString(dir.resolve("core/src/main/hl/lib/A.hl"), "def package lib;\ntype A();\n");
+        Files.writeString(dir.resolve("app/module.hl"), "def module \"g:app#1\" { }\n@auto def deps \"g:core#1\";\n");
+        Files.writeString(dir.resolve("app/src/main/hl/app/Main.hl"), "def package app;\nfun void main(String[] args) { println(1); }\n");
+        Out r = hl(dir, "build", "--module", "app");
+        Assertions.assertEquals(1, r.code);
+        Assertions.assertTrue(r.err.contains("publishes no default environment"), r.err);
+    }
+}

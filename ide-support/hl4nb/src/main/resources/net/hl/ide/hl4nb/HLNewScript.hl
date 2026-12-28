@@ -2,6 +2,6 @@
 def package ${package};
 
 </#if>
-fun void main(String[] args) {
+fun Void main(String[] args) {
     println("Hello world");
 }

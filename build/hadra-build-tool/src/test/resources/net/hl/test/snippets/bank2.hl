@@ -1,8 +1,8 @@
 @dialect prelude;
 import java.util.*;
-type class InsufficientFunds(String m) : RuntimeException(m) {}
-type interface Account { fun Double balance(); fun void withdraw(Double a); }
-type class Basic(Double bal) : Account {
+type InsufficientFunds(String m) : RuntimeException(m) {}
+@interface type Account { fun Double balance(); fun void withdraw(Double a); }
+type Basic(Double bal) : Account {
   Double b = bal;
   fun Double balance() -> b;
   fun void withdraw(Double a) { if (a > b) throw new InsufficientFunds($"need ${a - b} more"); b -= a; }

@@ -461,7 +461,7 @@ public class HStage05CallResolver extends HStageType2 {
             JTypePattern t = null;
             for (HNSwitch.SwitchBranch aCase : node.getCases()) {
                 HNode e = aCase.getDoNode();
-                JTypePattern t2 = e.getElement().getTypePattern();
+                JTypePattern t2 = armTypePattern(e);
                 if (t2 == null) {
                     return false;
                 }
@@ -469,7 +469,7 @@ public class HStage05CallResolver extends HStageType2 {
             }
             if (node.getElseNode() != null) {
                 // `default -> e` is a case of the result too
-                JTypePattern t2 = node.getElseNode().getElement() == null ? null : node.getElseNode().getElement().getTypePattern();
+                JTypePattern t2 = armTypePattern(node.getElseNode());
                 if (t2 == null) {
                     return false;
                 }
@@ -527,6 +527,29 @@ public class HStage05CallResolver extends HStageType2 {
             HNElementExpr.get(node).setType(JTypeUtils.forVoid(compilerContext.types()));
         }
         return true;
+    }
+
+    /**
+     * The type an arm of a switch expression gives: the type of its expression, or, for a block that ends with `yield e;` (Java's switch expression),
+     * the type of {@code e}. Null while that is not resolved yet.
+     */
+    private static JTypePattern armTypePattern(HNode arm) {
+        if (arm == null || arm.getElement() == null) {
+            return null;
+        }
+        if (arm instanceof HNThrow && ((HNThrow) arm).isYield()) {
+            HNode value = ((HNThrow) arm).getExceptionInstance();// `case A: yield e;` is one statement, not a block
+            return value == null || value.getElement() == null ? null : value.getElement().getTypePattern();
+        }
+        if (arm instanceof HNBlock && !((HNBlock) arm).getStatements().isEmpty()) {
+            List<HNode> st = ((HNBlock) arm).getStatements();
+            HNode last = st.get(st.size() - 1);
+            if (last instanceof HNThrow && ((HNThrow) last).isYield()) {
+                HNode value = ((HNThrow) last).getExceptionInstance();
+                return value == null || value.getElement() == null ? null : value.getElement().getTypePattern();
+            }
+        }
+        return arm.getElement().getTypePattern();
     }
 
     private static boolean isNativeSwitchType(JType t, HLJCompilerContext compilerContext) {

@@ -53,13 +53,8 @@ public class HStage09JavaGenerator extends AbstractHStage {
 
     @Override
     public boolean isEnabled(HProject project, HL options) {
-        if ((options.containsAnyTask(HTask.COMPILE,HTask.RUN))) {
-            if (options.containsAllTasks(HTask.JAVA)) {
-                return true;
-            }
-
-        }
-        return false;
+        // the Java is generated whenever it is asked for: `JAVA` alone writes the files (a Maven build compiles them itself)
+        return options.containsAllTasks(HTask.JAVA);
     }
 
     public static String indent(StringPrec str) {

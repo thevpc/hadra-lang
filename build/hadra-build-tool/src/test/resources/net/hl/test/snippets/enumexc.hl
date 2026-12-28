@@ -1,7 +1,7 @@
 @dialect prelude;
 import java.util.*;
 
-type enum Color { RED, GREEN, BLUE }
+@enum type Color { RED, GREEN, BLUE }
 fun String describe(Color c) {
   switch (c) { case RED -> { return "r"; } case GREEN -> { return "g"; } default -> { return "other"; } }
 }

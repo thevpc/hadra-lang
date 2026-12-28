@@ -6,5 +6,5 @@ import java.io.*;
 import java.nio.file.*;
 fun String greet(String who = "world", String punct = "!") -> "hello " + who + punct;
 println(greet() + greet("bob") + greet("al", "?"));
-type class Cfg(Int port = 80, String host = "localhost");
+type Cfg(Int port = 80, String host = "localhost");
 println(Cfg().port + Cfg(8080).host + Cfg(1, "h").host);

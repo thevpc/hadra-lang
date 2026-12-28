@@ -70,6 +70,15 @@ public class HL extends HOptions<HL> {
     }
 
     public HProject compile() {
+        net.hl.compiler.parser.HDialectV1.setImplicitEnvironment(getImplicitImports(), getImplicitSyntax());
+        try {
+            return compile0();
+        } finally {
+            net.hl.compiler.parser.HDialectV1.setImplicitEnvironment(null, null);
+        }
+    }
+
+    private HProject compile0() {
         HL options = this;
         if (containsAnyTask(HTask.COMPILE, HTask.RUN)) {
             if (!containsAnyTask(HTask.getLanguagePorts().toArray(new HTask[0]))) {
@@ -91,8 +100,8 @@ public class HL extends HOptions<HL> {
             // the output folder is rebuilt from the sources: classes of a file that was renamed or deleted must not survive into the jar
             addTask(HTask.CLEAN);
         }
-        if (containsAnyTask(HTask.COMPILE)) {
-            addTask(HTask.RESOLVED_AST);
+        if (containsAnyTask(HTask.COMPILE, HTask.JAVA, HTask.C, HTask.CPP, HTask.CS)) {
+            addTask(HTask.RESOLVED_AST);// generating code (without compiling it) needs the resolved tree too
         }
         if (containsAnyTask(HTask.RESOLVED_AST)) {
             addTask(HTask.AST);

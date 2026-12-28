@@ -25,7 +25,7 @@ contexts:
     # strings in YAML. When using single quoted strings, only single quotes
     # need to be escaped: this is done by using two single quotes next to each
     # other.
-    - match: '\b(fun|def|var|val|this|super|import|package|void|int|long|byte|boolean|short|float|double|constructor|extends|break|continue|import|class|private|public|protected|static|final)\b'
+    - match: '\b(fun|def|var|type|yield|this|super|import|void|Int|Long|Byte|Bool|Short|Float|Double|Char|break|continue|return|if|else|for|while|switch|case|default|try|catch|finally|throw)\b'
       scope: keyword.control.hl
 
     - match: '\b(if|else|for|while)\b'

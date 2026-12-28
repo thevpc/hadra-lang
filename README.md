@@ -130,7 +130,10 @@ HL is distributed through the [Nuts](https://github.com/thevpc/nuts) package man
 ```shell
 echo 'println("hello world");' > hello.hl
 nuts install hl
-nuts hl hello.hl
+hl run hello.hl
+
+hl new "com.example:hello#1.0"     # a module: module.hl, src/main/hl, src/test/hl
+cd hello && hl run                 # also: hl build, hl test, hl clean, hl deps, hl sync-maven
 ```
 
 The sources are a Maven multi-module project (see the root `pom.xml`).

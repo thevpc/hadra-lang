@@ -217,7 +217,7 @@
 			]
 		},
 		"class": {
-			"begin": "(?=\\w?[\\w\\s]*\\b(?:class|(?<!@)interface|enum)\\s+[\\w$]+)",
+			"begin": "(?=\\w?[\\w\\s]*\\b(?:type|class|(?<!@)interface|enum)\\s+[\\w$]+)",
 			"end": "}",
 			"endCaptures": {
 				"0": {
@@ -244,7 +244,7 @@
 							"name": "entity.name.type.class.hl"
 						}
 					},
-					"match": "(class|(?<!@)interface|enum)\\s+([\\w$]+)",
+					"match": "(type|class|(?<!@)interface|enum)\\s+([\\w$]+)",
 					"name": "meta.class.identifier.hl"
 				},
 				{
@@ -819,6 +819,10 @@
 				{
 					"match": "\\b(fun)\\b",
 					"name": "keyword.control.fun.hl"
+				},
+				{
+					"match": "\\b(type)\\b(?=\\s+[\\w$]+)",
+					"name": "keyword.control.type.hl"
 				},
 				{
 					"match": "\\b(constructor)\\b",

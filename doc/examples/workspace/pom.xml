@@ -43,12 +43,6 @@
   </dependencyManagement>
   <build>
     <plugins>
-      <plugin>
-        <groupId>net.thevpc.hadralang</groupId>
-        <artifactId>hadra-maven-plugin</artifactId>
-        <version>1.2.0.0</version>
-        <extensions>true</extensions>
-      </plugin>
       <plugin><artifactId>maven-source-plugin</artifactId></plugin>
     </plugins>
   </build>

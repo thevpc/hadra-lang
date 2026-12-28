@@ -113,7 +113,7 @@ public class HStage01Parser extends AbstractHStage {
         List<net.hl.compiler.parser.HDialectV1.MappedText> normMaps = new ArrayList<>();
         List<String> normalized = new ArrayList<>();
         for (String raw : rawTexts) {
-            net.hl.compiler.parser.HDialectV1.MappedText n = v1 && raw != null ? net.hl.compiler.parser.HDialectV1.normalize(raw)
+            net.hl.compiler.parser.HDialectV1.MappedText n = v1 && raw != null ? net.hl.compiler.parser.HDialectV1.normalize(raw, true)
                     : net.hl.compiler.parser.HDialectV1.MappedText.identity(raw);
             normMaps.add(n);
             normalized.add(n.text);

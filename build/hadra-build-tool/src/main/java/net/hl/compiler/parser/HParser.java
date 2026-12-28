@@ -3975,6 +3975,11 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     validNext = true;
                     break;
                 }
+                case HTokenId.MINUS: {
+                    // `junit-jupiter`, `1.0-SNAPSHOT`: a hyphen inside a name, written without blanks
+                    validNext = idTokensSB.length() > 0 && !idTokens.isEmpty() && idTokens.get(idTokens.size() - 1).endCharacterNumber == t.startCharacterNumber;
+                    break;
+                }
                 default: {
                     if ("#".equals(t.image)) {
                         validNext = true;

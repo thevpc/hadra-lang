@@ -37,16 +37,16 @@ public final class HLnbCompletionEngine {
     private static final int MAX_ITEMS = 600;
 
     private static final List<String> ALL_KEYWORDS = loadKeywords();
+    /** the words of Standard Dialect v1 (HL-SPEC D13 to D15): three declaration heads, `def` for the header constructs, the reserved words */
     private static final List<String> CORE_KEYWORDS = Arrays.asList(
-            "fun", "var", "val", "class", "interface", "extends", "return", "if", "else",
+            "fun", "var", "type", "def", "return", "if", "else",
             "for", "while", "do", "switch", "case", "default", "break", "continue",
-            "try", "catch", "finally", "throw", "this", "super", "true", "false", "null",
-            "package", "import", "public", "private", "protected", "static", "final",
-            "operator", "constructor", "record", "struct", "is", "in"
+            "try", "catch", "finally", "throw", "yield", "this", "super", "true", "false", "null",
+            "import", "is", "in", "as"
     );
     private static final List<StdlibFunction> STDLIB = loadStdlibFunctions();
     private static final Set<String> PRIMITIVES = new LinkedHashSet<>(Arrays.asList(
-            "boolean", "byte", "short", "int", "long", "float", "double", "char", "void"
+            "Bool", "Byte", "Short", "Int", "Long", "Float", "Double", "Char", "void"
     ));
 
     private HLnbCompletionEngine() {
@@ -688,7 +688,7 @@ public final class HLnbCompletionEngine {
         } catch (Throwable ex) {
             LOG.log(Level.FINE, "Unable to load keywords from Hadra tokenizer", ex);
         }
-        result.addAll(Arrays.asList("var", "val", "fun", "class", "interface", "return", "true", "false", "null"));
+        result.addAll(Arrays.asList("var", "fun", "type", "def", "return", "true", "false", "null"));
         return Collections.unmodifiableList(new ArrayList<>(result));
     }
 

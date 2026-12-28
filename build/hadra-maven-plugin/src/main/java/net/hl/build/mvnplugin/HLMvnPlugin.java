@@ -71,6 +71,11 @@ public class HLMvnPlugin extends AbstractMojo {
 
     public void execute()
             throws MojoExecutionException {
+        net.thevpc.nuts.Nuts.require("-y");// the compiler runs inside a Nuts workspace (in memory when none is installed)
+        if (!getSourceDirectory().isDirectory()) {
+            getLog().info("no source under " + getSourceDirectory());
+            return;
+        }
         List<String> compileClasspathElements = new ArrayList<>();
         try {
             compileClasspathElements = project.getCompileClasspathElements();
@@ -111,10 +116,18 @@ public class HLMvnPlugin extends AbstractMojo {
         hl.addSourceFile(getSourceDirectory());
         hl.setJavaFolder(getOutputDirectory() == null ? null : getOutputDirectory().getPath());
 
-        HProject project = hl.compile();
+        hl.addTask(net.hl.compiler.core.HTask.JAVA);// the Java is generated here, Maven's compiler plugin compiles it
+        System.setProperty("hl.skipDeps", "true");// Maven resolved the dependencies: they are on the class path above, not in a header
+        HProject project;
+        try {
+            project = hl.compile();
+        } finally {
+            System.clearProperty("hl.skipDeps");
+        }
         if (!project.isSuccessful()) {
             throw new MojoExecutionException(
                     "compilation failed with " + project.getErrorCount() + " errors.");
         }
+        this.project.addCompileSourceRoot(getOutputDirectory().getPath());
     }
 }

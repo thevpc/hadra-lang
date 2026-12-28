@@ -39,4 +39,18 @@ public class HlFilesTest {
             System.clearProperty("hadra.nuts");
         }
     }
+
+    @Test
+    public void fileTypeKeywordsAreTheOnesOfStandardDialectV1() throws Exception {
+        String xml = java.nio.file.Files.readString(java.nio.file.Path.of("filetypes", "Hadra Lang Script.xml"));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<keywords keywords=\"([^\"]*)\"").matcher(xml);
+        assertTrue(m.find(), xml);
+        java.util.List<String> keywords = java.util.Arrays.asList(m.group(1).split(";"));
+        for (String k : new String[]{"fun", "var", "type", "def", "yield"}) {
+            assertTrue(keywords.contains(k), k + " is a keyword: " + keywords);
+        }
+        for (String k : new String[]{"class", "val", "extends"}) {
+            assertFalse(keywords.contains(k), k + " is not syntax any more: " + keywords);
+        }
+    }
 }

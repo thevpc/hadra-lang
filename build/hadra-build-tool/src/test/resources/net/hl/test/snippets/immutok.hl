@@ -1,5 +1,5 @@
 @dialect prelude;
-@immutable type class P(Int x, Int y) {
+@immutable type P(Int x, Int y) {
   @final Int scale = 2;
   fun P moved(Int dx) -> P(x + dx, y);
   fun Int area() { Int x = 3; return x * y * scale; }

@@ -395,6 +395,33 @@ public class HStage04DefinitionResolver extends HStageType2 {
         return true;
     }
 
+    /**
+     * The annotations are read while the declaration is defined, before the type of each annotation name was looked up by the walk over the tree:
+     * an annotation of a library (`@Test` of JUnit, found through the imports) must be resolved here.
+     */
+    private HNAnnotationCall[] resolvedAnnotations(HNAnnotationCall[] calls, HLJCompilerContext compilerContext) {
+        if (calls != null) {
+            for (HNAnnotationCall call : calls) {
+                if (call.getName() instanceof HNTypeToken && ((HNTypeToken) call.getName()).getTypeVal() == null) {
+                    // quietly: the names only the compiler reads (`@inline`, `@static`, `@construct`) are not types, the walk over the tree reports what it must
+                    HNTypeToken token = (HNTypeToken) call.getName();
+                    if (token.getTypenameOrVar() instanceof JTypeName) {
+                        try {
+                            JType type = compilerContext.lookupType(token.getTypename());
+                            if (type != null) {
+                                token.setTypeVal(type);
+                                token.setElement(new HNElementType(type, compilerContext.types()));
+                            }
+                        } catch (Exception ex) {
+                            // not a type
+                        }
+                    }
+                }
+            }
+        }
+        return calls;
+    }
+
     private boolean onTypeToken(HNTypeToken node, HLJCompilerContext compilerContext) {
         if (!(node.getTypenameOrVar() instanceof JTypeName)) {
             // `? extends CharSequence`: a wildcard is resolved with the type that carries it, not on its own
@@ -550,7 +577,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
                             .addField(identifierToken.getName(),
                                     typeVal,
                                     new JModifier[0],
-                                    HNodeUtils.toAnnotations(identifierToken.getAnnotations()),
+                                    HNodeUtils.toAnnotations(resolvedAnnotations(identifierToken.getAnnotations(), compilerContext)),
                                     false
                             );
                     compilerContext.indexer().indexField(new HIndexedField(jField, source));
@@ -624,7 +651,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
                             .map(HNDeclareIdentifier::getIdentifierName)
                             .toArray(String[]::new), new BodyJInvoke(method),
                             new JModifier[0],
-                            HNodeUtils.toAnnotations(method.getAnnotations()),
+                            HNodeUtils.toAnnotations(resolvedAnnotations(method.getAnnotations(), compilerContext)),
                             false
                     );
                     method.setInvokable(jConstructor);
@@ -658,7 +685,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
                             returnType,
                             new BodyJInvoke(method),
                             new JModifier[0],
-                            HNodeUtils.toAnnotations(method.getAnnotations()),
+                            HNodeUtils.toAnnotations(resolvedAnnotations(method.getAnnotations(), compilerContext)),
                             false
                     );
                     if(jMethod instanceof DefaultJRawMethod) {

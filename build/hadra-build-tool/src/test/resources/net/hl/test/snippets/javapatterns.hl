@@ -1,7 +1,7 @@
 @dialect prelude;
 import java.util.*;
 
-type class Ver(Int major, Int minor) {
+type Ver(Int major, Int minor) {
     fun Boolean equals(Object o) -> o instanceof Ver && ((Ver) o).major == major;
     fun Int hashCode() -> major;
 }

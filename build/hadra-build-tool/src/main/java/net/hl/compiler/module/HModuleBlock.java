@@ -85,6 +85,8 @@ public final class HModuleBlock {
         /** compile (none), provided, runtime, test */
         public String scope = "compile";
         public boolean optional;
+        /** declared by `@auto def deps`: the dependency's default environment (`def import`, `def syntax`) applies too */
+        public boolean auto;
         public final List<String> without = new ArrayList<>();
         /** source range of the coordinate token */
         public int start = -1;
@@ -407,6 +409,7 @@ public final class HModuleBlock {
                         b.start = annotationStart >= 0 ? annotationStart : t.get(i).start;
                     }
                     int sectionStart = t.get(i).start;
+                    int depsBefore = b.deps.size();
                     next();
                     next();
                     if (is("{")) {
@@ -421,6 +424,9 @@ public final class HModuleBlock {
                     }
                     if (auto) {
                         b.autoDeps = true;
+                        for (int k = depsBefore; k < b.deps.size(); k++) {
+                            b.deps.get(k).auto = true;
+                        }
                     }
                     b.end = last.end;
                     b.sections.add(new Section("deps", sectionStart, b.end));
@@ -685,6 +691,7 @@ public final class HModuleBlock {
         r.coordinate = Coordinate.parse(expand(d.coordinate.toString()));
         r.scope = d.scope;
         r.optional = d.optional;
+        r.auto = d.auto;
         r.without.addAll(d.without);
         return r;
     }

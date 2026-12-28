@@ -964,6 +964,14 @@ primitive names and no explicit boxed/unboxed pair.
    declared anywhere and take effect where imported, like other conversions.
 5. **`new`** exists only for the anonymous subclass `new T(args) { members }`
    (soft word, recognised at expression start before a type and `(`).
+7. **Interface types `[DECIDED by the examples]`.** Constructing an interface type
+   builds its default implementation: `var Map<K, V> m();` is a `HashMap`,
+   `List` an `ArrayList`, `Set` a `HashSet`, `Collection`/`Iterable` an `ArrayList`,
+   `Queue`/`Deque` an `ArrayDeque`, `SortedMap`/`NavigableMap` a `TreeMap`,
+   `SortedSet`/`NavigableSet` a `TreeSet`, `ConcurrentMap` a `ConcurrentHashMap`.
+   Arguments go to that class's constructor (`var List<Int> xs(100);`). A user
+   interface names its default implementation with the multi-artifact kinds
+   (§12.7 rule 4, OD-29).
 6. **Terminology.** "Factory" here means a factory *method*. The declaration-site
    factory of §9 (`param p();`) is a different mechanism and keeps the name
    "factory plan".

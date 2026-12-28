@@ -24,8 +24,8 @@ import java.util.regex.Pattern;
  * to the end of the expression (a {@code ; , ) ] }} at its own depth).</li>
  * <li>the expansion: {@code { text }} (or text up to the {@code ;}), where {@code \name} is the captured source and
  * {@code \?name{ text }} is kept only when the optional part that captures {@code name} was present.</li>
- * <li>the forms of a project are its {@code def syntax} declarations, plus those of the packs it names with {@code @use syntax "name";}
- * (the resource {@code META-INF/hl/syntax/name.hl} of a jar on the class path) or {@code @use syntax path "dir";} (a folder of {@code .hl} files).</li>
+ * <li>the forms of a project are its {@code def syntax} declarations, plus those of the packs it names with {@code def syntax "name";}
+ * (the resource {@code META-INF/hl/syntax/name.hl} of a jar on the class path) or {@code def syntax path "dir";} (a folder of {@code .hl} files).</li>
  * </ul>
  * It runs on the raw texts before anything else reads them, and keeps their line counts, so error positions below an expansion do not move.
  */
@@ -35,7 +35,7 @@ public final class HSyntaxForms {
 
     private static final int MAX_DEPTH = 12;
 
-    /** the hooks enabled by the `@use syntax` lines of the project being expanded */
+    /** the hooks enabled by the `def syntax` activations of the project being expanded */
     private static final ThreadLocal<List<HSyntaxHook>> HOOKS = new ThreadLocal<>();
     private static final ThreadLocal<Integer> HYGIENE = ThreadLocal.withInitial(() -> 0);
 
@@ -77,11 +77,17 @@ public final class HSyntaxForms {
                 any = true;
             }
         }
+        any |= !HDialectV1.implicitSyntax().isEmpty();
         if (!any) {
             return texts;
         }
         HOOKS.set(new ArrayList<>());
         Set<String> loaded = new HashSet<>();
+        for (String pack : HDialectV1.implicitSyntax()) {// the syntax packs of the `@auto` dependencies
+            if (loaded.add("pack:" + pack)) {
+                collect(loadPack(false, pack), forms, loaded);
+            }
+        }
         for (String t : texts) {
             work.add(t == null ? null : collect(t, forms, loaded));
         }
@@ -103,7 +109,7 @@ public final class HSyntaxForms {
 
     private static final Pattern USE = Pattern.compile("\\bdef\\s+syntax\\s+(path\\s+)?(?:\"([^\"]*)\"|([A-Za-z_][\\w.\\-]*))\\s*;");
 
-    /** reads (and blanks) the `def syntax` declarations and `@use syntax` lines of a text */
+    /** reads (and blanks) the `def syntax` declarations and activations of a text */
     private static String collect(String text, List<Form> forms, Set<String> loaded) {
         StringBuilder sb = new StringBuilder(text);
         Matcher u = USE.matcher(text);
