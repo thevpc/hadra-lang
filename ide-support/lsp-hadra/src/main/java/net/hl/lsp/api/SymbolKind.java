@@ -1,0 +1,30 @@
+package net.hl.lsp.api;
+
+public enum SymbolKind {
+    FILE,
+    MODULE,
+    NAMESPACE,
+    PACKAGE,
+    CLASS,
+    METHOD,
+    PROPERTY,
+    FIELD,
+    CONSTRUCTOR,
+    ENUM,
+    INTERFACE,
+    FUNCTION,
+    VARIABLE,
+    CONSTANT,
+    STRING,
+    NUMBER,
+    BOOLEAN,
+    ARRAY,
+    OBJECT,
+    KEY,
+    NULL,
+    ENUM_MEMBER,
+    STRUCT,
+    EVENT,
+    OPERATOR,
+    TYPE_PARAMETER
+}
