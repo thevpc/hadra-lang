@@ -1,4 +1,4 @@
-package calc.core;
+def package calc.core;
 
 var Evaluator e = Evaluator();
 println(e.eval("1 + 2 * 3"));

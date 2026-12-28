@@ -2,11 +2,11 @@ def module "org.example:wordstat#1.0" {
     info { description = "java.nio file I/O, a custom exception, static utilities, try/catch/finally" }
 }
 
-package wordstat;
+def package wordstat;
 
 import java.util.*;
 
-type class Text {
+type Text {
     @static fun List<String> words(String line) {
         var List<String> out = ArrayList();
         for (w : line.toLowerCase().split("[^a-z]+")) {
@@ -35,6 +35,6 @@ type class Text {
     }
 }
 
-type class UsageError : RuntimeException {
+type UsageError : RuntimeException {
     fun this(String message) { super(message); }
 }

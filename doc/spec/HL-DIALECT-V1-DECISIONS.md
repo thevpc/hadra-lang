@@ -12,9 +12,9 @@ entries marked **[PROPOSED]** are my suggestion and need a yes/no.
 
 | # | Topic | Decision | Status |
 |---|---|---|---|
-| 1 | Inheritance | `class A(int x) : Base(x), Iface1, Iface2` — `:` replaces `extends`/`implements`/`is`. Elements written with `( … )` are the superclass call; a bare name is resolved **by type at binding time** (class ⇒ superclass with its no-arg constructor, interface ⇒ interface). Generic bounds also use `:` — `<T : Comparable<T>>`, several bounds with `&`: `<T : A & B>`. `is` stays only as the type-test operator; the alias form `class X is A|B` is removed (see §4.4). | DECIDED (bounds, resolution rule PROPOSED) |
+| 1 | Inheritance | `type A(Int x) : Base(x), Iface1, Iface2` — `:` replaces `extends`/`implements`/`is`. Elements written with `( … )` are the superclass call; a bare name is resolved **by type at binding time** (class ⇒ superclass with its no-arg constructor, interface ⇒ interface). Generic bounds also use `:` — `<T : Comparable<T>>`, several bounds with `&`: `<T : A & B>`. `is` stays only as the type-test operator; the alias form `type X is A|B` is removed (see §4.4). | DECIDED (bounds, resolution rule PROPOSED) |
 | 2 | Iteration | `for (x : xs)`. `in` survives only as the membership operator (`x in 1..5`, `x !in set`), never as a loop keyword. Destructuring: `for ((i,j) : pairs)`. | DECIDED |
-| 3 | Arrays | `int[10] x;` declares **and allocates**; `int[] x(1,2,3);` declares and initializes with elements; `int[10] x(0)` fills; `int[10] x((i)->2*i)` generates. Rule: **dimension present ⇒ the one argument is a fill value or generator; dimension absent ⇒ arguments are the elements.** A dimension is legal only on a variable/field declarator (it desugars to `int[] x = new int[10]`); in parameters, returns, generic arguments and casts it is an error. Java's `int x[]` form is not supported. | DECIDED (rule PROPOSED, see §4.2) |
+| 3 | Arrays | `Int[10] x;` declares **and allocates**; `Int[] x(1,2,3);` declares and initializes with elements; `Int[10] x(0)` fills; `Int[10] x((i)->2*i)` generates. Rule: **dimension present ⇒ the one argument is a fill value or generator; dimension absent ⇒ arguments are the elements.** A dimension is legal only on a variable/field declarator (it desugars to `Int[] x = new Int[10]`); in parameters, returns, generic arguments and casts it is an error. Java's `Int x[]` form is not supported. | DECIDED (rule PROPOSED, see §4.2) |
 | 4 | Null safety | `a?.b`, `a?[i]`, `a ?? d` (no dot-less `a?b?c`). Ternary `c ? a : b` stays. Lexer rule: `?.` is one token **unless** followed by a digit (`c ?.5 : 1`). | DECIDED (lexer rule PROPOSED) |
 | 5 | Switch alternatives | `case 2, 3+1..6, 10:` — comma separates alternatives; `..` binds tighter than `,`; `\|` stays bitwise OR. Alternatives that bind variables are only legal when every alternative binds the same names with the same types (Java rule). | DECIDED (binding rule PROPOSED) |
 | 6 | Chained comparisons | Allowed: `a < b <= c`, `1 < b < 3`, mixed directions too. `a < b < c` ≡ `a < b && b < c` with `b` evaluated once. Disambiguation against generics is in §3.2. | DECIDED (you were right, see §3.2) |
@@ -22,7 +22,7 @@ entries marked **[PROPOSED]** are my suggestion and need a yes/no.
 | 8 | Function bodies | `->` introduces an expression body, `{ }` a block body; `=` is never a body marker. Return type may be omitted only with an expression body (inferred; recursive inference is an error). A block body with no return type means `void`. | PROPOSED |
 | 9 | Modifiers | Annotations are the one mechanism (`@private`, `@static`, `@(private static final)`). The Java spellings `public/private/protected/static/final/abstract/synchronized/volatile/transient/native` are prelude aliases of the same annotations, so both forms mean the same thing. | PROPOSED |
 | 10 | Quotes | `"…"` string, `'c'` char, exactly as Java. `'hello'` as a string is **not** supported (README/test examples must be updated). | PROPOSED (parity wins) |
-| 11 | Package/project | `package a.b;` is a Java package, nothing else. Coordinates and dependencies live in the module header block (`def module "g:a#1.0" { deps {…} }`, see HL-MODULES-DESIGN.md and HL-GRAMMAR.md §2.3); syntax extensions stay a directive (`@use syntax …`). The former `@project` / `@deps` directives and `package g:a#v { … }` are retired. | PROPOSED |
+| 11 | Package/project | `def package a.b;` is a Java package, nothing else (`package` is a kind word after `def`, not a keyword). Coordinates and dependencies live in the module header block (`def module "g:a#1.0" { deps {…} }`, see HL-MODULES-DESIGN.md and HL-GRAMMAR.md §2.3); syntax extensions stay a directive (`def syntax …`). The former `@project` / `@deps` directives and `package g:a#v { … }` are retired. | PROPOSED |
 | 12 | Imports | `import a.b.*;`, `import a.b.Math.*;` (members when the qualifier resolves to a class, no `static` keyword needed). `**` is **not** a wildcard, so it is free as the power operator. | PROPOSED |
 | 13 | Literals | tuple `(a,b)`, list `[a,b]`, map `[k:v, k2:v2]` (empty `[:]`), matrix `[1,2 ; 3,4]` (built: the array of rows `[[1,2],[3,4]]`). Maps do **not** use `{ }`, so a `{` in expression position is never ambiguous with a block. Prefixed literals (`p"…"`, `t"…"`, `d"…"`, `$"…"`) and numeric suffixes (`î`) are one mechanism: an extension registers a prefix/suffix; a prefix is an identifier **immediately** adjacent to the quote. | PROPOSED |
 | 14 | Fallback operators | `or` / `else`-as-operator are dropped in favour of `??`. `<=>` (swap) and `%` formatting are stdlib operators declared through the open-operator mechanism (D5), not kernel. | PROPOSED |
@@ -60,9 +60,9 @@ Decision is made **after the closing parenthesis**, with a pair `Type name` as t
 2. After the balanced `( … )`:
    - `;`, `,`, `=` → variable with constructor-call initializer: `param p();`, `StringBuilder s('hi');`.
    - `{` or `->` → function **only if** it carries `fun` (see below), otherwise error.
-3. **`fun` stays mandatory for functions.** Without it, `int f(int x);` in an interface
-   cannot be told from `int size(5);` as a variable. (If you later want `fun` optional, the
-   tie-breaker must be parameter shape — `(int x)` is a parameter list because `int x` is not an
+3. **`fun` stays mandatory for functions.** Without it, `Int f(Int x);` in an interface
+   cannot be told from `Int size(5);` as a variable. (If you later want `fun` optional, the
+   tie-breaker must be parameter shape — `(Int x)` is a parameter list because `Int x` is not an
    expression — and abstract/interface members need a `;`-terminated rule. I recommend keeping `fun`.)
 4. **Reserved for later:** `Type name(args) { … }` is *not* given a meaning now; it is the natural
    spelling of an object initializer / anonymous subclass (`Employee e(…) { Name = "J" }`, from
@@ -87,9 +87,9 @@ and fuzz-test it.
 
 ### 3.3 Arrays
 
-- `int[10][20] m;` allocates 10×20; `int[10][] m;` allocates the outer dimension only (jagged).
+- `Int[10][20] m;` allocates 10×20; `Int[10][] m;` allocates the outer dimension only (jagged).
 - `Complex[rows][cols](Complex.ZERO)` fills all cells.
-- Indexing `x[10]` versus a declarator `int[10] x`: distinguished by the trailing identifier; same
+- Indexing `x[10]` versus a declarator `Int[10] x`: distinguished by the trailing identifier; same
   trick as 3.1.
 
 ---
@@ -114,7 +114,7 @@ keywords once inheritance uses `:`. **Decision (proposed, accepted for v1 pendin
 - Type-argument position has no other use of `:`, so there is no ambiguity. The lexer must not
   define a `?:` token (no Elvis operator); `?` and `:` stay separate tokens.
 
-### 4.2 Array fill versus elements (`int[10] x(2)` vs `int[] x(2)`)
+### 4.2 Array fill versus elements (`Int[10] x(2)` vs `Int[] x(2)`)
 
 Under your rule these mean different things: the first is ten 2s, the second a one-element array.
 The dimension-present/absent rule in §1 makes it deterministic, and it is how the README already
@@ -160,13 +160,13 @@ chapter order; please correct any wrong status.
 |---|---|---|
 | Classes, interfaces, abstract classes | F | `:` replaces `extends/implements` (R for syntax) |
 | Enums (with bodies/fields) | F | Features.md lists as planned |
-| Records | R | primary constructor `class P(int x, int y)` covers it; `record` word stays reserved |
+| Records | R | primary constructor `type P(Int x, Int y)` covers it; `@record type` is a kind annotation, not a keyword |
 | Sealed types (`sealed`/`permits`) | P | `@sealed` + permits list; exhaustive switch over sealed — later |
 | Annotations (declare and use) | F | `@interface` declaration spelling open |
 | Generics, bounds, wildcards | P | see §4.1 for the wildcard spelling |
 | Varargs `T...` | F | `...` token vs range `..`: longest-match lexing |
 | Primitive types / boxing | F | |
-| Arrays (`int[]`, multi-dim, `.length`) | R | `int[10] x` form; `int x[]` not supported (X) |
+| Arrays (`Int[]`, multi-dim, `.length`) | R | `Int[10] x` form; `Int x[]` not supported (X) |
 | Inner / nested / local / anonymous classes | F | anonymous-class spelling pending, see §3.1.4 |
 | Static / instance initializer blocks | R | `static -> …` / `static { }` (OD) |
 | Constructors, `this(...)`, `super(...)` | R | primary constructor + `init(...)`; `constructor` word rejected |
@@ -212,7 +212,7 @@ chapter order; please correct any wrong status.
 
 | # | Topic | Decision |
 |---|---|---|
-| 7.1 | Contextual words | `in`, `is`, `as`, `step`, `count` are operator words (operators only in infix position); `type` is a construct head; `var` is a keyword only before a name or tuple target; `val` does not exist. |
+| 7.1 | Contextual words | `in`, `is`, `as`, `step`, `count` are operator words (operators only in infix position); `type` is a construct head; `var` is a keyword only before a name or tuple target; `val` does not exist (only `var`; `@final`, alias `@val`, and `@const` are annotations). |
 | 7.2 | Immutability | Annotations, not keywords: `@final` (alias `@val`), `@readonly`, `@const` (deep, checked), `@immutable` on types. `@const var x = 3;`. Array immutability is static-only (the JVM cannot enforce it). |
 | 7.3 | Type alias / union | `type Name = A \| B;` via the `type` construct head. Open semantic question: alias is transparent (same type). A union type erases to the common supertype; members of the union are accessible only if common. |
 | 7.4 | `T?`, `T!`, `x!` | The syntax was never the issue: the issue is the **default** for unannotated types. Proposal: HL-declared types are non-null, `T?` nullable; Java types are platform types (unknown, usable as either with no marker, so calling Java never needs `?`); `?.` is allowed everywhere and only warns on provably non-null; postfix `x!` asserts non-null. Noise control: strictness is a per-file/module pragma (`off` = Java behaviour, `T?` accepted and ignored; `warn`; `on`), with scripts and ported Java defaulting to `off`/`warn`; `var` infers `T?`; flow typing narrows after null tests, so `?` lives mainly in signatures and fields. Naming-convention alternative (lowercase = non-null) was considered and rejected: lowercase Java classes, caseless scripts, invisible one-letter semantics, and Java's own `T!`/`T?` direction. **DECIDED**, including the directive `@nullsafety off|warn|on;` (default `warn`). **No primitives in the language:** `Int`, `Long`, `Short`, `Byte`, `Float`, `Double`, `Char`, `Bool` are ordinary value types (`Integer`, `Character`, `Boolean` are accepted aliases of the same types). `Int?` is nullable, `Int!` explicit non-null, plain `Int` is non-null in HL code under `warn`/`on` and unknown under `off` or for Java declarations. The backend lowers `Int!` to JVM `int` where possible and `Int?` to `Integer`; generics box invisibly; overloads differing only by nullability or generic arguments are allowed and given distinct JVM names (§7.16). Java's `int`, `long`, `double`, `boolean`, `char`… are accepted as legacy spellings of `Int!`, `Long!`, `Double!`, `Bool!`, `Char!` (proposed, for parity). The earlier lowercase non-null aliases (`string`, `object`, …) are dropped. |
@@ -226,7 +226,7 @@ chapter order; please correct any wrong status.
 | 7.12 | Labels and identity | Labels allowed on any statement (Java parity). **DECIDED:** `==` is `Object.equals` (null-safe, i.e. `Objects.equals(a, b)`; numeric comparison for primitives), `===`/`!==` are the strict forms, defined **uniformly for every type** (no primitive/reference split, to prepare for value objects): `a === b` holds iff `a` and `b` have exactly the same type and are *substitutable*. For an identity object that means the same reference; for a primitive or a value class it means the same state, compared field by field (floating-point fields bitwise, so `NaN === NaN` is true and `0.0 === -0.0` is false). Different types never compare: `1 === 1L` is a compile error, and `Object === String` is allowed only because the static types are related and is false unless the dynamic types match. This is the same rule Java's Valhalla gives `==` on value objects, so the later switch to real value classes changes nothing for `===` users. `<>` dropped. Deliberate parity break: Java `==` on references is identity; a Java-to-HL port must change it to `===` where identity was meant. |
 | 7.13 | Dynamic call | `a.#foo(1)`, `a.#("name")(args)`; the result type is `dynamic`; a value of declared type `dynamic` is unchecked on `.` with no extra spelling. `.?` is retired (too close to `?.`). |
 | 7.14 | Initializer blocks | `Employee e("x") { name = "John"; }` = construct, then run the block with the object as receiver. `new T(args) { members }` stays the Java anonymous class. |
-| 7.15 | Value classes | **DECIDED:** `@value class …` (annotation, not keyword). Implies `@immutable`, no identity: `===` is field-wise, `==` defaults to generated field-wise `equals`. `synchronized`, `wait`/`notify`, `System.identityHashCode` and weak/soft references are compile errors on value types (`HL-E-NO-IDENTITY`). Primitives are the built-in value types; no primitive/reference distinction in the language, boxing is visible only at Java interop. Until the JVM has value classes the backend emits a final class with generated members. Grammar §3. |
+| 7.15 | Value classes | **DECIDED:** `@value type …` (annotation, not keyword). Implies `@immutable`, no identity: `===` is field-wise, `==` defaults to generated field-wise `equals`. `synchronized`, `wait`/`notify`, `System.identityHashCode` and weak/soft references are compile errors on value types (`HL-E-NO-IDENTITY`). Primitives are the built-in value types; no primitive/reference distinction in the language, boxing is visible only at Java interop. Until the JVM has value classes the backend emits a final class with generated members. Grammar §3. |
 | 7.16 | JVM overload mangling | **DECIDED:** overload resolution is compile-time on the full HL signature (nullability, generic arguments). Only members whose erased JVM descriptors clash are renamed: within a clash group the member with the most default nullability (`T` before `T!` before `T?`) keeps the plain name, the others become `name$hl$<8-hex hash of the canonical HL signature>`, so names never depend on declaration order. Ties mangle all members and warn; `@JavaName("…")` overrides. Each mangled method carries `@HlSignature("foo(String?)")` (run-time visible) plus the generic `Signature` attribute, which HL compilers read for separate compilation. Overrides reuse the same mangled name; widened parameter nullability gets a bridge method. Constructors cannot be renamed: a clash adds a synthetic trailing marker parameter (`$HlNull`, caller passes `null`). `a.#foo(x)` resolves a clash group by runtime arguments or fails naming the candidates. `$hl$` is reserved in user names. `Int?` and `Int!` normally do not clash (`Integer` vs `int`), but Valhalla will change descriptors, which is why mangled names derive from the HL signature. |
 
 ---
@@ -559,9 +559,9 @@ as first written, and the `@lexicon` spelling of §8.9 (now `def lexicon`).
 | # | Decision |
 |---|---|
 | 11.1 | Every declaration starts, after annotations, with one of four soft **heads**: `var` (values), `fun` (functions, constructors), `type <kind>` (types), `def <kind>` (other definitions). Annotations come before the head. |
-| 11.2 | Reserved words: `package import return break continue` and the literals `true false null this super`. Heads are soft: legal identifiers everywhere except at declaration position (`input(type = "text")`, `x.type`). Kind words (`class interface enum alias op lexicon precedence`, extension kinds) are meaningful only right after their head, so `class` and `op` stay usable as names. |
+| 11.2 | Reserved words: `import return break continue` and the literals `true false null this super`. Heads are soft: legal identifiers everywhere except at declaration position (`input(type = "text")`, `x.type`). Kind words (`package op lexicon precedence`, extension kinds) are meaningful only right after `def`, so `op` stays usable as a name; `type` has no kind word (11.4). |
 | 11.3 | `var [Type] name [= init \| (args) [block]]`. The Java form `Type name = …;` is gone; a statement that starts with a type name is an expression. Parameters keep `Type name`. A primary-constructor parameter becomes a field when annotated or prefixed with `var`. |
-| 11.4 | Types: `type class`, `type interface`, `type enum` (extension `type enum E += {…}`), `type alias X = A \| B`, and extension kinds (`type service`, …). The Haskell reading of "type class" is acknowledged as a naming nit. |
+| 11.4 | Types: only `type X`. A plain `type` is a class; every other kind is an annotation before the head: `@interface type`, `@enum type` (extension `@enum type E += {…}`), `@record type`, `@value type`, `@data type`, `@service type`, …; alias is `type X = A \| B`. There is no `class`, `interface`, `enum` keyword and no kind word after `type` (this also avoids the Haskell reading of "type class"). Primitive spellings are gone: `Int`, `Double`, … (spec D13/D14). |
 | 11.5 | Constructors: `fun this(…)` (`this` cannot be a method name, so `init` stays free for Java lifecycle methods). |
 | 11.6 | Operators: `def op ReturnType (pattern) body`, pattern operands `this` or `Type [name]` plus operator tokens, so binary, prefix, postfix, ternary, mixfix (`m[i, j]`) and around (`\|x\|`) all share one syntax. Chosen over symbol-named functions because those cannot express n-ary or around forms. |
 | 11.7 | `def` covers operators, lexicons (`def lexicon plural += […]`), precedence groups, and extension kinds that are not types. |
@@ -717,7 +717,7 @@ first-party pack `contracts` (illustratively `net.thevpc.hadralang:hl-contracts#
 per project or file with the existing directive:
 
 ```hl
-@use syntax "net.thevpc.hadralang:hl-contracts#1.2.0";
+def syntax "net.thevpc.hadralang:hl-contracts#1.2.0";
 ```
 
 **Tiers of extension.** The SPEC's extension packs (§9) now come in two kinds:
@@ -792,4 +792,4 @@ visibility would forbid it: the role-scoped friend.
   file), with no parameters: the lists are literals `[1, 2, 3]`, ranges `1..3` / `0..<n`, and `Cls.fields` of any class in the project;
   the splice is `\{expr}` inside the block. Outside a `\for`/`\if` an ordinary `\{` is left alone.
 - Decided, not built yet (see HL-SYNTAX-PACKS-DESIGN.md): `def precedence` with relative levels and numeric offsets (`add+1`),
-  `@use syntax` packs from a jar or a local source folder, and anonymous classes.
+  `def syntax` packs from a jar or a local source folder, and anonymous classes.

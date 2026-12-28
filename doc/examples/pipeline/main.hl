@@ -1,15 +1,15 @@
-package pipe.core;
+def package pipe.core;
 
 import java.util.*;
 import java.util.function.*;
 
-@construct fun Void retry(Int times, Runnable body, Runnable else_) {
+@construct fun void retry(Int times, Runnable body, Runnable else_) {
     var Bool done = false;
     for (var Int k = 0; k < times && !done; k++) { body.run(); done = true; }
     if (!done) else_.run();
 }
 
-type class Counter {
+type Counter {
     @static var Int made = 0;
     var Int id;
     fun this() { Counter.made = Counter.made + 1; id = Counter.made; }

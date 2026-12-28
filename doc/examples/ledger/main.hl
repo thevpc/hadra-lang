@@ -1,4 +1,4 @@
-package ledger.core;
+def package ledger.core;
 
 import java.util.*;
 
@@ -14,7 +14,7 @@ for (line : lines) {
     entries.add(Entry(parts[0], Kind.valueOf(parts[1]), Double.parseDouble(parts[2])));
 }
 
-var Map<Kind, Double> totals = HashMap();
+var Map<Kind, Double> totals(); // defaults to  HashMap
 for (e : entries) {
     var Double before = 0;
     if (totals.containsKey(e.kind)) before = totals.get(e.kind);

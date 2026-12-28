@@ -60,6 +60,10 @@ HL consists of:
   Nuts,
 - a **Java backend** producing Java-compatible classes/artifacts.
 
+HL began as the scripting language of the *Hadrumaths* algebra library, which
+explains its early focus on operator overloading, implicit conversion,
+extension functions and Unicode operators.
+
 ### 1.2 Design DNA
 
 The following principles are normative for prioritization and conflict
@@ -101,6 +105,22 @@ resolution in design decisions.
 - **D12 — Lossless round-trip syntax.** Parsing MUST preserve all tokens, roles,
   delimiters, whitespace, comments, and spans so that concrete syntax can be
   reproduced exactly and tooling can tolerate syntax it does not understand.
+- **D13 — One type-declaration keyword.** The only declaration keywords for
+  named things are `type`, `fun` and `var` (`val` does not exist: only `var`; `@final`/`@const`/… are annotations, DECISIONS 7.1/7.2). `type` with no kind annotation declares a class. Every other kind is a
+  *kind annotation* defined by an extension/prelude: `@enum type`,
+  `@interface type`, `@record type`, `@service type`, …. There is no `class`,
+  `enum`, `interface`, `record` or `struct` keyword (OD-27).
+- **D14 — No primitive spellings.** There are no `int`, `long`, `double`,
+  `boolean`, `string`, `object` types; only capitalised types (`Int`, `Long`,
+  `Double`, `Bool`, `String`, `Object`, …). Whether a value is a JVM primitive
+  or a reference is decided by the compiler from context (§12.6, OD-28).
+
+- **D15 — Header constructs are `def` forms.** Module identity, dependencies,
+  syntax, package and exports are `def module`, `def deps`, `def syntax`,
+  `def package` and `def export` (kind words after `def`, so they remain legal
+  names elsewhere). There is no `package` keyword.
+  Activation of a dependency's default environment is opt-in and visible:
+  `@auto def deps "…";` (§13.6).
 
 ### 1.3 Non-goals
 
@@ -287,9 +307,9 @@ and diagnostics defined here.
 
 A single compilation unit MUST be able to contain, in any practical order:
 
-1. package/project/module identity,
-2. dependency declarations (libraries and syntax extensions),
-3. imports/uses,
+1. module identity (`def module`, optional) and package (`def package`),
+2. dependency declarations (`def deps`) and syntax extensions (`def syntax`),
+3. imports and exports (`import`, `def export`),
 4. type/model declarations,
 5. service declarations/providers,
 6. functions and construct/extension declarations,
@@ -300,9 +320,17 @@ A single compilation unit MUST be able to contain, in any practical order:
 Because syntax extensions may change the rest of the file, a **kernel header
 grammar** MUST be recognized before extensions are loaded. It covers at minimum:
 
-- package/project identity,
-- dependency/extension activation directives,
-- imports/uses needed for preprocessing/extension resolution.
+- module identity and dependencies: `def module`, `def deps` (any number, in any
+  file of a module, merged; `@auto def deps` also activates the dependency's
+  default environment, §13.6),
+- syntax activation: `def syntax`,
+- file directives (`@dialect`, `@locale`, `@nullsafety`),
+- package and imports/exports needed for preprocessing/extension resolution
+  (`def package`, `import`, `def export`).
+
+Order: `def module`, `def deps`, `def syntax`/directives, `def package`,
+imports/exports, then the body. Dependencies are resolved first, then `@auto`
+entries and `def syntax` are loaded, then the rest of the file is parsed.
 
 The preprocessor MAY tokenize/preserve the whole source losslessly before
 extensions are active; full target parse occurs after selection of the grammar
@@ -323,23 +351,31 @@ delta set.
 > Provisional syntax; see open decisions.
 
 ```hl
-def module "my.org:demo#1.0" {
-    deps {
-        "net.thevpc.nuts:nuts#1.2.0";
-    }
-}
+def module "my.org:demo#1.0" { }               // identity only; optional (scripts have none)
+def deps "net.thevpc.nuts:nuts#1.2.0";         // single dependency, no braces
+def deps "my.org:graph-dsl#0.3";
+def syntax graph.syntax;                       // syntax pack, resolved against the deps
+def package my.demo;                           // Java package (optional)
 
-@use syntax "my.org:graph-dsl#0.3";
+import graph.dsl.*;
 
-@model class User(String name, int age);
+@model type User(String name, Int age);
 
-@service UserService {
-    init(@context UserRepository repo) { ... }
+@service type UserService {
+    fun this(@context UserRepository repo) { ... }
 }
 
 fun void main(String[] args) {
     println("hello");
 }
+```
+
+A script whose dependency publishes a default environment needs one line:
+
+```hl
+@auto def deps "com.example:my-math-lib#1.0";
+
+println(sin(2π));
 ```
 
 ### 5.6 Services
@@ -416,7 +452,7 @@ and project packaging. The exact syntax and lifecycle semantics are open
 
 At minimum the kernel represents/generically parses:
 
-1. compilation-unit header directives (package/project/deps/use/import),
+1. compilation-unit header constructs (`def module`, `def deps`, `def syntax`, `def package`, `import`, `def export`) and directives,
 2. annotations/decorators (`@name` with optional arguments),
 3. declarations: named declarations with type/name/parameters/body/initializer,
 4. constructor-call declarations (`Type name(args)` — e.g. `param p();`),
@@ -670,7 +706,7 @@ Details are in `TODO.md`; the points this spec depends on:
   (`∫(x : 0.0..∞; tol = 1e-9) -> exp(-x)`). They are **library-defined**, not keywords: each declares the domain types it accepts and
   receives domain, condition and body, optionally as an **expression tree** (for symbolic work). ASCII aliases `sum prod integral forall exists`.
 - Ranges: a range is a value holding its bounds, never pre-expanded; `by` is an overloadable operator giving a stepped range
-  (`n..1 by -1`); the default step is 1, so `n..1` is empty when `n > 1`; a zero step is an error; `double` ranges need `by` and are
+  (`n..1 by -1`); the default step is 1, so `n..1` is empty when `n > 1`; a zero step is an error; `Double` ranges need `by` and are
   computed as `from + k*step`; integration accepts an interval, so `by` there is a type error.
 - Candidate constructs not yet selected (overridable `try`, `using`, `await`, extractors, receivers, tagged strings, literal suffixes, `|>`,
   `by` delegation, query syntax, `unless`/`guard`/`defer`) must not be implemented without confirmation.
@@ -794,7 +830,7 @@ exits, object/method access). The exact primitive set is open (§22).
 
 ### 12.2 Type categories
 
-- Primitive/value types aligned with Java/JVM capabilities.
+- Value types aligned with Java/JVM capabilities (`Int`, `Double`, … §12.6; there are no lowercase primitive spellings).
 - Reference/class/interface types.
 - Arrays and generic/parameterized types.
 - Type variables/generic constraints (Java-compatible subset and extension
@@ -815,7 +851,7 @@ exits, object/method access). The exact primitive set is open (§22).
 
 ### 12.4 Inference
 
-- Local type inference (`var`/`val` etc.) MUST be deterministic and not cross
+- Local type inference (`var`, with `@final`/`@const` annotations) MUST be deterministic and not cross
   unsafe dynamic boundaries silently.
 - Inference rules for constructs/operators/factories MUST be declared by their
   extension/hooks; ambiguity MUST diagnose.
@@ -826,6 +862,136 @@ exits, object/method access). The exact primitive set is open (§22).
   functions/constructs, expression forms (e.g. try expressions), and generated
   Java.
 - Effect/exception inference for extension constructs must be declarable.
+
+### 12.6 Value types, nullability and representation `[DECIDED: D14, OD-28]`
+
+HL has a single spelling per numeric/boolean/character type: `Int`, `Long`,
+`Short`, `Byte`, `Double`, `Float`, `Char`, `Bool`. There are no lowercase
+primitive names and no explicit boxed/unboxed pair.
+
+1. **Nullability suffixes.** `Int` (unsuffixed), `Int?` and `Int!` are the three
+   forms, likewise for `Double`, `String`, …:
+   - `T?` — nullable; always a **reference** representation.
+   - `T!` — explicitly non-null.
+   - `T` — HL-declared types are non-null; Java types are platform types; strictness per `@nullsafety` (HL-DIALECT-V1-DECISIONS 7.4, decided).
+2. **Representation is inferred, not declared.** For a non-nullable value type
+   in a position where a JVM primitive is possible (local, parameter, field,
+   return, array element), the compiler uses the primitive (`Int` → `int`).
+   Where it is not possible, it uses the reference (`Int` → `java.lang.Integer`).
+   `T?` is always a reference. The choice MUST be deterministic and MUST NOT be
+   observable except through performance, Java interop signatures (D8) and
+   reflection.
+3. **Type arguments are always references.** In a parameterized type every
+   argument is a reference type, regardless of suffix. Therefore `List<Int>`,
+   `Map<Int,String>` and `Tuple<Int,Int>` are written without suffixes, and
+   `List<Int!>` and `List<Int?>` are **errors** (the suffix carries no meaning
+   there). This is a temporary restriction pending a JVM distinction between
+   value and reference type arguments (Valhalla); it MAY be relaxed later
+   without breaking valid programs. This concerns Java-style generics.
+   `@template` instances (HL-DIALECT-V1-DECISIONS §8, e.g. `Vec<Int!, 3>` storing
+   `int` fields) are a separate mechanism expanded before parsing; reconciling the
+   two is open (OD-28).
+4. **Arrays** of a value type (`Int[]`) use the primitive array where the element
+   type is non-null, per rule 2; `Int?[]` is an array of references.
+5. **Java interop.** Java `int` maps to `Int`, `Integer` to `Int?`; overload
+   resolution and generated signatures MUST preserve Java's primitive/boxed
+   distinction.
+
+### 12.7 Type declarations and kinds `[DECIDED: D13, OD-27; §12.7.4 PROPOSED, OD-29]`
+
+1. **One keyword.** A named type is declared with `type`. With no kind
+   annotation it is a class:
+   ```hl
+   type User(String name, Int age);              // class, primary constructor
+   type Clock(Int hours, Int minutes) { ... }
+   ```
+2. **Kinds are annotations**, defined by the prelude or extensions (D3/D4), so
+   new kinds need no grammar change:
+   ```hl
+   @enum type Color { RED, GREEN, BLUE }
+   @interface type Shape { fun Double area(); }
+   @record type Point(Int x, Int y);
+   @service type UserService { fun this(@context UserRepository repo) { ... } }
+   ```
+   A kind MAY change which body grammar applies (enum constants); this is part
+   of the construct definition protocol (OD-22).
+3. **Aliases and unions** use `=`: `type Id = Int | String;`. `is` is not a
+   declaration token; it remains a contextual word in type tests/patterns
+   (`x is T`, `case is T v:`). `type A(...)` (constructor parameters) and
+   `type A = …` (alias) are distinguished by the token after the name.
+4. **Multi-artifact kinds `[PROPOSED]`.** A kind may lower one declaration to
+   more than one artifact. The motivating case is a service: members without a
+   body form the contract (an interface), members with a body form the default
+   implementation used when no other implementation is bound through the
+   context/factory model (§9). Selection of overrides and splitting the two
+   halves across files are open (OD-29).
+
+### 12.8 Construction, factories and conversions `[DECIDED: OD-32]`
+
+1. **Constructors.** A type has a primary constructor (its header parameters)
+   and any number of additional `fun this(…) -> this(…)` constructors. Inside a
+   constructor, `this(args)` delegates to another constructor.
+2. **Factories.** `@factory fun Apple of(Int size) -> …` declares an explicit
+   factory: a function with no receiver whose result is `Apple`. It is used
+   through the ordinary construction syntax, `Apple a(2);` (or `Apple(2)`), not
+   through a special call form.
+3. **Resolution `[DECIDED]`.** For `T name(args)` / `T(args)` the candidates are
+   the constructors of `T` plus the factories of `T` **that are imported (in
+   scope)**. An applicable factory **wins over** a constructor. Without the
+   import only constructors are candidates. The name `of` identifies the factory
+   for declaration, import and diagnostics. *Self-reference:* inside a factory's
+   own body that factory is not a candidate, so `Apple(size)` there reaches a
+   constructor (or another factory) and cannot recurse. `Apple.of(2)` is also a valid
+   explicit call. Import forms are in §13.6.
+   Implicit conversion is separate (rule 3b).
+3b. **Implicit factories.** `@implicit fun Apple of(Int size) -> …` is a factory
+   that is also a declared conversion `Int → Apple` (§13): the compiler applies
+   it when an `Int` is supplied where an `Apple` is expected (an argument, an
+   assignment). `@implicit` implies `@factory`. It carries a cost class (§13)
+   and is subject to the usual ambiguity diagnostic.
+4. **`@implicit fun this(…)`** is the same idea for a constructor, and is
+   possible only inside the class itself. Factories (implicit or not) can be
+   declared anywhere and take effect where imported, like other conversions.
+5. **`new`** exists only for the anonymous subclass `new T(args) { members }`
+   (soft word, recognised at expression start before a type and `(`).
+6. **Terminology.** "Factory" here means a factory *method*. The declaration-site
+   factory of §9 (`param p();`) is a different mechanism and keeps the name
+   "factory plan".
+
+### 12.9 Properties `[PROPOSED: OD-30]`
+
+1. **A plain `var` member is a property.** `var Double real;` has automatic
+   accessors, a private backing field of the same name, and is accessed as
+   `c.real`. Callers do not change if it later gets custom accessors. The
+   public API of a type is therefore accessors, never raw fields (resolves the
+   exposure concern of OD-31).
+2. **Accessors** are members of the property, bodies use `->` (expression) or
+   `{…}`; the setter argument is the implicit `value`; an omitted accessor is the
+   automatic one:
+   ```hl
+   var Double abs get -> sqrt(real*real + imag*imag);      // computed, read-only, no backing field
+   var Double x { get -> .!x;  set -> .!x = value; }   // custom, explicit backing access
+   var Double r = 0 { set { check(value >= 0); .!r = value; } }
+   ```
+   `set` without `get` is an error.
+3. **Raw field access:** `item.!name` reads or writes the backing field and
+   bypasses the accessors, the same way `item.?name` bypasses static checking
+   (§12.3). Inside the type, `.!name` with nothing before the dot means
+   `this.!name` (usable in accessors and in any other member); this is the only
+   form, there is no `field` keyword. A leading `.!` cannot be confused with the
+   boolean prefix `!`, and a bare `!name` is always the negation of `name`. The
+   JVM field has the same name as the property (`x`; accessors are `getX`/`setX`,
+   a different namespace). Inside an accessor a bare `name` is the property itself
+   (a recursive call), never the field.
+4. **Narrowing** uses annotations (DECISIONS 7.2): `@readonly var`, `@private var`
+   (private accessors), `@final var`.
+5. **Hot-path/interop:** `@field var Double x;` declares a plain JVM field with no
+   accessors (no property semantics, no `.!` needed).
+6. **Java interop:** Java `getX/setX/isX` pairs are seen as property `x`; HL
+   properties generate `getX/setX` (`isX` for `Bool`).
+7. **Primary-constructor parameters** prefixed with `var` are properties
+   (DECISIONS 11.3).
+
 
 ---
 
@@ -883,6 +1049,110 @@ Caller context influences adaptation through:
 - explicit disambiguation/cast syntax.
 
 Arbitrary undocumented runtime magic is forbidden.
+
+### 13.6 Import and activation `[PROPOSED: OD-33]`
+
+Import is the single activation mechanism for open declarations (§12.8, §13):
+types, functions, extension methods, factories, implicit conversions and
+operators. It works on **packages**; naming single declarations is an escape
+hatch.
+
+1. **Allowed forms (only these):**
+   ```hl
+   import a.b.*;                       // tier 1 of package a.b
+   import a.b.@(factory implicit);     // selected kinds of package a.b
+   import a.b.Apple.of;                // one name (extreme case)
+   import a.b.MyPackage.*;             // a package's exports (rule 4)
+   ```
+   Package imports are **not transitive** (child packages are not included);
+   there is no `..` and no `**`.
+2. **Two tiers.** Tier 1 adds names (types, plain functions, extension
+   methods) and comes with `*`. Tier 2 changes the resolution of existing syntax
+   (factories, implicit conversions, operators) and is activated only by a kind
+   selector `@(…)`, a name, or an export, so a wildcard cannot silently change
+   what `Apple a(2)` means.
+3. **Same package:** declarations of the importing file's own package are in
+   scope without an import; a type's own factories come with the type.
+4. **Exports (no separate "bundle" concept) `[PROPOSED]`.** A package
+   publishes a curated surface with `def export` declarations, which may appear
+   in any file of the package and are merged:
+   ```hl
+   def package a.b.MyPackage;            // may hold no types at all
+   def export a.b.*;
+   def export a.b.@(factory implicit);
+   def export c.d.AnotherPackage.*;      // re-export another package's surface
+   def syntax mathlib.syntax;            // understood by the precompiler
+   ```
+   `import a.b.MyPackage.*;` then activates `MyPackage`'s own tier-1 members
+   plus its tier-1 exports; tier-2 exports are activated by the kind selector
+   on the same package, `import a.b.MyPackage.@(factory implicit);` (the
+   selector filters whatever the package exposes, own and exported). Exports
+   are transitive only through other `def export` entries, never implicitly;
+   cycles are an error, activation is idempotent.
+5. **Auto environment `[PROPOSED]`.** Entries marked `@auto` (`@auto def export …;`,
+   `@auto def syntax …;`) form the library's default environment. It is never
+   activated by classpath presence: a consumer opts in on the dependency,
+   `@auto def deps "g:a#1.0";`, which adds the dependency **and** activates
+   the library's `@auto` entries (an error if there are none). Transitive
+   dependencies never activate. `hl check` lists every activated entry. The
+   language prelude is the `@auto` environment of the stdlib. Header order:
+   dependencies are resolved first, then `@auto` entries (which may load
+   syntax), then the file body is parsed.
+   ```hl
+   @auto def deps "com.example:my-math-lib#1.0";       // whole script header
+   println(sin(2π));
+   ```
+   Explicit equivalent:
+   ```hl
+   def deps "com.example:my-math-lib#1.0";
+   def syntax mathlib.syntax;
+   import mathlib.Symbols.*;
+   ```
+5b. **`def syntax`.** `def syntax X;` activates a syntax extension and is a
+   header construct processed by the precompiler. `X` is a name resolved against
+   the dependencies (the version comes from `deps` only), a quoted coordinate `"g:a#v"`, or `path "./dir"`
+   for a local source folder (SYNTAX-PACKS §2). A name that denotes a package
+   resolves to that package's default syntax class, recorded in the jar index
+   (rule 8). Defining a syntax uses the same head with a body, `def syntax X { … }`
+   (activation has none).
+6. **Conflicts:** equal-cost candidates from different imports are an error
+   (§13.4); resolve by narrowing the import or with `as` renaming.
+7. **Scope.** Plain `import` is allowed in any block and is then scoped to that
+   block (no new word); file-level imports apply to the file.
+8. **Jar index `[PROPOSED]`.** The compiler lists the contents of the jar as part
+   of compilation, in `META-INF/hl/index.tson` beside `module.tson`: packages and
+   their types (with kind annotations), `def export` entries, `@auto` entries,
+   syntax classes (name → class), and tier-2 declarations (factories, implicit
+   conversions, operators, extension methods: owner, signature, annotations).
+   It is derived data (class files stay authoritative; a jar without an index,
+   such as a plain Java library, is scanned) and lets imports, `def syntax`,
+   `@auto` and tooling resolve without scanning classes.
+9. **Java modules (JPMS) `[PROPOSED: OD-34]`.** `def export` is **not** JPMS
+   `exports`: the former selects what an import activates at compile time
+   (finer than packages: kinds, names), the latter makes a package accessible
+   across modules at run time. They are independent and both may exist. Rules:
+   - `module-info` is **opt-in** (module prop, e.g. `hl.jpms = true`). Default is
+     classpath mode, with `Automatic-Module-Name` derived from the coordinates
+     in the manifest. `module-info.class` needs a target >= 9, so with older
+     targets it goes in a multi-release jar (`META-INF/versions/9/`) (OD-18).
+   - When enabled, the compiler generates `module-info.class` from HL metadata.
+     **Exports:** every package is exported by default; `@private def package
+     a.b.internal;` in any file of that package makes the whole package
+     non-exported (declarations of the package are merged, so one file is enough).
+     This also hides it from HL imports of other modules (same diagnostic as
+     below). **Later, in the module block** (`def module { … }`, MODULES doc):
+     `requires` (derived from `deps` in the meantime, `requires static` for
+     `optional`), `opens` (needed by properties, `.?` dynamic access and
+     frameworks, until then derived from reflection-using features), and
+     `provides … with …` (SPI classes, including `def syntax` classes, also
+     written to `META-INF/services` for classpath mode).
+   - Reading: when a dependency has a `module-info`, imports and `def syntax`
+     MUST respect it (a type in a non-exported package is not importable:
+     diagnostic "package not exported"); the jar index (rule 8) is read in
+     addition and never replaces it.
+10. **Open:** whether `@auto` is the right name (alternatives `@wired`,
+   `@default`); exact selector grammar `@(a b)` vs `@a`; whether
+   `def export` of a tier-2 selector is activated by `import p.*`.
 
 ---
 
@@ -1075,7 +1345,7 @@ functions/classes, standard operators, annotations/modifiers, core types.
   `switch` statement/expression, `try/catch/finally`, `return`/`break`/
   `continue`, `throw`.
 - declarations: classes/primary constructors/constructors/methods/fields/var/
-  val/functions, interfaces, annotations/modifier definitions.
+  functions, interfaces, annotations/modifier definitions.
 - operators and standard annotation-based modifiers.
 - core contextual/factory/IoC declarations and context runtime scopes.
 
@@ -1095,7 +1365,7 @@ ordinary Java-style development:
 
 Candidates for standard dialect/stdlib convenience:
 
-- `var`/`val` inference, expression-bodied functions, constructor-call
+- `var` inference, expression-bodied functions, constructor-call
   declarations and primary constructors,
 - null-safe access/coalescing,
 - string interpolation,
@@ -1214,18 +1484,18 @@ Status values: **Open**, **Proposed**, **Tentative**.
 
 | ID | Topic | Status | Notes |
 |---|---|---|---|
-| OD-01 | Exact kernel keyword/delimiter/operator set | Open | Includes whether `class`/`fun`/`var`/`val` are kernel or prelude constructs |
+| OD-01 | Exact kernel keyword/delimiter/operator set | Open | `type`/`fun`/`var` are kernel declaration keywords (D13); `val` does not exist (HL-DIALECT-V1-DECISIONS 7.1); `class` is **removed**; `package` stops being a keyword and becomes `def package a.b;`; reserved words are only `import return break continue true false null this super`; `yield` and `new` are soft (constructs/contextual) |
 | OD-02 | Kernel IR semantic primitives | Open | Minimal branch/loop/recursion/lambda/binding/exception primitives |
 | OD-03 | Preprocessor language concrete syntax/API | Open | Is it a sealed HL bootstrap subset, Java API, or both? |
 | OD-04 | Extension definition language | Open | Declarative grammar schema vs Java/Jeep SPI vs HL-authored definitions; bootstrapping/order |
 | OD-05 | Grammar delta conflict/scoping rules | Open | Need exact precedence and diagnostics for add/overload/replace/undefine and per-file/block scopes |
 | OD-06 | CST node/payload versioning | Open | Extension-specific payload schema and opaque fallback |
-| OD-07 | Single-file project/dependency/services syntax | Open | Project preamble grammar, service declaration semantics |
+| OD-07 | Single-file project/dependency/services syntax | Partly decided | Header constructs `def module`/`def deps`/`def syntax`/`def package`/`def export` (D15, §5.3, GRAMMAR §2); open: service declaration semantics, exact `def syntax` body grammar |
 | OD-08 | Main vs top-level script semantics | Open | Allowed together? Initialization ordering |
 | OD-09 | Optional semicolon/grammar unambiguity | Open | Standard dialect policy |
-| OD-10 | Nullability model (`T?`/flow/annotations) | Open | Relationship to null-safe operators and Java interop |
+| OD-10 | Nullability model (`T?`/flow/annotations) | Partly decided | Suffixes `T?`/`T!`/`T` and reference-only type arguments decided (§12.6, OD-28); open: default for unsuffixed `T`, flow typing, null-safe operators, Java interop |
 | OD-11 | Dynamic syntax/type API | Open | Exact syntax for unchecked access/calls/casts and dynamic type |
-| OD-12 | Open conversion declaration/resolution details | Open | Structural vs nominal, qualifiers, coherence, extension scope |
+| OD-12 | Open conversion declaration/resolution details | Open | Structural vs nominal, qualifiers, coherence, extension scope; decided so far (§12.8): `@implicit` factories/constructors are the declared conversions; open: ordering/cost among several candidates |
 | OD-13 | Contextual parameter syntax/declaration | Open | Annotation vs keyword vs type/construct parameter kind |
 | OD-14 | Static binding declaration mechanism | Open | Annotations/module blocks/services/config files |
 | OD-15 | Runtime context scope syntax | Open | `with`/scope blocks, provider registration, thread propagation API |
@@ -1240,6 +1510,14 @@ Status values: **Open**, **Proposed**, **Tentative**.
 | OD-24 | Quantifiers and expression-tree bodies | Proposed | Binder grammar, domain-type declaration, symbolic hooks, options after `;` |
 | OD-25 | Range stepping: `by` vs `step`/`count` | Open | Conflict between DECISIONS §7 and `TODO.md`; double ranges; reversed slices |
 | OD-26 | Error/diagnostic code taxonomy | Open | Stable codes/messages/extensions |
+| OD-27 | `type` as the only type-declaration keyword | **Decided** (D13); details open | `type X(...) {…}` = class; kinds are annotations (`@enum`, `@interface`, `@record`, `@service`…); alias is `type X = A\|B;` (no `is`; `is` stays a contextual type-test word); `class` keyword removed. Open: how a kind annotation selects the body grammar (enum constants), qualified names (`type a.b.C`), multi-artifact kinds (see §12.7) |
+| OD-28 | Capitalised value types, no primitives | **Decided** (D14, §12.6); details open | Only `Int`, `Long`, `Double`, `Bool`, `String`, `Object`, … ; representation inferred; type arguments always references (`List<Int!>`/`List<Int?>` rejected). Open: spelling of the full numeric family (`Int8…Int128`, `UInt*`, `Decimal`, `BigInt`), array allocation syntax, exact primitive-eligibility rules |
+| OD-29 | Multi-artifact type kinds | Proposed | A kind (e.g. `@service type`) may produce several artifacts from one declaration: a contract (interface) plus a default implementation used when no other is bound (§12.6) |
+| OD-30 | Property syntax | **Proposed** (§12.9) | A plain `var` member is a property (auto accessors); computed/custom accessors `get`/`set`; backing field has the property's name, reached by `x.!name` (raw field access); `@field` = no accessors. Open: `@lazy`, typed setters vs conversions (OD-12), Java bean mapping details |
+| OD-31 | Default visibility | Partly decided | Plain `var` members are properties with public accessors and a private backing field (§12.9), so no raw public fields; `@private def package p;` hides a package from other modules (§13.6 rule 9). Open: default visibility of types/functions, package-private, constructor visibility |
+| OD-32 | Constructors | **Decided** (§12.8) | Primary constructor plus `fun this(…)` constructors (DECISIONS 11.5); no `init`/`constructor` keyword. `T name(args)` = constructors plus **imported** factories, factory wins; `@factory fun T of(…)`; `@implicit fun T of(…)` also converts implicitly (§13); `new` is only the anonymous subclass |
+| OD-33 | Import model | Proposed (§13.6) | Package-first imports `a.b.*`, `a.b.@(kinds)`, `a.b.T.name`; `def export` re-exports (no bundle concept); tier 1/tier 2 split; non-transitive; `@auto` environment activated only by `@auto def deps` on the consumer's dependency; `def syntax` activates syntax; block-scoped plain `import`; jar index `META-INF/hl/index.tson`. Open: `@auto` name, tier-2 exports via `import p.*` |
+| OD-34 | JPMS (Java 9 modules) interop | Proposed (§13.6 rule 9) | Opt-in `module-info` generation (`requires`/`exports`/`opens`/`provides` from HL metadata), multi-release jar for old targets, `Automatic-Module-Name` by default; reading dependencies' `module-info`; `def export` ≠ JPMS `exports`. `@private def package` hides a package (default: exported); `requires`/`opens`/`provides` to be declared later in the module block. Open: exact module-block syntax, `opens` policy |
 
 ---
 
@@ -1303,6 +1581,19 @@ relevant for migration planning):
   refactoring rather than creating parallel compilers.
 - Existing runtime `lib/hadra-lang` has useful helper/extension seeds but must
   be reorganized into kernel runtime, stdlib, and optional packs.
+- **Sibling documents (aligned).** `HL-GRAMMAR.md`, `HL-DIALECT-V1-DECISIONS.md` (7.1, 7.15, 11.2, 11.4), `HL-SYNTAX-PACKS-DESIGN.md` and `HL-MODULES-DESIGN.md` described `type class X`, `type interface`, `type enum`, `type alias`; they now say `type X`, `@interface type`, `@enum type`, `type X = A|B`. There is no kind word after `type`; kind words remain only after `def` (`def op`, `def lexicon`, …).
+- **Migration for D13/D14 (OD-27/OD-28).** The spec examples and Appendix B
+  already use the target spelling; the compiler, README, examples and tests
+  still use the legacy one. To change together with the compiler:
+  1. tokenizer/parser: drop the `class` keyword, accept `type` (+ kind
+     annotations), parse `type A = T|U;` for aliases;
+  2. remove lowercase type words (`int`, `long`, `double`, `boolean`, `string`,
+     `object`, `bool`, …) from the tokenizer and resolve `Int`, `Double`, … as
+     prelude types; implement the representation rule of §12.6 (primitive when
+     eligible, reference otherwise) and reject `List<Int!>`/`List<Int?>`;
+  3. update README, `doc/`, examples and the success/fail test sources
+     (e.g. 0011 `Object hello=null; Int i=hello;`, 0042, 0048–0050), and the
+     status notes in §22 that still quote the old spelling.
 
 ---
 
@@ -1311,8 +1602,8 @@ relevant for migration planning):
 ### A.1 Declaration-site implicit/factory
 
 ```hl
-class param {
-    init(DeclarationName name, @context Clock clock) {
+type param {
+    fun this(DeclarationName name, @context Clock clock) {
         ...
     }
 }
@@ -1324,6 +1615,16 @@ param p();
 - Runtime construction under static/test/thread-local context resolves effective
   `Clock` and constructs the object.
 - CST round-trips `param p();` exactly.
+
+### A.1b Type kinds and aliases
+
+```hl
+type User(String name, Int age);                // class
+@enum type Color { RED, GREEN, BLUE }
+@interface type Shape { fun Double area(); }
+type Id = Int | String;                         // alias/union
+fun Int? find(List<Int> xs, Int x) -> ...;      // Int? is a reference; List<Int> arg is a reference
+```
 
 ### A.2 N-ary construct
 
@@ -1367,6 +1668,12 @@ than silently dropping it.
 
 ## Appendix B — Inventory of syntax observed in existing docs, examples, and tests
 
+> Spelling note: type and primitive names are shown in the target spelling
+> (`type`, `Int`, `String`); rows citing `package g:a#v`, `import package` or `@project`
+> record legacy source forms, superseded by `def module` / `def deps` /
+> `def package` / `def syntax` (D15). `init`/`constructor` rows are superseded by
+> `fun this(…)` (OD-32).
+
 This appendix is **informative** and exists so the specification does not lose
 syntax that has appeared in the README, `doc/v1.0.0/Features.md`, `.hl` tests,
 IDE examples, and the example project. The forms are grouped by topic. Each
@@ -1407,68 +1714,68 @@ entry carries an observed status and a **proposed disposition**:
 
 | Observed syntax | Where observed | Proposed disposition |
 |---|---|---|
-| `fun int m(int x) -> x + 1;` | README, tests | Core/standard candidate |
-| `fun m(int x) -> x + 1;` (omitted return type) | success tests 0006–0008, 0005 comment | **Conflict/OD** — return-type inference |
-| `fun int n(int) -> value + 1;` (unnamed parameter, implicit `value`) | success 0005 | **Experimental/TODO** — implicit parameter/value |
+| `fun Int m(Int x) -> x + 1;` | README, tests | Core/standard candidate |
+| `fun m(Int x) -> x + 1;` (omitted return type) | success tests 0006–0008, 0005 comment | **Conflict/OD** — return-type inference |
+| `fun Int n(Int) -> value + 1;` (unnamed parameter, implicit `value`) | success 0005 | **Experimental/TODO** — implicit parameter/value |
 | `fun void main(String[] args) { ... }` | README, tests | Core candidate |
 | `fun main(String[] args) { ... }` (implicit void) | tests | **Conflict/OD** — omitted `void` |
-| `fun void sum(int[] arr2, int from, int to, AtomicInteger ai2) { ... }` | lambda test | Core candidate |
+| `fun void sum(Int[] arr2, Int from, Int to, AtomicInteger ai2) { ... }` | lambda test | Core candidate |
 | `fun <T> N copy(T o, NameOrEntry... elements) -> ...;` | advanced 0049 | **Experimental/TODO** — generic methods, type params |
 | `fun void String.isBlank() { ... }` | extension method test 0046 | Stdlib/extension candidate |
-| `static boolean string|null.isBlank() -> true;` | fail 0042 | **Experimental/TODO** — type-union/extension declaration |
-| `boolean stringisBlank() -> true;` | fail 0042 | Legacy/experimental |
+| `static Bool String|null.isBlank() -> true;` | fail 0042 | **Experimental/TODO** — type-union/extension declaration |
+| `Bool stringisBlank() -> true;` | fail 0042 | Legacy/experimental |
 | `@private fun void main(...)` | for-loop test | Core/prelude candidate (annotations as modifiers) |
-| `@private class A { ... }` | const/arrays test 0042 | Core/prelude candidate |
-| `@(private static final const) int[] x = ...;` | 0042 | **Experimental/TODO** — grouped annotation modifier |
-| `@const int[][] a`, `@nonnull String` | 0042, 0049 | Stdlib/extension candidate (annotation types) |
-| `public static final class a.b.c.Toto(int x=5) { ... }` | 0050 | **Experimental/TODO** — qualified class name + primary defaults |
-| `public fun int f(int x) -> if (...) 1 else (...)` | 0050 | Standard candidate |
-| `class const DefaultComplex(...) : Complex { ... }` | 0048 | **Experimental/TODO** — alternate class syntax/colon inheritance |
-| `const class Complex { ... }` | 0048 | **Experimental/TODO** — `const` class modifier |
-| `class NameOrEntry is String|Map.Entry<String,Object>;` | 0049 | **Experimental/TODO** — type alias/union `is` |
-| `abstract fun double real;` | 0048 | Standard/prelude candidate (abstract methods) |
+| `@private type A { ... }` | const/arrays test 0042 | Core/prelude candidate |
+| `@(private static final const) Int[] x = ...;` | 0042 | **Experimental/TODO** — grouped annotation modifier |
+| `@const Int[][] a`, `@nonnull String` | 0042, 0049 | Stdlib/extension candidate (annotation types) |
+| `public static final type a.b.c.Toto(Int x=5) { ... }` | 0050 | **Experimental/TODO** — qualified class name + primary defaults |
+| `public fun Int f(Int x) -> if (...) 1 else (...)` | 0050 | Standard candidate |
+| `type const DefaultComplex(...) : Complex { ... }` | 0048 | **Experimental/TODO** — alternate class syntax/colon inheritance |
+| `const type Complex { ... }` | 0048 | **Experimental/TODO** — `const` class modifier |
+| `type NameOrEntry = String|Map.Entry<String,Object>;` | 0049 (source: `class NameOrEntry is …`) | **Decided (OD-27)** — alias/union with `=` |
+| `abstract fun Double real;` | 0048 | Standard/prelude candidate (abstract methods) |
 | `static -> println("Matrix initialized");` | 0048 | **Experimental/TODO** — static initializer arrow form |
-| `fun Complex operator double+this -> ...;` | 0048, README | **Experimental/TODO** — operator overload declarations |
-| `fun Complex operator this+Complex -> ...;` `this*double`, `double*this`, `-this` | 0048, README | **Experimental/TODO** |
-| `fun double this! -> sqrt(...);` | 0048 | **Experimental/TODO** — postfix operator overload `!` |
-| `fun double operator /Complex { ... }` | 0048 | **Experimental/TODO** |
+| `fun Complex operator Double+this -> ...;` | 0048, README | **Experimental/TODO** — operator overload declarations |
+| `fun Complex operator this+Complex -> ...;` `this*Double`, `Double*this`, `-this` | 0048, README | **Experimental/TODO** |
+| `fun Double this! -> sqrt(...);` | 0048 | **Experimental/TODO** — postfix operator overload `!` |
+| `fun Double operator /Complex { ... }` | 0048 | **Experimental/TODO** |
 | `private init (...)`, `init(...) -> this(...);`, `constructor(...)` | 0028, 0048, IDE example | **Conflict/OD** — `init` vs `constructor` vs `this` |
-| `static fun Identity(int size) -> this(...);` | 0048 | **Experimental/TODO** |
-| `public static init (double real,double imag) { ... }` | 0048 | **Experimental/TODO** |
-| `implicit static init(double real) -> this(real,0);` | 0048 | **Experimental/TODO** — implicit conversion constructor |
-| `init(int cols,int rows) -> this(Complex[rows][cols](Complex.ZERO));` | 0048 | Experimental/TODO |
+| `static fun Identity(Int size) -> this(...);` | 0048 | **Experimental/TODO** |
+| `public static fun this(Double real,Double imag) { ... }` | 0048 | **Experimental/TODO** |
+| `implicit fun this(Double real) -> this(real,0);` | 0048 | **Experimental/TODO** — implicit conversion constructor |
+| `fun this(Int cols,Int rows) -> this(Complex[rows][cols](Complex.ZERO));` | 0048 | Experimental/TODO |
 | `set cols { ... }`, `set rows { ... }` | 0048 | **Experimental/TODO** — property setter syntax |
-| `class DontCreateMe private init ();` | todo features | **Experimental/TODO** — private/no-construct form |
-| `val jack = ...`, `val olderJack = ...` | todo features | Standard candidate |
-| `var h(3);`, `val h(3)=5;` | fail 0002/0005 | **Experimental/TODO** — constructor-call declaration for var/val |
+| `@private fun this();` | todo features | **Experimental/TODO** — private/no-construct form |
+| `@final var jack = ...`, `@final var olderJack = ...` (legacy `val jack = ...`) | todo features | Standard candidate (no `val` keyword) |
+| `var h(3);`, `@final var h(3)=5;` (legacy `val h(3)=5;`) | fail 0002/0005 | **Experimental/TODO** — constructor-call declaration for `var` |
 | `var h;` / `var h=...` | fail tests | Core candidate |
 | `var (f,g)=n();` / `var (v1,(v2,v3))=p();` | tuple tests | Experimental/stdlb candidate |
 | `static var (sf,sg)=n();` | tuple tests | Experimental |
 | `(d,e)=m();` tuple destructuring assignment | tuple tests | Experimental/stdlib candidate |
 | `(Complex c1,Complex c2)=c.divrem(3);` | 0048 | Experimental |
-| `int a, b=4; int d,e;` | tuple tests | Standard candidate |
-| `int[10] arr((i)->2*i);` | array selector tests | **Experimental/TODO** — array dimension/fill declaration |
-| `int[10] arr1(2);` | tuple tests | Experimental/TODO |
-| `int[m(3)] h(3);` | README, test 0010 | **Experimental/TODO** — dimension expression |
-| `int[] arr1=3..9;` | array selector test | Standard/extension candidate |
-| `int[30000](i->i)` | lambda test | Experimental |
-| `string[] nullArray; string[][] nullArray2 = [[[]],[["12","abc"]]];` | 0050 | **Experimental/TODO** — `string` alias + nested array literals |
+| `Int a, b=4; Int d,e;` | tuple tests | Standard candidate |
+| `Int[10] arr((i)->2*i);` | array selector tests | **Experimental/TODO** — array dimension/fill declaration |
+| `Int[10] arr1(2);` | tuple tests | Experimental/TODO |
+| `Int[m(3)] h(3);` | README, test 0010 | **Experimental/TODO** — dimension expression |
+| `Int[] arr1=3..9;` | array selector test | Standard/extension candidate |
+| `Int[30000](i->i)` | lambda test | Experimental |
+| `String[] nullArray; String[][] nullArray2 = [[[]],[["12","abc"]]];` | 0050 | **Experimental/TODO** — nested array literals (lowercase `string` is not a type; OD-28) |
 
 ### B.3 Class/type/inheritance/constructor-call syntax
 
 | Observed syntax | Where observed | Proposed disposition |
 |---|---|---|
-| `class Complex(double real,double imag) { ... }` | README, tests | Standard candidate (primary constructor fields) |
-| `class Clock(int hours,int minutes) { ... }` | 0028 | Standard candidate |
-| `class RoundClock(int[] hours,int minutes) extends Clock() { ... }` | 0028 | Standard candidate (`extends`, optional `()`) |
-| `class MyClass(int a) : Object() { ... }` | IDE example | **Conflict/OD** — colon inheritance vs `extends` |
-| `class DefaultComplex(...) : Complex { ... }` | 0048 | Conflict/OD |
-| `class SpecialItem(const int x,int y,private int z=f(12+x)) extends Item(a,b) { ... }` | 0050 | **Experimental/TODO** — parameter modifiers, default exprs, `extends` args |
-| `class Toto(private long a=3) extends Titi(a) { ... }` | fail 0042 comment | Experimental/TODO |
-| `class Person(String firstName, String lastName, ...)` | 0049 | Standard candidate |
-| `class test.ClassExample { ... }` / `class pck.A { ... }` | tuple/nulls tests | **Conflict/OD** — qualified type declaration names |
-| `class A { int x; B b; }` | README/tests | Core candidate |
-| `constructor(int a){ super(); }` | IDE example | Conflict/OD with `init` |
+| `type Complex(Double real,Double imag) { ... }` | README, tests | Standard candidate (primary constructor fields) |
+| `type Clock(Int hours,Int minutes) { ... }` | 0028 | Standard candidate |
+| `type RoundClock(Int[] hours,Int minutes) extends Clock() { ... }` | 0028 | Standard candidate (`extends`, optional `()`) |
+| `type MyClass(Int a) : Object() { ... }` | IDE example | **Conflict/OD** — colon inheritance vs `extends` |
+| `type DefaultComplex(...) : Complex { ... }` | 0048 | Conflict/OD |
+| `type SpecialItem(const Int x,Int y,private Int z=f(12+x)) extends Item(a,b) { ... }` | 0050 | **Experimental/TODO** — parameter modifiers, default exprs, `extends` args |
+| `type Toto(private Long a=3) extends Titi(a) { ... }` | fail 0042 comment | Experimental/TODO |
+| `type Person(String firstName, String lastName, ...)` | 0049 | Standard candidate |
+| `type test.ClassExample { ... }` / `type pck.A { ... }` | tuple/nulls tests | **Conflict/OD** — qualified type declaration names |
+| `type A { Int x; B b; }` | README/tests | Core candidate |
+| `constructor(Int a){ super(); }` | IDE example | Conflict/OD with `init` |
 | `Object()`, `A a();`, `StringBuilder s('hello');`, `ArrayList();`, `HashMap();` | many tests/README | Standard candidate (constructor call shorthand) |
 | `Person hammadi(...);` / `Person alia = copyOf(...)` | 0049 | Standard/experimental |
 | `A a1=(1,(2,3));` tuple-to-class conversion | 0032 | Experimental/TODO |
@@ -1476,10 +1783,10 @@ entry carries an observed status and a **proposed disposition**:
 | `Item a=SpecialItem(12,16);` | 0050 | Experimental/TODO |
 | `Class x=ArrayList.class;` / `String.class` | switch tests | Standard candidate (class literal) |
 | `Optional<String>`, `String?`, `String!` | todo features | **Conflict/OD** — nullability/optional types |
-| `Map<int,string>`, `List<Map<String,Object>>`, `Tuple<int,Tuple<int,int>>`, `Map<(double,double),Complex>` | tests | Standard candidate generics + tuple type syntax |
-| `fun Tuple<int,int> m() -> (1,2);` | tuple tests | Experimental/stdlib tuple literals/types |
+| `Map<Int,String>`, `List<Map<String,Object>>`, `Tuple<Int,Tuple<Int,Int>>`, `Map<(Double,Double),Complex>` | tests | Standard candidate generics + tuple type syntax |
+| `fun Tuple<Int,Int> m() -> (1,2);` | tuple tests | Experimental/stdlib tuple literals/types |
 | `var u=(1,2.0); u._1, u._2` | tuple tests | Experimental/stdlib |
-| `int[10]` / `int[10][10]` / `Complex[rows][cols](...)` | tests/0048 | Experimental/TODO array allocation/type forms |
+| `Int[10]` / `Int[10][10]` / `Complex[rows][cols](...)` | tests/0048 | Experimental/TODO array allocation/type forms |
 | `StringBuilder s=StringBuilder("");` | fail 0042 | Standard candidate shorthand |
 | `Point p(3,4)` / `param p();` | constructor shorthand concept | Core candidate per discussion |
 
@@ -1534,29 +1841,29 @@ entry carries an observed status and a **proposed disposition**:
 | `d"2012-12-10"` date literal | 0049 | Stdlib/extension candidate |
 | `String s = (try? getCurrentUser())?.name ?? "Guest";` | todo features | **Experimental/TODO** |
 | `Optional<String> n=try? foo();` / `String? n=try? foo();` | todo features | Experimental/TODO |
-| `String! n="non null string"; n=nonnull s; int n=0; n=nonnull s; n=try s;` | todo features | Experimental/TODO nullability operators |
+| `String! n="non null string"; n=nonnull s; Int n=0; n=nonnull s; n=try s;` | todo features | Experimental/TODO nullability operators |
 | `a?.b?.c?.five`, `a?.b?.c?.s ?? "Hello"` | README, nulls test | Standard/extension candidate (null-safe + coalesce) |
 | `a?b?c?five`, `a?b?c?s??"Hello"` (no-dot variant) | IDE example | **Conflict/OD** |
 | `li?[0] is String s` | if test 0023 | **Experimental/TODO** — null-safe index |
 | `a.?charAt(5)`, `o.?real`, `o.?("imag")`, `o.?("/"(c2))` | todo/0048 | Dynamic/reflective boundary candidate (§12.3) |
-| `try int("one")`, `try int(str) catch 0`, `try int("one") catch 1` | try test 0038 | Standard/extension candidate (try expression) |
-| `try(c=connexion) int("one") catch (IOException\|IllegalArgumentException x) 2 catch(RuntimeException) 3` | 0038, fail 0043 | Experimental/TODO — try-with-resource decl + multi-catch |
+| `try Int("one")`, `try Int(str) catch 0`, `try Int("one") catch 1` | try test 0038 | Standard/extension candidate (try expression) |
+| `try(c=connexion) Int("one") catch (IOException\|IllegalArgumentException x) 2 catch(RuntimeException) 3` | 0038, fail 0043 | Experimental/TODO — try-with-resource decl + multi-catch |
 | `try (1) catch(Exception){}` / `try (1) catch(Exception)1;` / `try 1 catch 1;` | 0038 | Experimental/TODO |
-| `int y=0; try { y="one"; } catch(Exception e){...} finally {...}` | 0038 | Core/standard candidate (try statement) |
-| `int x=try(c=connexion) ... catch ...` assignment as declaration initializer | 0038 | Experimental/TODO |
+| `Int y=0; try { y="one"; } catch(Exception e){...} finally {...}` | 0038 | Core/standard candidate (try statement) |
+| `Int x=try(c=connexion) ... catch ...` assignment as declaration initializer | 0038 | Experimental/TODO |
 | `cached[...] else` / `value or default` | 0048 | Experimental/TODO |
 | Comparison `is`/`!is` with binding `a is String s`, `a !is String`, `is null`, `li[0] is Map<String,Object> m` | 0023/0026 | Standard/extension candidate |
 | `in`/`!in` range/pattern tests `x in 0.1..<0.2`, `x !in 0.5<..<0.6`, `e0 !in ['+','-']` | 0027/0049 | Stdlib/extension candidate |
 | `x as SomeType`, `x is Type` patterns | Features/README | Standard/extension candidate |
-| Casts `(double[][])[...]`, `double[][] ([...])` | 0048 | Standard/extension candidate |
+| Casts `(Double[][])[...]`, `Double[][] ([...])` | 0048 | Standard/extension candidate |
 | `static` methods/fields access `Math.random`, `Executors.newFixedThreadPool`, `Arrays`, etc. | tests | Core Java interop |
 | `Math.random` vs `Math.random()` | 0027 | Conflict/OD (field/method/property syntax) |
 | `arr.length`, `list.size()`, `list.get(0)`, `map["Hello"]` | tests | Core Java interop |
 | `a[0] = 1` array/collection index assignment | tests | Standard candidate |
 | `iarray1[1..3]=iarray2[3..5]` array slice assignment | 0028 | Experimental/TODO |
 | `c += 3*î`, `Complex c(3); c=8+3;` implicit conversion/operators | 0048 | Experimental/TODO |
-| `int(str)` conversion syntax | 0038 | Experimental/stdlb candidate |
-| `bool`/`string`/`object` lowercase aliases, `decimal`, `bigint`, etc. | README/HadraLanguage keywords | Stdlib/extension candidate |
+| `Int(str)` conversion syntax (target spelling; legacy `int(str)`) | 0038 | Experimental/stdlb candidate |
+| Lowercase `bool`/`string`/`object`/`int`/`long`/`double` aliases | README/HadraLanguage keywords | **Removed (OD-28)** — only `Bool`, `String`, `Object`, `Int`, `Long`, `Double`… exist; `decimal`, `bigint`, etc. remain stdlib candidates (capitalised) |
 
 ### B.5 Statements and control constructs
 
@@ -1587,7 +1894,7 @@ entry carries an observed status and a **proposed disposition**:
 | `type body` switch case `case Integer: 1;` in expression | 0027 | Experimental (`case Type:` without `is`) |
 | `is Type var:` / `is Type var -> ...` switch clauses | 0027/0049 | Experimental/standard candidate |
 | Guarded switch clauses `if x < 0.1 : 1;`, `if x in ...`, `if x !in ...`, `if 0.2<x<0.3 : 4` | 0027 | **Experimental/TODO** |
-| `switch` expression `int r = switch x { ... };` | 0027 | Standard/extension candidate |
+| `switch` expression `Int r = switch x { ... };` | 0027 | Standard/extension candidate |
 | Arrow switch cases `is String a -> { ... }`, `=>` alternatives, `else :` / `else die` | 0049 | Experimental/TODO |
 | Switch fallthrough/break semantics; blocks after `case` | 0026/0027 | Need normative semantics (no fallthrough? block? OD) |
 | `try { ... } catch (...) { ... } finally { ... }` | 0038 | Standard/prelude candidate |
@@ -1604,21 +1911,21 @@ entry carries an observed status and a **proposed disposition**:
 
 | Observed syntax | Where observed | Proposed disposition |
 |---|---|---|
-| `int a; double b; (a,b)=u;` tuple destructuring assignment | 0021 | Experimental/stdlib |
+| `Int a; Double b; (a,b)=u;` tuple destructuring assignment | 0021 | Experimental/stdlib |
 | `var (f,g)=n(); var (v1,(v2,v3))=p();` nested tuple destructuring | 0013 | Experimental/stdlib |
 | `(a,arr2[2..5],b)=x;` tuple with slice assign | 0021 | Experimental/TODO |
-| `int[10] arr((i)->2*i);` array fill constructor | 0020 | Experimental/TODO |
-| `int[10] arr1(2);` array fill constant | 0021 | Experimental/TODO |
-| `int[10] arr1(2); int[] arr2 = ...` mixed array type syntax | tests | Conflict/OD |
-| `int[]` / `int[][]` / `char[]` / `string[x[0]][2]` | tests | **Conflict/OD** — Java array syntax vs `int[10]` |
+| `Int[10] arr((i)->2*i);` array fill constructor | 0020 | Experimental/TODO |
+| `Int[10] arr1(2);` array fill constant | 0021 | Experimental/TODO |
+| `Int[10] arr1(2); Int[] arr2 = ...` mixed array type syntax | tests | Conflict/OD |
+| `Int[]` / `Int[][]` / `Char[]` / `String[x[0]][2]` | tests | **Conflict/OD** — Java array syntax vs `Int[10]` |
 | `arr[0..3]` / `arr[3..9]` slicing | tests | Stdlib/extension candidate |
 | `$` and `?` index placeholders | 0022/0048 | Experimental/TODO |
 | `list.add(...)`, `map["key"]`, `sets`, `List<Runnable> tasks();` | 0039 | Standard/Java interop |
-| `Map<int,string> map; map={15:"fifteen",1:"one"}; map+={...};` | 0045 | Experimental/stdlb candidate |
+| `Map<Int,String> map; map={15:"fifteen",1:"one"}; map+={...};` | 0045 | Experimental/stdlb candidate |
 | `List<Map<String,Object>> list=ArrayList();` | 0023 | Standard/Java interop |
 | `var x = (a*2, arr1[0..3], b*2);` | 0021 | Experimental |
 | `Complex z=12.0î+3;` | 0028 | Experimental/TODO |
-| `int[] arr1=3..9;` range assignment to array | 0020 | Stdlib/extension candidate |
+| `Int[] arr1=3..9;` range assignment to array | 0020 | Stdlib/extension candidate |
 | `t"..."`, `p"..."`, `d"..."`, `$"..."` literals | tests | Stdlib/extension candidates |
 
 ### B.7 Functions/closures/lambdas/interop
@@ -1633,7 +1940,7 @@ entry carries an observed status and a **proposed disposition**:
 | `list.forEach(v -> println(...))` | tests? | Standard/Java interop |
 | Method references? `names.map(e::capitalize)` | commented 0025 | Experimental/TODO |
 | `a::b` / `::` operator (comments) | 0025, 0045? | Experimental/TODO |
-| `exec("fun int fact...");` | testGenerateJava comment | Experimental/TODO (compile/run code string) |
+| `exec("fun Int fact...");` | testGenerateJava comment | Experimental/TODO (compile/run code string) |
 | `println`, `print`, `printf`, `readln`, `readInt`, etc. | HDefaults/runtime | Standard/stdlib candidates |
 | `String`, `ArrayList`, `HashMap`, `Executors`, `AtomicInteger`, `FileInputStream`, `URL`, `Path`, `Pattern`, `Math`, `Scanner`, etc. | tests/README | Java interop |
 | `new`? | mostly absent | **Conflict/OD** — constructor shorthand vs explicit `new` |
@@ -1642,7 +1949,7 @@ entry carries an observed status and a **proposed disposition**:
 
 | Observed syntax | Where observed | Proposed disposition |
 |---|---|---|
-| `class Complex(double real,double imag)` with `contructor` typo in README | README | Typo/legacy — ignore typo, keep concept |
+| `type Complex(Double real,Double imag)` with `contructor` typo in README | README | Typo/legacy — ignore typo, keep concept |
 | `Complex î=Complex(0,1);` global special field | README | Experimental |
 | `uplet` terminology | doc Features | Legacy naming; now tuple |
 | `Tuple<...>` fields `_1`, `_2` | README/tests | Experimental/stdlib |
@@ -1662,13 +1969,13 @@ entry carries an observed status and a **proposed disposition**:
 | `$compiler.caller.requireSamePackage()` | 0050 | Experimental/security/contracts |
 | `break` inside package dependency block | IDE example | Experimental/TODO |
 | `from haskel :: ...` / raw non-HL text in fail tests | fail 0042/cool_features | Not syntax; malformed/DSL examples |
-| `float x=3;` shadowing in nested block (fail) | fail 0040 | Semantics test — scoping rules |
-| `Object hello=null; int i=hello;` implicit narrowing (fail) | fail 0011 | Semantics test — no implicit Object→int |
+| `Float x=3;` shadowing in nested block (fail) | fail 0040 | Semantics test — scoping rules |
+| `Object hello=null; Int i=hello;` implicit narrowing (fail) | fail 0011 | Semantics test — no implicit Object→Int |
 | duplicate vars/params/public conflicts | fail 0016–0018 | Semantics tests |
 | infinite recursive inference `var h=m(); fun m()->h;` | fail 0009 | Semantics diagnostic requirement |
 | duplicate catch ordering `IOException|RuntimeException` then `IllegalArgumentException` | fail 0043 | Semantics diagnostic requirement |
-| `static final class`, `static ->`, `const` etc. | tests | Conflict/OD modifier/annotation model |
-| `class ... is Type|Type` alias | 0049 | Experimental/TODO |
+| `static final type`, `static ->`, `const` etc. | tests | Conflict/OD modifier/annotation model |
+| `type A = Type|Type` alias | 0049 | Decided (OD-27); legacy `class A is Type|Type` |
 | `1î+2` / imaginary suffix `î` | README | Experimental/math extension |
 | `A⁴`, `B₂`, `√`, `∛` unicode operators/superscripts/subscripts | README/Features | Standard operator extension candidate (D5) |
 | `[1,2,3 ; 4,5,6]` matrix literal with `;` row separators | 0048/README | Experimental/TSON extension |
@@ -1684,14 +1991,14 @@ entry carries an observed status and a **proposed disposition**:
 In addition to §22, the inventory exposes these concrete conflicts that MUST be
 resolved explicitly in the spec:
 
-1. **Inheritance:** `extends Base()` vs `: Base()` vs `class A is B`.
+1. **Inheritance:** `extends Base()` vs `: Base()` vs `type A = B` (alias, not inheritance).
 2. **Constructor keyword:** `init` vs `constructor` vs primary parameter list.
 3. **Function body arrow:** `->` vs `=`; omitted return type; implicit `void`.
 4. **Function/construct modifiers:** keyword modifiers vs annotations vs `@(...)`.
 5. **Quotes:** single-quoted strings vs chars (`'hello'` vs `'\n'`).
 6. **Iteration:** `for (x : iterable)` vs `for (x in iterable)` vs C-style.
 7. **Iteration destructuring:** `for ((i,j):(...))` and multiple range iterators.
-8. **Array syntax:** Java `int[]` vs dimension-in-type `int[10]`; array literals
+8. **Array syntax:** Java `Int[]` vs dimension-in-type `Int[10]`; array literals
    `[]`, `[[...]]`, `{...}`, `;` matrix rows.
 9. **Switch:** `case` vs `is` clauses; colon vs arrow; block vs expression;
    `case Type:` vs `case is Type var:`; guards `if ...`; alternatives `|`/`,`;
@@ -1724,9 +2031,75 @@ recorded separately for completeness:
 - **Imaginary arithmetic:** `var a=1î+2; var b=1î+2; println(a+b);` — imaginary numeric suffix/operator.
 - **Tuple swap:** `(a,b)=(b,a);`
 - **Generator expression:** `String[] t=(for i:[1..10] String(i*2));`
-- **Try conversion:** `int x=try int(t[0]);`
-- **Complex example:** `Complex î=Complex(0,1);` and `class Complex(double real,double imag){ contructor(double)->this(value,0); fun abs -> sqrt(real²+imag²); ... }` (README contains the `contructor` typo; normalize to constructor/init and return-type-inference/`value` questions).
-- **Expression-bodied function without explicit return type:** `fun abs -> ...` and `fun m(int x) -> x+1`.
+- **Try conversion:** `Int x=try Int(t[0]);`
+- **Complex example:** `Complex î=Complex(0,1);` and `type Complex(Double real,Double imag){ contructor(Double)->this(value,0); fun abs -> sqrt(real²+imag²); ... }` (README contains the `contructor` typo; normalize to constructor/init and return-type-inference/`value` questions).
+- **Expression-bodied function without explicit return type:** `fun abs -> ...` and `fun m(Int x) -> x+1`.
 - **Class/type extension semantics mentioned in Features.md:** enums, `extends`, `implements?`, `properties/getters/setters`, object initialization `new Employee {Name="John Smith", StartDate=DateTime.Now()}`, `as SomeType`, `??=`, tuple/rest destructuring `a, b, *rest = range(10)`, string formatting `print("The %(foo)s is %(bar)i." % {"foo": "answer", "bar": 42})`, arbitrary-size integers, and `for/while yield` (marked WONT DO in Features.md).
 - **Reference-style operations mentioned in Features.md:** `a[0..2]=s[3..1]` reversed slice assignment, `StringBuilder s('hello');`, `s[0..2]=s[3..1];` and `(a,b)=(b,a);`.
-- **Reserved/future words from the tokenizer/compiler:** `struct`, `const`, `is`, `super`, `this`, `constructor`, `operator`, `record`, `instanceof`, `native`, `synchronized`, `yield`, `_`, `it`, `fun`, `implicit`, `def`, `bool`, `decimal`, `bigint`, `bigdecimal`, `string`, `object`, `date`, `time`, `datetime`, `int8`, `int16`, `int32`, `int64`, `int128`, `uint8`, `uint16`, `uint32`, `uint64`, `uint128`, `uint`, `ulong`, `ref`, `ptr`, `unsafe`, `init`. This list must be reconciled with D3/D4 (minimal kernel, constructs/annotations defined by extensions) rather than assumed to be permanent kernel keywords.
+- **Reserved/future words from the tokenizer/compiler:** `struct`, `const`, `is`, `super`, `this`, `constructor`, `operator`, `record`, `instanceof`, `native`, `synchronized`, `yield`, `_`, `it`, `fun`, `implicit`, `def`, `ref`, `ptr`, `unsafe`, `init`. The tokenizer's lowercase type words (`bool`, `string`, `object`, `decimal`, `bigint`, `bigdecimal`, `date`, `time`, `datetime`, `int8…int128`, `uint8…uint128`, `uint`, `ulong`) are **not** keywords under D14/OD-28: they become capitalised prelude types (`Bool`, `String`, `Object`, `Decimal`, `BigInt`, `BigDecimal`, `Date`, `Time`, `DateTime`, `Int8…Int128`, `UInt8…UInt128`, …). `class` is no longer a keyword under D13/OD-27. This list must be reconciled with D3/D4 (minimal kernel, constructs/annotations defined by extensions) rather than assumed to be permanent kernel keywords.
+
+---
+
+## Appendix D — Material salvaged from the legacy book (`hadra-lang-book.tex`)
+
+The old LaTeX book (Tufte style, `doc/ebook/latex`) was removed as stale; a new
+one will be written later. Before removal its content was compared with this
+spec and the sibling documents (`HL-CLI`, `HL-MODULES-DESIGN`, `HL-GRAMMAR`,
+`HL-DIALECT-V1-DECISIONS`, `TODO`). Examples below use the target spelling
+(D13/D14).
+
+### D.1 Already covered (dropped without loss)
+
+Goals/feature list and Hello World (§1, README); single-file projects, packages,
+`group:artifact#version`, dependencies with scope (`HL-MODULES-DESIGN`);
+`hl` command line, run/build/jar (`HL-CLI`); interpolation, pattern and
+temporal literals (§5); `==` null-safe equals vs `===` identity (GRAMMAR,
+DECISIONS); `?.` / `.?` unchecked access, `??=` (§12.3, B); tuples,
+destructuring, array fill/slices, range (B); `try`/`catch`, multi-catch, catch
+as expression, unchecked exceptions (DECISIONS); `for`, multi-iterator, filters,
+`for` expressions (§9.7, OD-23); extension functions and constructors,
+operator declarations (B, SYNTAX-PACKS); lenient conversion `T?` (§13);
+builders `c.{real=0; imag=5}` (GRAMMAR); NetBeans/IDE notes (MODULES §9, `nlsp`).
+
+### D.2 Not in the spec: assessed
+
+| Item in the book | Verdict | Where / action |
+|---|---|---|
+| **Properties**: `Double real { get; set; }`, custom `get { … }`/`set { … }` with `value`, typed setters `set(Int)`/`set(String s)`, property initial value `init -> 1` (a property initializer, not a constructor), computed `Double abs { get -> sqrt(…) }`, expression property `Double absSquare -> abs*abs` | **Included as proposal** | OD-30, §12.9: a plain `var` is a property; computed/custom accessors; raw field via `.!x`. Typed setters vs conversions still open. |
+| **Default visibility is public; no package-private.** Primary-constructor parameters become public fields, the constructor is always public, `private Double imag` narrows a field | **Partly resolved** | OD-31: plain `var` members become properties with accessors, so no raw public fields. Still open: default visibility of types/functions, package-private (Java interop, D4). |
+| **Conversion strategies**: cast-first, factory-first, new-first order; `(Apple?)f`, `Apple?(f)` lenient forms | **Partly resolved** | §12.8: `T(args)` = constructors plus imported factories (factory wins); `@implicit` factories/constructors are the declared conversions. Ordering/cost among competing candidates stays in OD-12. |
+| **Numeric literal suffixes**: `L` Long, `b` Byte, `S` Short, `B` BigInt, `f` Float, `d` Double, `D` BigDecimal; `0b…`, `0x…`, octal `020`, `_` separators | **Deferred to TSON** | Do not invent a suffix set: adopt TSON's number-literal syntax (`12_s64`, `12_sN`, `0o755`, `4i`, unit suffixes), see D.4. The legacy single-letter set (`L b S B f d D`) and octal `020` are dropped. |
+| Origin: language born as the scripting language of the *Hadrumaths* algebra library, hence operator overloading, implicit conversion, Unicode operators | **Include** (one line) | Provenance sentence added to §1 background. |
+| Optional-call member operator `p?address?street` (single `?` between members) | **Exclude** | Superseded by `?.` (DECISIONS 7.4). |
+| Keywords `def`, `constructor`, `implements`/`instanceof`/`throws` struck out | **Exclude** | Superseded by `fun`, `fun this(…)`, §22 reserved-word reconciliation. |
+| `class`, lowercase primitives (`int`, `double`, …) in all examples | **Exclude** | Superseded by D13/D14. |
+| Install via `nuts 0.7.0`, Java 8, `nuts -y install hl` | **Exclude** | Stale versions; baseline is OD-18; CLI is `HL-CLI`. |
+| Future features: JS/TS transpiler (JSweet), C (j2c), native (GraalVM), language server | **Roadmap only** | Backends are already open via the target layer (`--c/--cpp/--cs` flags in CLI); an LSP exists as `nlsp`. GraalVM native and JS/TS go to the roadmap of the new book. |
+| Empty/`TODO` chapters (lambda, annotations, apply `()`, indexed `[]`, standard library, Java integration, IDE chapters) | **Exclude** | No content to keep. |
+| Tufte/listings/syntax-package LaTeX scaffolding, `HadraLang` listings language definition | **Exclude** | Re-create with the new book (consider generating listings from the spec examples). |
+
+### D.4 Numeric literals: what TSON offers (`nuts/documentation/specifications/tson.md` §1.2)
+
+| TSON form | Meaning | Candidate HL type |
+|---|---|---|
+| `42`, `3.14`, `1e6`, `1_000` style digits, `.25`, `1.` | untyped int / float | `Int` / `Double` (by context, §12.6) |
+| `0xFF`, `0b1010`, `0o755` | hex, binary, **octal with `0o`** | same; no bare `020` |
+| `12_s8`, `_s16`, `_s32`, `_s64` (underscore optional: `12s64`) | signed N-bit | `Byte`, `Short`, `Int`, `Long` |
+| `12_u8 … _u64` | unsigned N-bit | `UInt8…UInt64` (value types; the JVM has none, OD-28) |
+| `12_sN`, `12.0_sN` | arbitrary precision | `BigInt`, `BigDecimal` |
+| `1.2_f64` / `_f32` | float width | `Double`, `Float` (TSON text also says `s64` for doubles: inconsistency to settle) |
+| `4i`, `3+4i` | imaginary / complex (bonded without spaces) | matches HL's `1î` use; `î` is a letter suffix |
+| `100ms`, `50%`, `100Ω`, `1.2_f64_GHz` | free unit suffix (letters, `%`, `_`; **no digits**) | extension-registered literal suffix (GRAMMAR `NumSuffixLit`) |
+| `0max_s8`, `0min_s16`, `0pinf_f64`, `0nan_f64` | typed constants | `Int8.MAX`-style constants or literals |
+
+Consequences if HL adopts this: one lexer rule shared with TSON (round-trip with
+`nlsp-tson`, TSON configs inside `module.hl`); Java's `L`/`f`/`d` suffixes
+disappear; TSON stays semantically neutral, so HL (not the lexer) maps
+`_s64` → `Long`. Open: keep Java `L`/`f` as aliases for Java users? (Proposal:
+no, one spelling.)
+
+### D.3 Open decisions created from the book
+
+Added to §22: **OD-30** (property syntax), **OD-31** (default visibility), **OD-32** (constructors and
+factories, decided) and, from the same review, **OD-33** (imports/exports), **OD-34** (Java modules).
+

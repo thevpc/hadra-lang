@@ -43,7 +43,7 @@ println("Hello world");
 **Domain notation** comes from operator declarations and extension functions:
 
 ```java
-@value type class Money(Long cents, String currency) {
+@value type Money(Long cents, String currency) {
     def op Money (this + Money) { require(currency == value.currency, "currency mismatch"); }
     def op Money (this * Int)   -> Money(cents * value, currency);
     def op Money (Int * this)   -> this * value;
@@ -58,9 +58,9 @@ fun Bool String.isBlank() -> length() == 0;     // extension function
 var (q, r) = divmod(17, 5);                     // destructuring
 (a, b) = (b, a);                                // swap
 
-String s = user?.address?.city ?? "unknown";    // null-safe navigation
+var String s = user?.address?.city ?? "unknown";   // null-safe navigation
 
-int kind = switch (x) {
+var Int kind = switch (x) {
     case 2, 3+1..6, 10 -> 1;                    // alternatives and ranges
     case is String v   -> v.length();           // type patterns
     default            -> 0;
@@ -70,8 +70,8 @@ int kind = switch (x) {
 **Your own control constructs** need no compiler change. Mark a function `@construct`:
 
 ```java
-@construct fun void retry(int times, Runnable body, Runnable else_) {
-    for (int k = 0; k < times; k++) { body.run(); }
+@construct fun void retry(Int times, Runnable body, Runnable else_) {
+    for (var Int k = 0; k < times; k++) { body.run(); }
     else_.run();
 }
 
@@ -113,7 +113,7 @@ More programs live in [`doc/examples`](doc/examples): `shopkit`, `calc`, `invent
 - Dependencies and versions declared in the language itself, with Maven POM synchronization
 - A preprocessing step that can run HL scripts, so dependencies can be dynamic
 - Output as Java source or bytecode
-- Editor support in progress: the `*.hl` language-server plugin ([`lsp-hadra`](ide-support/lsp-hadra)) runs on the [NLSP](https://github.com/thevpc/nlsp) host, alongside editor integrations under [`ide-support`](ide-support)
+- Editor support: the standalone HadraLang LSP server ([`lsp-hadra`](ide-support/lsp-hadra)) speaks LSP over stdio and is used by the NetBeans plugin ([`hl4nb`](ide-support/hl4nb)) and the IntelliJ plugin ([`hl4idea`](ide-support/intellij)), alongside a VS Code grammar under [`ide-support`](ide-support)
 
 ## Direction
 
@@ -145,7 +145,7 @@ The best way to see what works is to run the unit tests of [`build/hadra-build-t
 | [`build/hadra-build-tool`](build/hadra-build-tool) | The compiler and its test suite |
 | [`build/hl`](build/hl) | The `hl` command-line tool |
 | [`build/hadra-maven-plugin`](build/hadra-maven-plugin) | Maven integration |
-| [`ide-support`](ide-support) | Editor and IDE integrations, and the `lsp-hadra` plugin for the [NLSP](https://github.com/thevpc/nlsp) host |
+| [`ide-support`](ide-support) | Standalone HadraLang LSP server (`lsp-hadra`), NetBeans plugin (`hl4nb`), IntelliJ plugin (`hl4idea`) and editor grammars |
 | [`doc`](doc) | Specification, grammar, status, examples and the [open ebook](doc/ebook/hadra-lang-book.md) |
 
 ## Documentation

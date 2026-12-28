@@ -1,6 +1,6 @@
-package com.example.core;
+def package com.example.core;
 
-@value type class Money(Long cents, String currency) {
+@value type Money(Long cents, String currency) {
     def op Money (this + Money) { return Money(cents + value.cents, currency); }
     def op Money (this * Int) -> Money(cents * value, currency);
     fun String toString() -> $"${cents} $currency";

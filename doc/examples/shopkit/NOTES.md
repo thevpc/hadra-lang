@@ -14,7 +14,7 @@ file lists what the spec could not answer, and it is still the list to read.
 | `@const` immutability family, no `val` | `VAT` |
 | Value class, `def op` operator patterns, implicit `value`, `===` vs `==` | `Money`, `OrderLine`, `main` |
 | Extension function, secondary constructor `fun this(…)` | `String.capitalized`, `Product` |
-| Open enum (`type enum`), `default` required, `+=` extension in another module | `OrderStatus` |
+| Open enum (`@enum type`), `default` required, `+=` extension in another module | `OrderStatus` |
 | `:` inheritance, superclass call plus interface by type, primary-constructor fields | `Product`, `Customer`, `Person` |
 | Nullability: `T?`, `?.`, `??`, default `null` | `Customer.email`, `Order.describe` |
 | Qualified constructor shorthand, no `new`; `Type name(args);` declaration | `ArrayList()`, `Customer ana(…)` |
@@ -24,7 +24,7 @@ file lists what the spec could not answer, and it is still the list to read.
 | String interpolation with nested quotes | `Order.describe` |
 | Prefixed literal | `d"2026-12-23"` |
 | Template with a static type parameter, a value parameter with lexicon default, name splicing, `\for` / `\if` over `E.fields` | `Repo` |
-| `def lexicon … +=` (append-only), `@export type alias` instance alias | `def lexicon plural`, `CustomerRepo` |
+| `def lexicon … +=` (append-only), `@export type X = …` instance alias | `def lexicon plural`, `CustomerRepo` |
 | All-static template with value parameter and fixed-size array declarator | `Window` |
 | Mixed erased/static parameters | `Cache<K, V, Int Size>` |
 | Receiver lambdas, trailing lambdas, DSL | `ReportBuilder`, `report`, `main` |
@@ -100,10 +100,10 @@ found three real problems, now fixed in the example, and three open gaps:
   Java library types.
 - Fixed: `Plain must not use dynamic` was violated by `readProperty`; the example now carries a
   counted `@allow(…)` waiver with a reason and an expiry.
-- Fixed: an `@export type alias` is not a class, so roles select the instance class; instances are
+- Fixed: an `@export type X = …` alias is not a class, so roles select the instance class; instances are
   matched by the template's name (§12.5).
 - Gap 16: top-level functions and values have no class, so their role is unspecified (proposed:
   the implicit file class).
-- ~~Gap 17: `@visibleTo(Role)`~~ specified in DECISIONS §12.7, as part of the opt-in `contracts` pack (§12.6); `shopkit.hl` now activates it with `@use syntax`.
+- ~~Gap 17: `@visibleTo(Role)`~~ specified in DECISIONS §12.7, as part of the opt-in `contracts` pack (§12.6); `shopkit.hl` now activates it with `def syntax`.
 - Gap 18: whether `use` should distinguish import, call, construct and extend (`via`), §12.4.
 

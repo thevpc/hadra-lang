@@ -21,7 +21,7 @@ java -cp "$CP" net.thevpc.hl.build.HLMain --run app.hl -- alpha "b c"   # what f
 The `target/dependency` folder of `build/hl` holds copies of the runtime and jeep jars that go stale after a rebuild: that is why `$RT` and `$JP` (from `mvn install`) come first.
 
 With a Nuts workspace that has `hl` installed this is `nuts hl --run …` (untested here: the workspace of this machine has no `hl`).
-Standard input works (`new Scanner(System.in)`; the dialect spells `System.in` as `HDefaults.stdin()` because `in` is an operator word) and `System.exit(n)` exits with `n`. Exit code `0` is success, `201` a compilation error or a program that threw. A crash prints the program's own stack frames and `RJ03`.
+Standard input works (`Scanner(System.in)`; the dialect spells `System.in` as `HDefaults.stdin()` because `in` is an operator word) and `System.exit(n)` exits with `n`. Exit code `0` is success, `201` a compilation error or a program that threw. A crash prints the program's own stack frames and `RJ03`.
 
 ## A file
 
@@ -32,12 +32,12 @@ Start with `@dialect prelude;` (or a `def module` header). Types are `Int Long D
 @dialect prelude;
 import java.util.*;
 
-@immutable type class Item(String name, Int qty, Double price) {
+@immutable type Item(String name, Int qty, Double price) {
   fun Double total() -> qty * price;
 }
-fun Double grandTotal(List<Item> l) { Double t = 0; for (Item i : l) t += i.total(); return t; }
+fun Double grandTotal(List<Item> l) { var Double t = 0; for (i : l) t += i.total(); return t; }
 
-var items = new ArrayList<Item>();
+var items = ArrayList<Item>();
 items.add(Item("pen", 3, 1.5));
 println($"total: ${grandTotal(items)}");      // interpolation is $name and ${expr}
 ```
@@ -55,14 +55,14 @@ or a name declared twice, is not followed.
 
 ## Not available yet (so you do not build on it)
 
-- A lambda with no target type: `val f = (Int a) -> a;` is refused; declare `Function<Int,Int> f = a -> a;`.
+- A lambda with no target type: `var f = (Int a) -> a;` is refused; declare `var Function<Int,Int> f = a -> a;`.
 - Flow-sensitive null safety beyond the textual rules above.
 - Program arguments are forwarded (`-- a b`), but only on the in-JVM run path and through `NExec` when a Nuts workspace resolves the jar (the latter is untested here).
 - Running a project that has Maven/Nuts dependencies through the plain `java -cp` path: the in-JVM run only has this tool's class path.
 - `hl` as an installed command, jar packaging for distribution and fetching a syntax pack by Nuts coordinate were not exercised (no `hl` in the
   Nuts workspace of this machine).
 - Positions inside a `def syntax` expansion map to the start of the form, not the exact column.
-- Lowercase Java type names (`int`, `double`) are still accepted as legacy aliases of `Int`, `Double`.
+- Lowercase Java type names (`int`, `double`) are not HL types (SPEC D14): use `Int`, `Double`.
 
 ## If something looks wrong
 

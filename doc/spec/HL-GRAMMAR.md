@@ -45,26 +45,29 @@ Splice     ::= '\{' ConstExpr '}'                           (* name splice, temp
 The kernel has **no** keywords. The standard dialect has two groups of words:
 
 ```
-reserved     : package import return break continue
+reserved     : import return break continue
                true false null this super
 heads (soft) : var fun type def
 ```
 
 Everything else is a **construct or contextual word** registered by the prelude (SPEC D3): the
 control forms `if elseif else while do for switch case default try catch finally throw`, the kind
-words `class interface enum alias op lexicon precedence` (after `type` / `def`), and the operator
+words `package op lexicon precedence` and registered extension kinds (after `def`), and the operator
 words `is in as step count`. Contextual rules (decided):
 
 - The four heads `var fun type def` are heads **only at statement or member start**, and only when
   followed by an identifier, a kind word, `(` (a tuple target after `var`) or `<` (type parameters
   after `fun`). Everywhere else they are ordinary identifiers: `input(type = "text")`, `x.type`,
   `var String type = "t";`, `type = 3;`.
-- Kind words (`class`, `op`, …) are meaningful only directly after their head, so `class` and `op`
-  stay legal names (a method called `op` or `class` is unaffected).
+- Kind words (`package`, `op`, `lexicon`, …) are meaningful only directly after `def`, so `op` and
+  `package` stay legal names (a method called `op`, a variable named `package` are unaffected).
+  `yield`, `new`, `throw` and the other control words are constructs/soft words, not reserved (SPEC D3). `type` has no kind word: `type X` declares a class and every other
+  kind is an annotation before the head (`@interface type`, `@enum type`, `@record type`, …); `class`,
+  `interface`, `enum`, `alias` are ordinary identifiers.
 - `is`, `!is`, `in`, `!in`, `as`, `step`, `count` are operators only in infix position, i.e. right
   after a complete operand; elsewhere they are identifiers (`var in = 3;` is legal).
-- `val` does not exist. `final`, `const`, `readonly` and every Java modifier are annotations (§3).
-- `extends`, `implements`, `instanceof`, `class`-as-declaration (without `type`) are not syntax.
+- `val` does not exist; only `var`. `val`-like meaning (`@final`, alias `@val`), `const`, `readonly` and every Java modifier are annotations (§3).
+- `extends`, `implements`, `instanceof`, `class`, `interface`, `enum`, `record`, `struct` as declaration keywords are not syntax (`type` + kind annotation).
   `new` appears only in the anonymous-class form and as a legacy alias (§6.5).
 
 ### 1.3 Literals
@@ -128,7 +131,7 @@ Lexing rules:
 ## 2. Compilation unit
 
 ```
-CompilationUnit ::= { Directive } [ PackageDecl ] { ImportDecl } { Member | Statement }
+CompilationUnit ::= { DepsDecl } { SyntaxDecl | Directive } [ PackageDecl ] { ImportDecl | ExportDecl } { Member | Statement }
 ```
 
 A file may mix members and top-level statements (script mode); initialisation order is textual
@@ -138,10 +141,10 @@ for statements and fields, declaration order is irrelevant for names (SPEC §5.4
 
 Project coordinates and dependencies are no longer directives: `@project` and `@deps` are
 replaced by the module block (§2.3), which precedes the directives.
+`def syntax` (syntax extensions) is a header construct, not a directive (`SyntaxDecl`, §2.2).
 
 ```
-Directive   ::= '@use' 'syntax' Coordinate ';'
-              | '@dialect' ( 'prelude' | 'none' | Coordinate ) ';'
+Directive   ::= '@dialect' ( 'prelude' | 'none' | Coordinate ) ';'
               | '@locale' '(' StringLit ')' ';'                 (* BCP 47 tag; selects the rule table for plural/singular, DECISIONS §8.8; module-wide default via the reserved prop hl.locale *)
               | '@nullsafety' ( 'off' | 'warn' | 'on' ) ';'     (* default: warn; file scope; module-wide default via the reserved prop hl.nullsafety, DESIGN §6 *)
 Coordinate  ::= StringLit            (* "group:artifact#version" — string, so it is never parsed as syntax *)
@@ -151,8 +154,13 @@ ForScope    ::= 'for' Identifier { Identifier }        (* compile | test | optio
 ### 2.2 Package and imports
 
 ```
-PackageDecl ::= 'package' QualifiedName ';'
-ImportDecl  ::= 'import' QualifiedName [ '.' '*' ] [ 'as' Identifier ] ';'
+PackageDecl ::= 'def' 'package' QualifiedName ';'          (* `package` is a kind word after `def`, not a keyword *)
+ImportDecl  ::= 'import' ImportTarget [ 'as' Identifier ] ';'
+ImportTarget ::= QualifiedName '.' '*'                              (* tier 1 of a package *)
+              | QualifiedName '.' '@' ( Identifier | '(' Identifier { Identifier } ')' )   (* kinds of a package, §13.6 *)
+              | QualifiedName                                        (* one name *)
+ExportDecl  ::= { Annotation } 'def' 'export' ImportTarget ';'        ⟨ proposed, SPEC OD-33 ⟩
+SyntaxDecl  ::= { Annotation } 'def' 'syntax' ( QualifiedName | StringLit | 'path' StringLit ) ( ';' | '{' … '}' )   ⟨ activation has no body ⟩
 QualifiedName ::= Identifier { '.' Identifier }
 ```
 
@@ -166,7 +174,8 @@ kernel parses it before extensions are loaded (like the directives of §2.1), so
 first in the file; a `def module` anywhere else is an error.
 
 ```
-CompilationUnit ::= [ ModuleDef ] { Directive } [ PackageDecl ] { ImportDecl } { Member | Statement }
+CompilationUnit ::= [ ModuleDef ] { DepsDecl } { SyntaxDecl | Directive } [ PackageDecl ] { ImportDecl | ExportDecl } { Member | Statement }
+                    (* header constructs come first, in this order; `def deps` may appear in any file (merged) *)
 
 ModuleDef     ::= 'def' 'module' [ Coordinate ] '{' { ModuleSection } '}'
                                      (* identity optional: dependency-only fragment or anonymous aggregator *)
@@ -188,6 +197,12 @@ InfoKey       ::= 'description' | 'url' | 'organization' | 'license' | 'scm' | '
 MavenSec      ::= 'maven' '{' TextBlock '}'
 ```
 
+- `DepsDecl` is sugar for a module fragment `def module { deps { … } }` (DESIGN D20: per-file, unioned,
+  conflicts are errors); it is a header construct like `ModuleDef`, any number per file, before the body.
+  `@auto` on it also activates the dependency's `@auto` entries (SPEC §13.6) ⟨ proposed ⟩:
+  ```
+  DepsDecl ::= { Annotation } 'def' 'deps' ( Coordinate [ ForScope ] { 'without' StringLit } | '{' DepsEntries '}' ) [ ';' ]
+  ```
 - `Coordinate` is a `StringLit` (§2.1): `"group:artifact[:classifier]#version[?packaging=pom]"`,
   never parsed as syntax. Unquoted coordinates are not in v1.
 - `${name}` inside the strings of a module block is expanded by the module processor, not by the
@@ -200,7 +215,7 @@ MavenSec      ::= 'maven' '{' TextBlock '}'
   operator declarations are loaded.
 - `deps`, `modules`, `props`, `versions`, `repositories`, `info`, `maven`, `without` are
   contextual words that exist only inside a module block; `for` keeps its §2.1 form.
-- `@project` and `@deps` are removed in favor of `ModuleDef`; `@use`, `@dialect`, `@locale`
+- `@project` and `@deps` are removed in favor of `ModuleDef`; `@dialect`, `@locale`
   and `@nullsafety` remain file-level directives. Their module-wide defaults are the
   reserved props `hl.locale` and `hl.nullsafety` (DESIGN §6); a file directive wins for its file.
 
@@ -212,7 +227,7 @@ After optional annotations, every declaration starts with one of four **heads**:
 |---|---|---|
 | `var` | values: locals, fields, top-level | `var x = 3;`, `var Customer ana("c1");`, `var (a, b) = f();` |
 | `fun` | functions and constructors | `fun String f()`, `fun this(Int x) -> this(x, 0)` |
-| `type` | types, followed by a kind word | `type class`, `type interface`, `type enum`, `type alias`, extension kinds (`type service`) |
+| `type` | types; plain `type` is a class, other kinds are annotations before the head | `type Money(Int c)`, `@interface type Shape`, `@enum type Color`, `@record type P(Int x)`, `type Id = A \| B` (alias), `@service type S` |
 | `def` | any other definition, followed by a kind word | `def op` (operators), `def lexicon`, `def precedence`, `def role` / `def contract` / `def layers` (architecture rules), extension kinds |
 
 ```
@@ -226,7 +241,7 @@ Annotation  ::= '@' QualifiedName [ '(' [ AnnArg // ',' ] ')' ]
 AnnArg      ::= [ Identifier '=' ] Expr
 ```
 
-Annotations come **before** the head: `@value type class Money`, `@override fun toString()`,
+Annotations come **before** the head: `@value type Money`, `@override fun toString()`,
 `@const var VAT = 19;`. Java's modifiers exist only as annotations (`@public @private @protected
 @static @final @abstract @synchronized @volatile @transient @native @implicit @override`; Java's
 `@Override` is the same annotation as `@override`). There are no bare modifier keywords.
@@ -252,7 +267,7 @@ escape to a non-const parameter) and passing it to Java code requires a defensiv
 built-in value types, and the language draws no primitive/reference line (§DECISIONS 7.12).
 
 ```hl
-@value type class Point(Int x, Int y);
+@value type Point(Int x, Int y);
 ```
 
 - Implies `@immutable`: every field is `@final` and of a value or `@immutable` type; otherwise
@@ -339,7 +354,7 @@ def op Money (this + Money)            { … }          // binary, left operand 
 def op Money (Int * this)              -> this * value;   // left operand of another type
 def op Money (-this)                   -> Money(-cents, currency);   // prefix
 def op Long  (this !)                  -> factorial(this);           // postfix
-def op Bool  (this < Money other)      -> cents < other.cents;       // operand named
+def op Bool  (this < Money)      -> cents < value.cents;       // operand named
 def op Matrix (this [ Int , Int ])     -> at(value, value2);         // mixfix: m[i, j]
 def op Double (| this |)               -> abs(this);                 // around
 ```
@@ -377,19 +392,19 @@ TypeParam   ::= { Annotation } [ '\' ] Identifier [ ':' Type { '&' Type } ] [ '=
               | Type Identifier [ '=' ConstExpr ]                           (* value parameter, templates only: Int N *)
 ```
 
-- **Every primary-constructor parameter is a field** (`type class Customer(String id, String name)` has
+- **Every primary-constructor parameter is a field** (`type Customer(String id, String name)` has
   two). `var` and annotations only refine it (`var String? email = null` is mutable with a default,
   `@final String name` is final). Two things make a parameter **constructor-only**, i.e. not a field:
-  the marker `@param` (`type class Window(@param Int w, @param Int h) { var Int area = w * h; }`:
+  the marker `@param` (`type Window(@param Int w, @param Int h) { var Int area = w * h; }`:
   `w` and `h` exist only in the constructor and in the field initializers, which run there), and being
-  **forwarded to the superclass constructor** (`type class Savings(String id, Int balance, Int rate)
+  **forwarded to the superclass constructor** (`type Savings(String id, Int balance, Int rate)
   : Account(id, balance)` has the one field `rate`: `id` and `balance` belong to `Account`, a second
   copy would shadow them). `@param` is the same marker a forwarded parameter gets implicitly.
-- A class declaration name may be qualified. `type class a.b.C` declares `C` in package `a.b`
+- A class declaration name may be qualified. `type a.b.C` declares `C` in package `a.b`
   whatever the file's `package` (single-file projects). If `a.b` resolves at binding to a type
   declared in the same compilation unit, it declares a nested member instead. A lint warns on
   qualified names in multi-file projects.
-- `type class A : B` where `A` has a primary constructor and `B` has a no-arg constructor only: the
+- `type A : B` where `A` has a primary constructor and `B` has a no-arg constructor only: the
   call `B()` is implicit.
 
 ### 3.5 Arrays at the declarator
@@ -416,7 +431,7 @@ Rules:
 ### 3.6 Roles and contracts — `def role`, `def contract`, `def layers`
 
 These productions are contributed by the **first-party pack `contracts`** and exist only where it is
-activated with `@use syntax "…hl-contracts#…";` (DECISIONS §12.6). The core grammar has only the
+activated with `def syntax "…hl-contracts#…";` (DECISIONS §12.6). The core grammar has only the
 `def <ExtKind>` slot; without the pack `def role …` is an unknown kind and round-trips as a generic
 declaration.
 
@@ -486,7 +501,7 @@ At a statement or member start, after optional annotations:
    name (`var Customer ana(args)`); `var Type name(args) { … }` runs the block as an **initializer
    block** (§6.5).
 4. `def` followed by a kind word `op`, `lexicon`, `precedence` or a registered extension kind is a
-   definition; `type` followed by `class interface enum alias` or a registered kind is a type.
+   definition; `type` followed by an identifier is a type (a class unless a kind annotation precedes it); `type X = T` is an alias.
 
 ### 5.2 Generics versus comparison
 
@@ -594,7 +609,7 @@ Primary     ::= Literal | Identifier | 'this' | 'super' | QualifiedName '.class'
               | '(' Expr ')' | TupleLit | ListLit | MapLit | ArrayLit
               | Lambda | MethodRef | IfExpr | SwitchExpr | TryExpr | ConstructCall
 ConstructCall ::= Type '(' [ Argument // ',' ] ')' [ '{' { Statement } '}' ]
-              ⟨ shorthand for new Type(…); binding decides call vs construction; the block is an
+              ⟨ call-style construction: constructors and imported factories, SPEC §12.8; the block is an
                 initializer block, §6.5 ⟩
 ```
 
@@ -619,13 +634,13 @@ NewExpr     ::= 'new' Type '(' [ Argument // ',' ] ')' [ ClassBody ]
 CtorCall    ::= Identifier [ TypeArgs ] '(' [ Argument // ',' ] ')' [ ClassBody ]   (* call-style construction; TypeArgs only for a generic class *)
 ```
 
-`Repo<Customer>()` builds a generic class with explicit type arguments, like `new Repo<Customer>()`.
+`Repo<Customer>()` builds a generic class with explicit type arguments.
 `var r = Repo<String>();` is `var Repo<String> r = Repo();`: the arguments are the declaration's
 type, and in any other position (an argument, a field initializer) they are inferred from the
 target. Template instances (`Repo<Cust>()` of an `@template` class, DECISIONS §8) are a different
 mechanism, expanded before parsing.
 
-- `new T(args)` without a body is a legacy alias of `T(args)` (implemented, type arguments included).
+- `new T(args)` without a body is a legacy alias of `T(args)` (implemented, type arguments included); it is to be removed: `new` is reserved for the anonymous-subclass form (SPEC §12.8). `T(args)` / `T name(args)` selects among constructors and imported `@factory` functions, the factory winning (SPEC §12.8).
 - `new T(args) { members }` (anonymous class) is specified but **not implemented**: the compiler answers `HL-E-ANON-CLASS`.
 - `new T(args) { members }` is the **anonymous-subclass** form, exactly as in Java.
 - `T(args) { statements }` (no `new`) is an **initializer block**: construct, then run the block
@@ -770,7 +785,7 @@ CatchType   ::= Type { '|' Type }                              (* multi-catch ke
 ThrowStmt   ::= 'throw' Expr ';'
 ```
 
-`try expr` with no `catch` is the conversion form (`int x = try int(s)`) and has the semantics of an
+`try expr` with no `catch` is the conversion form (`var Int x = try Int(s)`) and has the semantics of an
 Optional-like failure that must be handled by an enclosing construct [open].
 
 ### 8.4 Jumps
@@ -791,7 +806,7 @@ LabeledStmt ::= Identifier ':' Statement          (* as Java: `break label` leav
 | declaration-name | `Identifier` in `ClassDecl`, `FunName`, `Declarator`, `TypeParam`, `EnumConst`, `CtorParam`, `Param`, `ForTarget`, `TypePattern` |
 | type-name | `QualifiedName` inside `Type` |
 | reference | `Identifier` in `Primary` and `Postfix` |
-| construct token | leading `if/while/for/switch/try/class/fun/var/val` |
+| construct token | leading `if/while/for/switch/try/type/fun/var` |
 | clause keyword | `elseif`, `else`, `case`, `default`, `catch`, `finally`, `throws` |
 | operator | every token of §1.4 |
 | delimiter | `( ) [ ] { } , ; :` |
