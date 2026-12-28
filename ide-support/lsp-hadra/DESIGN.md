@@ -1,18 +1,18 @@
-# NLSP HadraLang support — design note
+# HadraLang standalone LSP server — design note
 
 Status: implementation design for Phase 7.
 
 ## 1. Goal and scope
 
-Provide a plugin (`net.thevpc.nlsp:lsp-hadra#1.0.0.0`) for HadraLang (`.hl`)
-that runs inside the NLSP host and serves:
+Provide a standalone HadraLang Language Server Protocol server
+(`net.thevpc.hl:hadra-lsp-server:1.2.0.0`) for `.hl` files that speaks LSP over
+stdio and serves:
 
 1. diagnostics and document symbols;
 2. definition and completion;
 3. references and rename.
 
-The plugin lives under `hadra-lang/ide-support/lsp-hadra` (the table in the
-NLSP plan assigns HadraLang support to the hadra-lang repository). It uses the
+The server lives under `hadra-lang/ide-support/lsp-hadra`. It uses the
 `hadra-build-tool` compiler and evolves with it; compiler changes needed for
 LSP compliance (declaration metadata, completion hardening, the `HLSPCompiler`
 snapshot API) belong in `hadra-build-tool` rather than in a parallel parser in
@@ -29,18 +29,18 @@ and Java generation/compilation from the LSP server.
 
 ## 2. Compiler dependencies and Java baseline
 
-The plugin depends on:
+The server depends on:
 
-- `net.thevpc.nlsp:lsp-api:1.0.0.0` (provided by the host);
+- `org.eclipse.lsp4j:org.eclipse.lsp4j:0.23.1` for the LSP JSON-RPC protocol;
 - `net.thevpc.hl:hadra-build-tool:1.2.0.0` (parser, stages, indexer,
   completion, AST, tokenizer);
 - the transitive `jeep` tokenizer/AST library and `hadra-lang` runtime library
-  required by those artifacts.
+  required by those artifacts;
+- Nuts to initialize the workspace and start the JVM environment.
 
-Nuts is provided by the host and is excluded from the plugin's transitive
-dependency set so class identity is not duplicated across class loaders.
-The plugin is compiled with Java 17 (the host/plugin baseline); existing
-Hadra/Jep artifacts stay on their current baseline.
+The `net.hl.lsp.api` value/interface classes are owned by this module; there is
+no dependency on `net.thevpc.nlsp:lsp-api` or any other NLSP artifact. The
+server is compiled with Java 17.
 
 The compiler's `HCompilerLog` prints through a Nuts session and `HL.compile()`
 prints a build-tool banner/footer. The plugin does not call `HL.compile()` for
@@ -48,15 +48,22 @@ the LSP path. Instead `HLSPCompiler` (in `hadra-build-tool`) runs the same
 front-end stages on an `HProject` with a silent `DefaultJCompilerLog` subclass
 and only the `RESOLVED_AST` task. No file generation, Java compilation or
 execution runs in the language server. All errors are contained and never leak
-to stdout; the host keeps stdout exclusively for LSP.
+to stdout; the server keeps stdout exclusively for LSP JSON-RPC frames and
+redirects other output to stderr.
 
 ## 3. File recognition
 
 - Language ids: `hl`, `hadra`, `hadra-lang`, `text/x-hl`.
 - File patterns: `*.hl`.
-- Plugin artifact: `net.thevpc.nlsp:lsp-hadra#1.0.0.0`.
-- Built-in plugin defaults in the host include this artifact alongside
-  `lsp-tson` and `lsp-noapi`.
+- Server artifact: `net.thevpc.hl:hadra-lsp-server:1.2.0.0` (main class
+  `net.hl.lsp.HadraLspMain`, launched with `--stdio`).
+- Packaging: the thin Maven artifact is launched through Nuts
+  (`nuts -B -y net.thevpc.hl:hadra-lsp-server#1.2.0.0 --stdio`); the build also
+  attaches a self-contained `hadra-lsp-server-1.2.0.0-all.jar` runnable with
+  `java -jar ... --stdio` (the embedded hadra-lang artifact is extracted for
+  compiler standard-library resolution).
+- IDEs (NetBeans `hl4nb`, IntelliJ `hl4idea`) launch this server over stdio
+  directly; they do not go through NLSP.
 
 ## 4. Analysis architecture
 
@@ -74,7 +81,7 @@ comes from `net.hl.compiler.lsp.HLSPCompiler` in `hadra-build-tool`:
 - the snapshot exposes compiler diagnostics, symbols, identifier occurrences
   (declaration and reference ranges), definition/reference lookup, completion,
   hover data and compiler-tokenized semantic tokens;
-- `lsp-hadra` only converts those results to `lsp-api` value types. It does not
+- `lsp-hadra` only converts those results to `net.hl.lsp.api` value types. It does not
   reimplement tokenization, parsing, scoping or type resolution.
 
 Because HadraLang is still evolving, this boundary is deliberate: when the
@@ -107,7 +114,7 @@ converted to a `Diagnostic` with:
 
 - severity: `ERROR` for `SEVERE`, `WARNING` for `WARNING`;
 - code: compiler message id (`S044`, `X400`, ...) or a fallback `HL_ERROR`;
-- source: `nlsp-hadra`;
+- source: `hadra-lang`;
 - range: `JTextSourceToken` character offsets clamped to the document, or the
   first character as a last resort when the compiler gives no token.
 
@@ -124,8 +131,8 @@ the current document.
 
 ### 4.3 Project indexing
 
-The LSP host passes a `TextDocument` (URI/version/text) to plugins and has no
-workspace-wide document event in the current API. The Hadra plugin keeps a
+The LSP server tracks open `TextDocument` state via `didOpen`/`didChange`/`didClose`
+and receives workspace folders on `initialize`. It keeps a
 lightweight per-project source cache keyed by an inferred project root:
 
 - The root is inferred from the document URI: walk up looking for
@@ -146,8 +153,7 @@ lightweight per-project source cache keyed by an inferred project root:
   forceV1)`; each code file inherits Standard Dialect v1 from its module even
   when the file itself has no `def module`/`@dialect prelude;` line, so
   module sources do not get false legacy-parser diagnostics.
-- Indexing stays serialized per source cache and never blocks other languages
-  with global host locks. The compiler snapshot itself builds its in-memory
+- Indexing stays serialized per source cache. The compiler snapshot itself builds its in-memory
   `HIndexerImpl`/SDK index. Repeated requests on unchanged project content
   (diagnostics, symbols, hover, semantic tokens, completion, references,
   rename) reuse a small bounded LRU snapshot cache
@@ -383,9 +389,9 @@ read-only external symbols:
     references/rename work on the declaration and construct head;
   - hover and semantic tokens derived from the compiler symbol/occurrence and
     tokenizer model.
-- Host integration test/probe verifies plugin loads through Nuts, advertises
-  definition/references/rename/completion/symbols/hover/semantic tokens, and
-  answers requests on a `.hl` document with diagnostics.
+- Standalone server probe/steps verify the server starts through Nuts over
+  stdio, answers `initialize`/`shutdown`, and answers requests on a `.hl`
+  document with diagnostics.
 - Real Hadra examples under `doc/examples` are used as smoke fixtures where
   possible; the compiler remains the source of truth for accepted syntax.
 

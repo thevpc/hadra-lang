@@ -1,1 +1,1 @@
-package com.example:app#1.0;
+def def module "com.example:app#1.0" { }

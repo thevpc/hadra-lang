@@ -32,6 +32,12 @@
                          public API packages are used here. The strict verifier rejects
                          any non-friend module depending on it, so keep it as a warning. -->
                     <verifyRuntime>warn</verifyRuntime>
+                    <moduleDependencies>
+                        <moduleDependency>
+                            <id>org.netbeans.modules:org-netbeans-modules-maven</id>
+                            <type>impl</type>
+                        </moduleDependency>
+                    </moduleDependencies>
                 </configuration>
             </plugin>
             <plugin>
@@ -79,7 +85,11 @@
         <dependency><groupId>org.netbeans.modules</groupId><artifactId>org-netbeans-modules-editor-errorstripe</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-sourceui</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor-lib</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-core-multiview</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-lsp-client</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-platform</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-project-ui</artifactId><version>${nb-version}</version></dependency>
 
         <!-- project integration (maven) -->
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectapi</artifactId><version>${nb-version}</version></dependency>
@@ -103,9 +113,11 @@
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-loaders</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-nodes</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-modules</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util-lookup</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-util-ui</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-windows</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-io</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-text</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-awt</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-openide-dialogs</artifactId><version>${nb-version}</version></dependency>

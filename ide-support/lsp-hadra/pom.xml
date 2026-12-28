@@ -8,11 +8,9 @@
         <version>1.2.0.0</version>
         <relativePath>../../pom.xml</relativePath>
     </parent>
-    <groupId>net.thevpc.nlsp</groupId>
-    <artifactId>lsp-hadra</artifactId>
-    <version>1.0.0.0</version>
-    <name>NLSP HadraLang Support</name>
-    <description>HadraLang language support for the NLSP language server</description>
+    <artifactId>hadra-lsp-server</artifactId>
+    <name>HadraLang LSP Server</name>
+    <description>Standalone Language Server Protocol implementation for HadraLang</description>
     <packaging>jar</packaging>
 
     <properties>
@@ -20,22 +18,20 @@
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
         <maven.compiler.release>17</maven.compiler.release>
-        <hadra-version>1.2.0.0</hadra-version>
-        <nlsp-api-version>1.0.0.0</nlsp-api-version>
+        <lsp4j.version>0.23.1</lsp4j.version>
         <junit.version>5.10.0</junit.version>
     </properties>
 
     <dependencies>
         <dependency>
-            <groupId>net.thevpc.nlsp</groupId>
-            <artifactId>lsp-api</artifactId>
-            <version>${nlsp-api-version}</version>
-            <scope>provided</scope>
+            <groupId>org.eclipse.lsp4j</groupId>
+            <artifactId>org.eclipse.lsp4j</artifactId>
+            <version>${lsp4j.version}</version>
         </dependency>
         <dependency>
             <groupId>net.thevpc.hl</groupId>
             <artifactId>hadra-build-tool</artifactId>
-            <version>${hadra-version}</version>
+            <version>${project.version}</version>
             <exclusions>
                 <exclusion><groupId>net.thevpc.nuts</groupId><artifactId>nuts</artifactId></exclusion>
                 <exclusion><groupId>net.thevpc.nuts</groupId><artifactId>nuts-runtime</artifactId></exclusion>
@@ -45,19 +41,17 @@
         <dependency>
             <groupId>net.thevpc.hl</groupId>
             <artifactId>hadra-lang</artifactId>
-            <version>${hadra-version}</version>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>net.thevpc.nuts</groupId>
             <artifactId>nuts</artifactId>
             <version>1.2.0</version>
-            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>net.thevpc.nuts</groupId>
             <artifactId>nuts-runtime</artifactId>
             <version>1.2.0.0</version>
-            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -87,6 +81,81 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.8.1</version>
+                <executions>
+                    <execution>
+                        <id>embed-hadra-lang-artifact</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>net.thevpc.hl</groupId>
+                                    <artifactId>hadra-lang</artifactId>
+                                    <version>${project.version}</version>
+                                    <destFileName>hadra-lang-${project.version}.jar</destFileName>
+                                </artifactItem>
+                            </artifactItems>
+                            <outputDirectory>${project.build.outputDirectory}/net/hl/lsp/embedded</outputDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>net.hl.lsp.HadraLspMain</mainClass>
+                        </manifest>
+                        <manifestEntries>
+                            <Automatic-Module-Name>net.thevpc.hl.lsp</Automatic-Module-Name>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.6.2</version>
+                <executions>
+                    <execution>
+                        <id>server-all-jar</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>shade</goal>
+                        </goals>
+                        <configuration>
+                            <shadedArtifactAttached>true</shadedArtifactAttached>
+                            <shadedClassifierName>all</shadedClassifierName>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>net.hl.lsp.HadraLspMain</mainClass>
+                                </transformer>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>
