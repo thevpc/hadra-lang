@@ -104,11 +104,25 @@ public class HStage01Parser extends AbstractHStage {
     public static List<String> preprocessSourceTexts(List<String> rawTexts,
                                                      List<net.hl.compiler.parser.HDialectV1.MappedText> dialectMappings,
                                                      boolean forceV1) {
-        // `def syntax` forms and `@use syntax` packs: before anything reads the texts; the offset maps of the expansion are composed with the dialect's
+        // the dialect is decided on the texts as written (`def package` marks a file, the normalised `package` does not)
+        boolean v1 = forceV1;
+        for (String raw : rawTexts) {
+            v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
+        }
+        // the surface spellings of v1 become the ones the passes read; the offset maps are composed at the end
+        List<net.hl.compiler.parser.HDialectV1.MappedText> normMaps = new ArrayList<>();
+        List<String> normalized = new ArrayList<>();
+        for (String raw : rawTexts) {
+            net.hl.compiler.parser.HDialectV1.MappedText n = v1 && raw != null ? net.hl.compiler.parser.HDialectV1.normalize(raw)
+                    : net.hl.compiler.parser.HDialectV1.MappedText.identity(raw);
+            normMaps.add(n);
+            normalized.add(n.text);
+        }
+        rawTexts = normalized;
+        // `def syntax` forms and packs: before anything else reads the texts; the offset maps of the expansion are composed with the dialect's
         List<net.hl.compiler.parser.HDialectV1.MappedText> syntaxMaps = dialectMappings == null ? null : net.hl.compiler.parser.HSyntaxForms.expandMapped(rawTexts);
         rawTexts = syntaxMaps == null ? net.hl.compiler.parser.HSyntaxForms.expand(rawTexts) : syntaxMaps.stream().map(m -> m.text).collect(java.util.stream.Collectors.toList());
         List<String> texts = new ArrayList<>();
-        boolean v1 = forceV1;
         for (String raw : rawTexts) {
             v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
         }
@@ -118,7 +132,8 @@ public class HStage01Parser extends AbstractHStage {
             net.hl.compiler.parser.HDialectV1.MappedText mapped =
                     net.hl.compiler.parser.HDialectV1.rewriteWithMap(raw == null ? "" : raw, v1);
             if (dialectMappings != null) {
-                dialectMappings.add(syntaxMaps == null ? mapped : mapped.composeWith(syntaxMaps.get(texts.size())));
+                net.hl.compiler.parser.HDialectV1.MappedText chain = syntaxMaps == null ? mapped : mapped.composeWith(syntaxMaps.get(texts.size()));
+                dialectMappings.add(chain.composeWith(normMaps.get(texts.size())));
             }
             texts.add(mapped.text);
         }
@@ -135,12 +150,17 @@ public class HStage01Parser extends AbstractHStage {
     }
 
     private static List<String> preprocessForReport(List<String> rawTexts) {
+        boolean v1 = false;
+        for (String raw : rawTexts) {
+            v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
+        }
+        List<String> normalized = new ArrayList<>();
+        for (String raw : rawTexts) {
+            normalized.add(v1 && raw != null ? net.hl.compiler.parser.HDialectV1.normalize(raw).text : raw);
+        }
+        rawTexts = normalized;
         net.hl.compiler.parser.HDialectV1.beginProject(rawTexts);
         try {
-            boolean v1 = false;
-            for (String raw : rawTexts) {
-                v1 |= net.hl.compiler.parser.HDialectV1.isV1(raw == null ? "" : raw);
-            }
             List<String> texts = new ArrayList<>();
             for (String raw : rawTexts) {
                 texts.add(net.hl.compiler.parser.HDialectV1.rewriteWithMap(raw == null ? "" : raw, v1).text);

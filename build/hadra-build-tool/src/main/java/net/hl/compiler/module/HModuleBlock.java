@@ -202,6 +202,8 @@ public final class HModuleBlock {
     public int mavenEnd = -1;
     /** the offsets of the block in the source text: [start, end) */
     public int start = -1;
+    /** `@auto def deps`: the dependencies also apply their default environment (SPEC §13.6) */
+    public boolean autoDeps;
     public int end = -1;
 
     private static final class T {
@@ -290,12 +292,17 @@ public final class HModuleBlock {
         return out;
     }
 
+    /**
+     * The header constructs at the start of a file: `def module [coordinate] { … }`, any number of `def deps …;` / `def deps { … }` (optionally
+     * `@auto`), between them `def syntax …;` activations and the file directives, which are skipped. All of them are one block: the
+     * dependencies of the several constructs are concatenated. Null when the file starts with none of them.
+     */
     public static HModuleBlock parseHeader(String text) {
         List<T> toks = lex(text);
-        if (toks.size() < 2 || !toks.get(0).text.equals("def") || !toks.get(1).text.equals("module")) {
+        if (toks.isEmpty()) {
             return null;
         }
-        return new Reader(toks, text).read();
+        return new Reader(toks, text).readHeader();
     }
 
     private static final class Reader {
@@ -365,9 +372,88 @@ public final class HModuleBlock {
             }
         }
 
-        HModuleBlock read() {
-            HModuleBlock b = new HModuleBlock();
-            b.start = t.get(0).start;
+        boolean at(int offset, String word) {
+            return i + offset < t.size() && t.get(i + offset).text.equals(word);
+        }
+
+        /** the header constructs, see {@link HModuleBlock#parseHeader} */
+        HModuleBlock readHeader() {
+            HModuleBlock b = null;
+            boolean moduleSeen = false;
+            while (i < t.size()) {
+                int mark = i;
+                int annotationStart = -1;
+                boolean auto = false;
+                if (at(0, "@") && at(1, "auto")) {
+                    annotationStart = t.get(i).start;
+                    auto = true;
+                    i += 2;
+                }
+                if (at(0, "def") && at(1, "module")) {
+                    if (moduleSeen) {
+                        throw errorAt(t.get(i), "module block: a second `def module` in the same file");
+                    }
+                    moduleSeen = true;
+                    if (b == null) {
+                        b = new HModuleBlock();
+                        b.start = annotationStart >= 0 ? annotationStart : t.get(i).start;
+                    }
+                    readModule(b);
+                    continue;
+                }
+                if (at(0, "def") && at(1, "deps")) {
+                    if (b == null) {
+                        b = new HModuleBlock();
+                        b.start = annotationStart >= 0 ? annotationStart : t.get(i).start;
+                    }
+                    int sectionStart = t.get(i).start;
+                    next();
+                    next();
+                    if (is("{")) {
+                        next();
+                        deps(b);
+                        expect("}");
+                    } else {
+                        oneDep(b);
+                        if (is(";")) {
+                            next();
+                        }
+                    }
+                    if (auto) {
+                        b.autoDeps = true;
+                    }
+                    b.end = last.end;
+                    b.sections.add(new Section("deps", sectionStart, b.end));
+                    continue;
+                }
+                if (!auto && b != null && at(0, "def") && at(1, "syntax")) {
+                    int j = i + 2;
+                    while (j < t.size() && !t.get(j).text.equals(";") && !t.get(j).text.equals("{")) {
+                        j++;
+                    }
+                    if (j < t.size() && t.get(j).text.equals(";")) {
+                        i = j + 1;// an activation: skipped, not part of the block
+                        continue;
+                    }
+                }
+                if (!auto && b != null && at(0, "@") && (at(1, "dialect") || at(1, "locale") || at(1, "nullsafety"))) {
+                    int j = i + 2;
+                    while (j < t.size() && !t.get(j).text.equals(";")) {
+                        j++;
+                    }
+                    if (j < t.size()) {
+                        i = j + 1;
+                        continue;
+                    }
+                }
+                i = mark;
+                break;
+            }
+            return b;
+        }
+
+        /** from the {@code def} of {@code def module}: the identity and the sections */
+        void readModule(HModuleBlock b) {
             next();
             next();
             if (peek() != null && peek().kind.equals("str")) {
@@ -510,11 +596,17 @@ public final class HModuleBlock {
                 b.sections.add(new Section(section.text, sectionStart, sectionEnd));
             }
             b.end = next().end;
-            return b;
         }
 
         void deps(HModuleBlock b) {
             while (!is("}")) {
+                oneDep(b);
+            }
+        }
+
+        /** one dependency entry: a coordinate, `for` scopes, `without` exclusions; the separator that follows is consumed */
+        void oneDep(HModuleBlock b) {
+            {
                 Dep d = new Dep();
                 T coordToken = peek();
                 d.start = coordToken == null ? -1 : coordToken.start;

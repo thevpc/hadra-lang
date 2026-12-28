@@ -70,13 +70,21 @@ public final class HDialectV1 {
         while (i < t.length() && Character.isWhitespace(t.charAt(i))) {
             i++;
         }
+        if (t.startsWith("@auto", i)) {
+            i += 5;
+            while (i < t.length() && Character.isWhitespace(t.charAt(i))) {
+                i++;
+            }
+        }
         if (t.startsWith("def", i)) {
             int j = i + 3;
             while (j < t.length() && Character.isWhitespace(t.charAt(j))) {
                 j++;
             }
-            if (t.startsWith("module", j) && (j + 6 >= t.length() || !Character.isJavaIdentifierPart(t.charAt(j + 6)))) {
-                return true;
+            for (String head : new String[]{"module", "deps", "package", "import"}) {
+                if (t.startsWith(head, j) && (j + head.length() >= t.length() || !Character.isJavaIdentifierPart(t.charAt(j + head.length())))) {
+                    return true;
+                }
             }
         }
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("@dialect\\s+prelude\\s*;").matcher(t);
@@ -270,6 +278,175 @@ public final class HDialectV1 {
         return t.substring(0, start) + blank + t.substring(m + mark.length());
     }
 
+    /** the class a construction of an interface type builds, `var List<Int> xs();` (SPEC §12.8 rule 7) */
+    private static final Map<String, String> DEFAULT_IMPLEMENTATIONS = new HashMap<>();
+
+    static {
+        String[][] d = {{"Map", "HashMap"}, {"List", "ArrayList"}, {"Set", "HashSet"}, {"Collection", "ArrayList"}, {"Iterable", "ArrayList"},
+            {"Queue", "ArrayDeque"}, {"Deque", "ArrayDeque"}, {"SortedMap", "TreeMap"}, {"NavigableMap", "TreeMap"}, {"SortedSet", "TreeSet"},
+            {"NavigableSet", "TreeSet"}, {"ConcurrentMap", "java.util.concurrent.ConcurrentHashMap"}};
+        for (String[] e : d) {
+            DEFAULT_IMPLEMENTATIONS.put(e[0], e[1]);
+        }
+    }
+
+    /** the last identifier of the (possibly qualified) type name that starts at {@code from}, ignoring its type arguments */
+    private static String simpleTypeName(List<Tok> toks, int from, int to) {
+        String name = "";
+        for (int k = from; k < to; k++) {
+            Tok x = toks.get(k);
+            if (x.text.equals("<") || x.text.equals("[")) {
+                break;
+            }
+            if (x.word) {
+                name = x.text;
+            }
+        }
+        return name;
+    }
+
+    private static final Set<String> OLD_KIND_WORDS = new HashSet<>(Arrays.asList("class", "interface", "enum", "alias"));
+
+    /**
+     * The surface of Standard Dialect v1 (HL-SPEC D13 to D15) is turned into the spellings the passes below read, before anything else looks at the text:
+     * <pre>
+     * def package a.b;          =>  package a.b;
+     * type X(..) : B { }        =>  type class X(..) : B { }
+     * &#64;interface type X { }     =>  type interface X { }
+     * &#64;enum type X { }          =>  type enum X { }          (also {@code @enum type X += { … }})
+     * &#64;record type P(..)        =>  &#64;value type class P(..)
+     * type X = T;               =>  type alias X = T;       (the annotations of an alias go: it has no class)
+     * </pre>
+     * The old kind words after {@code type} are not syntax any more: they are reported as an error by the main pass.
+     */
+    public static MappedText normalize(String text) {
+        if (text == null || !(text.contains("type") || text.contains("package"))) {
+            return MappedText.identity(text);
+        }
+        List<Tok> toks = lex(text);
+        List<String[]> edits = new ArrayList<>();
+        for (int i = 0; i < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (!t.word) {
+                continue;
+            }
+            Tok prev = i > 0 ? toks.get(i - 1) : null;
+            Tok next = i + 1 < toks.size() ? toks.get(i + 1) : null;
+            if (prev != null && prev.text.equals(".")) {
+                continue;
+            }
+            if (t.text.equals("def") && next != null && next.text.equals("package") && i + 2 < toks.size() && toks.get(i + 2).word) {
+                edit(edits, t.start, next.start, "");
+                i++;
+                continue;
+            }
+            if (!t.text.equals("type") || next == null || !next.word || OLD_KIND_WORDS.contains(next.text)) {
+                continue;
+            }
+            int chain = declarationChain(toks, i);
+            if (chain < 0) {
+                continue;// `type` is an ordinary name here (`String type`, `x.type`, a parameter)
+            }
+            // alias: `type Name = Type;`
+            if (i + 2 < toks.size() && toks.get(i + 2).text.equals("=") && !(i + 3 < toks.size() && toks.get(i + 3).text.equals("="))) {
+                if (chain < i) {
+                    edit(edits, toks.get(chain).start, t.start, "");
+                }
+                edit(edits, t.start, t.end, "type alias");
+                continue;
+            }
+            String kind = "class";
+            int j = chain;
+            while (j < i) {
+                Tok a = toks.get(j);
+                if (a.text.equals("@") && j + 1 < i) {
+                    int end = j + 2;
+                    if (toks.get(j + 1).text.equals("(")) {
+                        int close = matching(toks, j + 1);
+                        end = close < 0 ? j + 2 : close + 1;
+                    } else if (end < i && toks.get(end).text.equals("(")) {
+                        int close = matching(toks, end);
+                        end = close < 0 ? end : close + 1;
+                    }
+                    String name = toks.get(j + 1).text;
+                    if (name.equals("enum") || name.equals("interface")) {
+                        kind = name;
+                        edit(edits, a.start, toks.get(end - 1).end, "");
+                    } else if (name.equals("record")) {
+                        edit(edits, a.start, toks.get(j + 1).end, "@value");
+                    }
+                    j = end;
+                } else {
+                    j++;
+                }
+            }
+            edit(edits, t.start, t.end, "type " + kind);
+        }
+        return edits.isEmpty() ? MappedText.identity(text) : applyMapped(text, edits);
+    }
+
+    /**
+     * The index of the first token of the annotations and modifiers that precede the `type` at {@code i}, or {@code i} itself when there are none; -1 when
+     * the `type` is not at the start of a declaration (it follows `;`, `{`, `}` or the start of the file, after its annotations).
+     */
+    private static int declarationChain(List<Tok> toks, int i) {
+        int j = i - 1;
+        int first = i;
+        while (j >= 0) {
+            Tok x = toks.get(j);
+            if (x.text.equals(")")) {
+                int open = j;
+                int depth = 0;
+                for (int k = j; k >= 0; k--) {
+                    if (toks.get(k).text.equals(")")) {
+                        depth++;
+                    } else if (toks.get(k).text.equals("(")) {
+                        depth--;
+                        if (depth == 0) {
+                            open = k;
+                            break;
+                        }
+                    }
+                }
+                if (open > 0 && toks.get(open - 1).text.equals("@")) {
+                    first = open - 1;
+                    j = open - 2;
+                    continue;
+                }
+                if (open > 1 && toks.get(open - 1).word && toks.get(open - 2).text.equals("@")) {
+                    first = open - 2;
+                    j = open - 3;
+                    continue;
+                }
+                return -1;
+            }
+            if (x.word && j > 0 && toks.get(j - 1).text.equals("@")) {
+                first = j - 1;
+                j -= 2;
+                continue;
+            }
+            if (x.word && MODIFIERS.contains(x.text)) {
+                first = j;
+                j--;
+                continue;
+            }
+            break;
+        }
+        if (j < 0) {
+            return first;
+        }
+        String before = toks.get(j).text;
+        return before.equals(";") || before.equals("{") || before.equals("}") ? first : -1;
+    }
+
+    /** {@link #normalize} and then the rewrite; the map goes from the rewritten text to the text the caller passed */
+    private static MappedText rewriteNormalized(String text, boolean force) {
+        boolean v1 = force || isV1(text == null ? "" : text);// on the text as written: `def package` is what marks a file, not `package`
+        MappedText norm = v1 ? normalize(text) : MappedText.identity(text);
+        MappedText m = rewriteWithMapNormalized(norm.text, v1);
+        return norm.text == text ? m : m.composeWith(norm);
+    }
+
     public static String rewrite(String text) {
         return rewriteWithMap(text).text;
     }
@@ -283,6 +460,10 @@ public final class HDialectV1 {
      * it starts with: the files of a module share a dialect.
      */
     public static MappedText rewriteWithMap(String text, boolean force) {
+        return rewriteNormalized(text, force);
+    }
+
+    private static MappedText rewriteWithMapNormalized(String text, boolean force) {
         if (!force && !isV1(text)) {
             return MappedText.identity(text);
         }
@@ -635,6 +816,11 @@ public final class HDialectV1 {
                     Tok after = typeEnd + 1 < toks.size() ? toks.get(typeEnd + 1) : null;
                     if (after != null && (after.text.equals("=") || after.text.equals("(") || after.text.equals(";") || after.text.equals(",") || after.text.equals(")"))) {
                         edit(edits, t.start, t.end, "");// `var T x ...` is `T x ...`
+                        String defaultImpl = after.text.equals("(") ? DEFAULT_IMPLEMENTATIONS.get(simpleTypeName(toks, i + 1, typeEnd)) : null;
+                        if (defaultImpl != null) {
+                            // `var Map<K, V> m();` builds the default implementation of the interface (SPEC §12.8 rule 7): `Map<K, V> m = HashMap();`
+                            edit(edits, after.start, after.end, " = " + defaultImpl + "(");
+                        }
                         // `var T a = 1, b = 2;` declares two variables of the same type: each gets its own statement
                         String typeText = text.substring(toks.get(i + 1).start, toks.get(typeEnd - 1).end);
                         int depth = 0;

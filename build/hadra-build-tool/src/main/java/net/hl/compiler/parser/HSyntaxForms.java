@@ -73,7 +73,7 @@ public final class HSyntaxForms {
         List<String> work = new ArrayList<>();
         boolean any = false;
         for (String t : texts) {
-            if (t != null && (t.contains("def syntax") || t.contains("@use syntax"))) {
+            if (t != null && (t.contains("def syntax"))) {
                 any = true;
             }
         }
@@ -101,7 +101,7 @@ public final class HSyntaxForms {
 
     // ------------------------------------------------------------------------------------------------------------ declarations
 
-    private static final Pattern USE = Pattern.compile("@use\\s+syntax\\s+(path\\s+)?\"([^\"]*)\"\\s*;");
+    private static final Pattern USE = Pattern.compile("\\bdef\\s+syntax\\s+(path\\s+)?(?:\"([^\"]*)\"|([A-Za-z_][\\w.\\-]*))\\s*;");
 
     /** reads (and blanks) the `def syntax` declarations and `@use syntax` lines of a text */
     private static String collect(String text, List<Form> forms, Set<String> loaded) {
@@ -111,9 +111,10 @@ public final class HSyntaxForms {
         List<String> packs = new ArrayList<>();
         while (u.find()) {
             uses.add(new int[]{u.start(), u.end()});
-            String key = (u.group(1) != null ? "path:" : "pack:") + u.group(2);
+            String packName = u.group(2) != null ? u.group(2) : u.group(3);
+            String key = (u.group(1) != null ? "path:" : "pack:") + packName;
             if (loaded.add(key)) {
-                packs.add(loadPack(u.group(1) != null, u.group(2)));
+                packs.add(loadPack(u.group(1) != null, packName));
             }
         }
         for (String pack : packs) {
@@ -263,7 +264,7 @@ public final class HSyntaxForms {
             if (isPath) {
                 Path dir = Paths.get(name);
                 if (!Files.isDirectory(dir)) {
-                    throw new IllegalStateException("HL-E-SYNTAX-PACK: `@use syntax path \"" + name + "\"` is not a folder");
+                    throw new IllegalStateException("HL-E-SYNTAX-PACK: `def syntax path \"" + name + "\";` is not a folder");
                 }
                 StringBuilder sb = new StringBuilder();
                 List<Path> files = new ArrayList<>();
