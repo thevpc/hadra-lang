@@ -131,7 +131,7 @@ Lexing rules:
 ## 2. Compilation unit
 
 ```
-CompilationUnit ::= { DepsDecl } { SyntaxDecl | Directive } [ PackageDecl ] { ImportDecl | ExportDecl } { Member | Statement }
+CompilationUnit ::= { DepsDecl } { SyntaxDecl | Directive } [ PackageDecl ] { ImportDecl | ImportDef } { Member | Statement }
 ```
 
 A file may mix members and top-level statements (script mode); initialisation order is textual
@@ -156,10 +156,10 @@ ForScope    ::= 'for' Identifier { Identifier }        (* compile | test | optio
 ```
 PackageDecl ::= 'def' 'package' QualifiedName ';'          (* `package` is a kind word after `def`, not a keyword *)
 ImportDecl  ::= 'import' ImportTarget [ 'as' Identifier ] ';'
-ImportTarget ::= QualifiedName '.' '*'                              (* tier 1 of a package *)
-              | QualifiedName '.' '@' ( Identifier | '(' Identifier { Identifier } ')' )   (* kinds of a package, §13.6 *)
+ImportTarget ::= QualifiedName '.' '*'                              (* everything a package exposes, own members and exports *)
+              | QualifiedName '.' '@' ( Identifier | '(' Identifier { Identifier } ')' )   (* the listed kinds of a package: `types`, `factory`, `implicit`, …, §13.6 *)
               | QualifiedName                                        (* one name *)
-ExportDecl  ::= { Annotation } 'def' 'export' ImportTarget ';'        ⟨ proposed, SPEC OD-33 ⟩
+ImportDef   ::= 'def' 'import' ImportTarget ';'     ⟨ in a package or module file: applied to whoever imports the package, or opts in with `@auto def deps` (SPEC §13.6) ⟩
 SyntaxDecl  ::= { Annotation } 'def' 'syntax' ( QualifiedName | StringLit | 'path' StringLit ) ( ';' | '{' … '}' )   ⟨ activation has no body ⟩
 QualifiedName ::= Identifier { '.' Identifier }
 ```
@@ -174,7 +174,7 @@ kernel parses it before extensions are loaded (like the directives of §2.1), so
 first in the file; a `def module` anywhere else is an error.
 
 ```
-CompilationUnit ::= [ ModuleDef ] { DepsDecl } { SyntaxDecl | Directive } [ PackageDecl ] { ImportDecl | ExportDecl } { Member | Statement }
+CompilationUnit ::= [ ModuleDef ] { DepsDecl } { SyntaxDecl | Directive } [ PackageDecl ] { ImportDecl | ImportDef } { Member | Statement }
                     (* header constructs come first, in this order; `def deps` may appear in any file (merged) *)
 
 ModuleDef     ::= 'def' 'module' [ Coordinate ] '{' { ModuleSection } '}'
@@ -199,7 +199,7 @@ MavenSec      ::= 'maven' '{' TextBlock '}'
 
 - `DepsDecl` is sugar for a module fragment `def module { deps { … } }` (DESIGN D20: per-file, unioned,
   conflicts are errors); it is a header construct like `ModuleDef`, any number per file, before the body.
-  `@auto` on it also activates the dependency's `@auto` entries (SPEC §13.6) ⟨ proposed ⟩:
+  `@auto` on it also applies the dependency module's `def import`/`def syntax` (SPEC §13.6) ⟨ proposed ⟩:
   ```
   DepsDecl ::= { Annotation } 'def' 'deps' ( Coordinate [ ForScope ] { 'without' StringLit } | '{' DepsEntries '}' ) [ ';' ]
   ```
@@ -246,7 +246,7 @@ Annotations come **before** the head: `@value type Money`, `@override fun toStri
 @static @final @abstract @synchronized @volatile @transient @native @implicit @override`; Java's
 `@Override` is the same annotation as `@override`). There are no bare modifier keywords.
 `@override` is optional and, when present, makes it an error if nothing is overridden
-(`HL-E-NOT-OVERRIDE`). The prelude also defines `@open @value @template @export @const @readonly
+(`HL-E-NOT-OVERRIDE`). The prelude also defines `@open @value @template @const @readonly
 @immutable @static`.
 
 Immutability is a family of annotations; `val` does not exist, and `var` means "variable

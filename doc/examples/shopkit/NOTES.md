@@ -24,7 +24,7 @@ file lists what the spec could not answer, and it is still the list to read.
 | String interpolation with nested quotes | `Order.describe` |
 | Prefixed literal | `d"2026-12-23"` |
 | Template with a static type parameter, a value parameter with lexicon default, name splicing, `\for` / `\if` over `E.fields` | `Repo` |
-| `def lexicon … +=` (append-only), `@export type X = …` instance alias | `def lexicon plural`, `CustomerRepo` |
+| `def lexicon … +=` (append-only), `type X = Repo<T>` instance alias | `def lexicon plural`, `CustomerRepo` |
 | All-static template with value parameter and fixed-size array declarator | `Window` |
 | Mixed erased/static parameters | `Cache<K, V, Int Size>` |
 | Receiver lambdas, trailing lambdas, DSL | `ReportBuilder`, `report`, `main` |
@@ -100,7 +100,7 @@ found three real problems, now fixed in the example, and three open gaps:
   Java library types.
 - Fixed: `Plain must not use dynamic` was violated by `readProperty`; the example now carries a
   counted `@allow(…)` waiver with a reason and an expiry.
-- Fixed: an `@export type X = …` alias is not a class, so roles select the instance class; instances are
+- Fixed: a `type X = Repo<T>` alias is not a class, so roles select the instance class; instances are
   matched by the template's name (§12.5).
 - Gap 16: top-level functions and values have no class, so their role is unspecified (proposed:
   the implicit file class).

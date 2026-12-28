@@ -146,9 +146,9 @@ type Order(String id, @final Customer customer) : Entity(id) {
 
 def lexicon plural += ["Person": "People"];                   // append-only; the same pair again would be a no-op
 
-@export type CustomerRepo = Repo<Customer>;             // stable Java name for the instance
-@export type ProductRepo  = Repo<Product>;
-@export type PersonRepo   = Repo<Person>;
+type CustomerRepo = Repo<Customer>;                    // alias of a template instance: names the generated class (stable Java name)
+type ProductRepo  = Repo<Product>;
+type PersonRepo   = Repo<Person>;
 
 @template type Window<T, Int N> {                       // all-static: T unboxed, N a constant
     @private var T[N] buf;                                    // a dimension is legal on a var declarator

@@ -573,8 +573,8 @@ invoked. The same module builds the same way from any directory.
   origin (workspace or repository), hashes, and how each version was chosen.
 - `META-INF/hl/module.tson` inside the jar — identity, resolved props, resolved deps
   and versions, available to code through a built-in accessor.
-- `META-INF/hl/index.tson` — packages and types, `def export` / `@auto` entries, syntax classes, and
-  tier-2 declarations (SPEC §13.6 rule 8); derived data used for resolution and tooling.
+- `META-INF/hl/index.tson` — packages and types, `def import` / `def syntax` entries, syntax classes, and
+  resolution-changing declarations (SPEC §13.6 rule 8); derived data used for resolution and tooling.
 - Aggregators emit a merged workspace SBOM.
 
 ### 7.1 Commands

@@ -116,8 +116,8 @@ resolution in design decisions.
   or a reference is decided by the compiler from context (§12.6, OD-28).
 
 - **D15 — Header constructs are `def` forms.** Module identity, dependencies,
-  syntax, package and exports are `def module`, `def deps`, `def syntax`,
-  `def package` and `def export` (kind words after `def`, so they remain legal
+  syntax, package and implicit imports are `def module`, `def deps`, `def syntax`,
+  `def package` and `def import` (kind words after `def`, so they remain legal
   names elsewhere). There is no `package` keyword.
   Activation of a dependency's default environment is opt-in and visible:
   `@auto def deps "…";` (§13.6).
@@ -309,7 +309,7 @@ A single compilation unit MUST be able to contain, in any practical order:
 
 1. module identity (`def module`, optional) and package (`def package`),
 2. dependency declarations (`def deps`) and syntax extensions (`def syntax`),
-3. imports and exports (`import`, `def export`),
+3. imports (`import`, and `def import` for what a package or module brings along),
 4. type/model declarations,
 5. service declarations/providers,
 6. functions and construct/extension declarations,
@@ -326,7 +326,7 @@ grammar** MUST be recognized before extensions are loaded. It covers at minimum:
 - syntax activation: `def syntax`,
 - file directives (`@dialect`, `@locale`, `@nullsafety`),
 - package and imports/exports needed for preprocessing/extension resolution
-  (`def package`, `import`, `def export`).
+  (`def package`, `import`, `def import`).
 
 Order: `def module`, `def deps`, `def syntax`/directives, `def package`,
 imports/exports, then the body. Dependencies are resolved first, then `@auto`
@@ -452,7 +452,7 @@ and project packaging. The exact syntax and lifecycle semantics are open
 
 At minimum the kernel represents/generically parses:
 
-1. compilation-unit header constructs (`def module`, `def deps`, `def syntax`, `def package`, `import`, `def export`) and directives,
+1. compilation-unit header constructs (`def module`, `def deps`, `def syntax`, `def package`, `import`, `def import`) and directives,
 2. annotations/decorators (`@name` with optional arguments),
 3. declarations: named declarations with type/name/parameters/body/initializer,
 4. constructor-call declarations (`Type name(args)` — e.g. `param p();`),
@@ -887,10 +887,13 @@ primitive names and no explicit boxed/unboxed pair.
    `List<Int!>` and `List<Int?>` are **errors** (the suffix carries no meaning
    there). This is a temporary restriction pending a JVM distinction between
    value and reference type arguments (Valhalla); it MAY be relaxed later
-   without breaking valid programs. This concerns Java-style generics.
-   `@template` instances (HL-DIALECT-V1-DECISIONS §8, e.g. `Vec<Int!, 3>` storing
-   `int` fields) are a separate mechanism expanded before parsing; reconciling the
-   two is open (OD-28).
+   without breaking valid programs. This concerns Java-style generics, whose type arguments are erased references.
+   **`@template` instances are exempt `[DECIDED]`:** a concrete class is generated
+   per instance (HL-DIALECT-V1-DECISIONS §8), so `Vec<Int!, 3>` is legal and
+   stores `int` fields/arrays. Inside a template instance a plain `Int` argument
+   follows the same representation rule as everywhere (primitive when non-null
+   and eligible, `Int?` boxed), so `Vec<Int, 3>` and `Vec<Int!, 3>` generate the
+   same primitive class (`Int!` is the explicit spelling).
 4. **Arrays** of a value type (`Int[]`) use the primitive array where the element
    type is non-null, per rule 2; `Int?[]` is an array of references.
 5. **Java interop.** Java `int` maps to `Int`, `Integer` to `Int?`; overload
@@ -918,7 +921,14 @@ primitive names and no explicit boxed/unboxed pair.
 3. **Aliases and unions** use `=`: `type Id = Int | String;`. `is` is not a
    declaration token; it remains a contextual word in type tests/patterns
    (`x is T`, `case is T v:`). `type A(...)` (constructor parameters) and
-   `type A = …` (alias) are distinguished by the token after the name.
+   `type A = …` (alias) are distinguished by the token after the name. An alias
+   of a `@template` instance (`type CustomerRepo = Repo<Customer>;`) **names the
+   generated class** (a stable Java name); one instance has one generated class, so
+   a second alias of it in the same module is only another name (diagnostic if it
+   would imply a different Java name). Any other alias (unions, plain types) is
+   compile-time only and produces no Java artifact. An alias of a template
+   instance is therefore Java-visible; `@private type X = …` keeps it internal.
+   There is no `@export` annotation for this.
 4. **Multi-artifact kinds `[PROPOSED]`.** A kind may lower one declaration to
    more than one artifact. The motivating case is a service: members without a
    body form the contract (an interface), members with a body form the default
@@ -973,7 +983,13 @@ primitive names and no explicit boxed/unboxed pair.
    var Double x { get -> .!x;  set -> .!x = value; }   // custom, explicit backing access
    var Double r = 0 { set { check(value >= 0); .!r = value; } }
    ```
-   `set` without `get` is an error.
+   `set` without `get` is an error. A property may have **several setters**,
+   which are methods: `set { … }` is the canonical one (parameter of the
+   property's type, the bean-compatible one) and typed setters are extra
+   overloads, `set(Int v) { … }`, `set(String s) { … }`. An assignment `p = v`
+   is a call `p.set(v)` resolved with the phases of §13.7, so a setter that
+   accepts `v` in an earlier phase beats a declared conversion to the canonical
+   type (setters have more context than converters).
 3. **Raw field access:** `item.!name` reads or writes the backing field and
    bypasses the accessors, the same way `item.?name` bypasses static checking
    (§12.3). Inside the type, `.!name` with nothing before the dot means
@@ -987,8 +1003,17 @@ primitive names and no explicit boxed/unboxed pair.
    (private accessors), `@final var`.
 5. **Hot-path/interop:** `@field var Double x;` declares a plain JVM field with no
    accessors (no property semantics, no `.!` needed).
-6. **Java interop:** Java `getX/setX/isX` pairs are seen as property `x`; HL
-   properties generate `getX/setX` (`isX` for `Bool`).
+6. **Java interop and shapes `[PROPOSED]`:** Java `getX/setX/isX` pairs are seen as
+   property `x`. For Java, a property can take three shapes: **bean**
+   (`getX/setX`, `isX` for `Bool`), **record** (accessor `x()`, no setter, canonical
+   constructor) and **builder** (fluent `x(v)` on a generated builder). The shape
+   of a type is implicit when unambiguous (a plain `type` is a bean, `@record type`
+   a record). When several setters could be the Java one, the **bean setter** is
+   the one whose parameter type equals the property type (the canonical `set`);
+   if none or several qualify, it is chosen by annotation (`@bean set(…)`), and
+   the other overloads are ordinary extra methods. A shape that cannot be
+   resolved implicitly or by annotation is an error. Annotation names
+   (`@bean`, `@builder`) are open.
 7. **Primary-constructor parameters** prefixed with `var` are properties
    (DECISIONS 11.3).
 
@@ -1059,45 +1084,59 @@ hatch.
 
 1. **Allowed forms (only these):**
    ```hl
-   import a.b.*;                       // tier 1 of package a.b
-   import a.b.@(factory implicit);     // selected kinds of package a.b
+   import a.b.*;                       // everything package a.b exposes: its own members and its exports
+   import a.b.@(types);                // only the selected kinds of package a.b
+   import a.b.@(factory implicit);
    import a.b.Apple.of;                // one name (extreme case)
    import a.b.MyPackage.*;             // a package's exports (rule 4)
    ```
    Package imports are **not transitive** (child packages are not included);
    there is no `..` and no `**`.
-2. **Two tiers.** Tier 1 adds names (types, plain functions, extension
-   methods) and comes with `*`. Tier 2 changes the resolution of existing syntax
-   (factories, implicit conversions, operators) and is activated only by a kind
-   selector `@(…)`, a name, or an export, so a wildcard cannot silently change
-   what `Apple a(2)` means.
+2. **`*` activates everything `[DECIDED]`.** `import a.b.*;` activates all
+   that `a.b` exposes: types, functions, extension methods, factories, implicit
+   conversions, operators, and the imports `a.b` defines with `def import`. The
+   selector `@(…)` narrows it. Its items are **any annotation**, with or without
+   parameters as in Java (`factory`, `implicit`, `role("admin")`, a library's own),
+   plus the built-in categories `types`, `functions`, `variables` (the heads
+   `type`, `fun`, `var`). Typical narrowing is rare, e.g. `import a.b.@(types);` to get
+   the types and none of the factories or conversions. *Consequence:* a wildcard
+   can change what an existing call means (a newly exported factory wins over a
+   constructor, §12.8) when a library is upgraded. Mitigations: the jar index
+   lists the resolution-changing declarations (rule 8) so tools can diff versions; `hl check` reports
+   every call whose resolution is decided by a factory, implicit conversion or
+   operator, and which import brought it; equal-cost conflicts stay errors (rule 6).
 3. **Same package:** declarations of the importing file's own package are in
    scope without an import; a type's own factories come with the type.
-4. **Exports (no separate "bundle" concept) `[PROPOSED]`.** A package
-   publishes a curated surface with `def export` declarations, which may appear
-   in any file of the package and are merged:
+4. **`def import` in a package `[PROPOSED]`.** A package can define imports and
+   syntax that come with it, without the importer writing them. They are
+   declared in the package's definition file, `package.hl` (the counterpart of
+   Java's `package-info.java`), placed in the package directory; a package has at
+   most one such file `[DECIDED]`:
    ```hl
    def package a.b.MyPackage;            // may hold no types at all
-   def export a.b.*;
-   def export a.b.@(factory implicit);
-   def export c.d.AnotherPackage.*;      // re-export another package's surface
+   def import a.b.*;
+   def import a.b.@(factory implicit);
+   def import c.d.AnotherPackage.*;
    def syntax mathlib.syntax;            // understood by the precompiler
    ```
-   `import a.b.MyPackage.*;` then activates `MyPackage`'s own tier-1 members
-   plus its tier-1 exports; tier-2 exports are activated by the kind selector
-   on the same package, `import a.b.MyPackage.@(factory implicit);` (the
-   selector filters whatever the package exposes, own and exported). Exports
-   are transitive only through other `def export` entries, never implicitly;
-   cycles are an error, activation is idempotent.
-5. **Auto environment `[PROPOSED]`.** Entries marked `@auto` (`@auto def export …;`,
-   `@auto def syntax …;`) form the library's default environment. It is never
+   `import a.b.MyPackage.*;` activates `MyPackage`'s own members, the imports it
+   defines, and loads its syntax. A selector import
+   (`import a.b.MyPackage.@(types);`) filters own members and defined imports
+   and does not load syntax. A file's own plain `import` is scoped to that file
+   and never leaks; only `def import` is carried to importers. Chains go through
+   other packages' `def import`; cycles are an error; activation is idempotent.
+   (There is no `def export`.)
+5. **Module default environment `[PROPOSED]`.** The same two forms in the file
+   that holds the module's `def module` (`module.hl`, or the single file of a
+   single-file project) define the module's default environment. It is never
    activated by classpath presence: a consumer opts in on the dependency,
-   `@auto def deps "g:a#1.0";`, which adds the dependency **and** activates
-   the library's `@auto` entries (an error if there are none). Transitive
-   dependencies never activate. `hl check` lists every activated entry. The
-   language prelude is the `@auto` environment of the stdlib. Header order:
-   dependencies are resolved first, then `@auto` entries (which may load
-   syntax), then the file body is parsed.
+   `@auto def deps "g:a#1.0";`, which adds the dependency **and** applies the
+   module's `def import` / `def syntax` definitions to the consumer's files (an
+   error if the module defines none). `@auto` exists only on `def deps`.
+   Transitive dependencies never activate. `hl check` lists every activated
+   entry. The language prelude is the default environment of the stdlib module.
+   Header order: dependencies are resolved first, then the defined imports and
+   syntax, then the file body is parsed.
    ```hl
    @auto def deps "com.example:my-math-lib#1.0";       // whole script header
    println(sin(2π));
@@ -1121,13 +1160,13 @@ hatch.
    block (no new word); file-level imports apply to the file.
 8. **Jar index `[PROPOSED]`.** The compiler lists the contents of the jar as part
    of compilation, in `META-INF/hl/index.tson` beside `module.tson`: packages and
-   their types (with kind annotations), `def export` entries, `@auto` entries,
-   syntax classes (name → class), and tier-2 declarations (factories, implicit
+   their types (with kind annotations), `def import` and `def syntax` entries (per package and per module),
+   syntax classes (name → class), and resolution-changing declarations (factories, implicit
    conversions, operators, extension methods: owner, signature, annotations).
    It is derived data (class files stay authoritative; a jar without an index,
    such as a plain Java library, is scanned) and lets imports, `def syntax`,
-   `@auto` and tooling resolve without scanning classes.
-9. **Java modules (JPMS) `[PROPOSED: OD-34]`.** `def export` is **not** JPMS
+   `@auto def deps` and tooling resolve without scanning classes.
+9. **Java modules (JPMS) `[PROPOSED: OD-34]`.** `def import` is **not** JPMS
    `exports`: the former selects what an import activates at compile time
    (finer than packages: kinds, names), the latter makes a package accessible
    across modules at run time. They are independent and both may exist. Rules:
@@ -1150,9 +1189,32 @@ hatch.
      MUST respect it (a type in a non-exported package is not importable:
      diagnostic "package not exported"); the jar index (rule 8) is read in
      addition and never replaces it.
-10. **Open:** whether `@auto` is the right name (alternatives `@wired`,
-   `@default`); exact selector grammar `@(a b)` vs `@a`; whether
-   `def export` of a tier-2 selector is activated by `import p.*`.
+10. **Name `[DECIDED]`:** `@auto`, used only on `def deps` (not `@implicit`, which
+    marks conversions).
+    **Open:** exact selector grammar `@(a b)` vs `@a`, and how annotation
+    parameters are matched (exact value or pattern).
+
+### 13.7 Conversion resolution `[DECIDED]`
+
+Applies to method/constructor/setter calls and to assignments (a property
+assignment is a call to its setters, §12.9).
+
+1. **Phases.** Candidates are tried phase by phase and the **earliest phase that
+   has a match wins**: (1) exact type and subtype; (2) widening (numeric);
+   (3) declared conversions (`@implicit` factories, `@implicit fun this`) that are
+   in scope (imported, §13.6).
+2. **No chains.** At most one declared conversion per argument; `A→B→C` through
+   two conversions is never applied. A widening of the source before the
+   conversion is not a chain.
+3. **Specificity.** Within a phase the candidate with the most specific source
+   type wins. Cost classes (§13.4) never decide; they are reported. Two equally
+   specific candidates are an ambiguity error, resolved by the caller with an
+   explicit cast or conversion call.
+4. **Explicit wins.** An explicit cast or conversion call is never overridden by
+   an implicit one. Lenient forms (`T?`-returning conversion) yield null instead
+   of an error.
+5. **Setters before converters** follows from rule 1: setter overloads are
+   candidates in phases 1 and 2, declared conversions only in phase 3.
 
 ---
 
@@ -1490,12 +1552,12 @@ Status values: **Open**, **Proposed**, **Tentative**.
 | OD-04 | Extension definition language | Open | Declarative grammar schema vs Java/Jeep SPI vs HL-authored definitions; bootstrapping/order |
 | OD-05 | Grammar delta conflict/scoping rules | Open | Need exact precedence and diagnostics for add/overload/replace/undefine and per-file/block scopes |
 | OD-06 | CST node/payload versioning | Open | Extension-specific payload schema and opaque fallback |
-| OD-07 | Single-file project/dependency/services syntax | Partly decided | Header constructs `def module`/`def deps`/`def syntax`/`def package`/`def export` (D15, §5.3, GRAMMAR §2); open: service declaration semantics, exact `def syntax` body grammar |
+| OD-07 | Single-file project/dependency/services syntax | Partly decided | Header constructs `def module`/`def deps`/`def syntax`/`def package`/`def import` (D15, §5.3, GRAMMAR §2); open: service declaration semantics, exact `def syntax` body grammar |
 | OD-08 | Main vs top-level script semantics | Open | Allowed together? Initialization ordering |
 | OD-09 | Optional semicolon/grammar unambiguity | Open | Standard dialect policy |
 | OD-10 | Nullability model (`T?`/flow/annotations) | Partly decided | Suffixes `T?`/`T!`/`T` and reference-only type arguments decided (§12.6, OD-28); open: default for unsuffixed `T`, flow typing, null-safe operators, Java interop |
 | OD-11 | Dynamic syntax/type API | Open | Exact syntax for unchecked access/calls/casts and dynamic type |
-| OD-12 | Open conversion declaration/resolution details | Open | Structural vs nominal, qualifiers, coherence, extension scope; decided so far (§12.8): `@implicit` factories/constructors are the declared conversions; open: ordering/cost among several candidates |
+| OD-12 | Open conversion declaration/resolution details | Partly decided | Resolution phases, no chains, specificity, ties (§13.7) and declared conversions (`@implicit`, §12.8) decided. Open: structural vs nominal, qualifiers, coherence, extension scope |
 | OD-13 | Contextual parameter syntax/declaration | Open | Annotation vs keyword vs type/construct parameter kind |
 | OD-14 | Static binding declaration mechanism | Open | Annotations/module blocks/services/config files |
 | OD-15 | Runtime context scope syntax | Open | `with`/scope blocks, provider registration, thread propagation API |
@@ -1513,11 +1575,12 @@ Status values: **Open**, **Proposed**, **Tentative**.
 | OD-27 | `type` as the only type-declaration keyword | **Decided** (D13); details open | `type X(...) {…}` = class; kinds are annotations (`@enum`, `@interface`, `@record`, `@service`…); alias is `type X = A\|B;` (no `is`; `is` stays a contextual type-test word); `class` keyword removed. Open: how a kind annotation selects the body grammar (enum constants), qualified names (`type a.b.C`), multi-artifact kinds (see §12.7) |
 | OD-28 | Capitalised value types, no primitives | **Decided** (D14, §12.6); details open | Only `Int`, `Long`, `Double`, `Bool`, `String`, `Object`, … ; representation inferred; type arguments always references (`List<Int!>`/`List<Int?>` rejected). Open: spelling of the full numeric family (`Int8…Int128`, `UInt*`, `Decimal`, `BigInt`), array allocation syntax, exact primitive-eligibility rules |
 | OD-29 | Multi-artifact type kinds | Proposed | A kind (e.g. `@service type`) may produce several artifacts from one declaration: a contract (interface) plus a default implementation used when no other is bound (§12.6) |
-| OD-30 | Property syntax | **Proposed** (§12.9) | A plain `var` member is a property (auto accessors); computed/custom accessors `get`/`set`; backing field has the property's name, reached by `x.!name` (raw field access); `@field` = no accessors. Open: `@lazy`, typed setters vs conversions (OD-12), Java bean mapping details |
+| OD-30 | Property syntax | **Proposed** (§12.9) | A plain `var` member is a property (auto accessors); computed/custom accessors `get`/`set`, several typed setters resolved as overloads (§13.7); backing field has the property's name, reached by `.!x`; `@field` = no accessors. Open: Java bean mapping details |
 | OD-31 | Default visibility | Partly decided | Plain `var` members are properties with public accessors and a private backing field (§12.9), so no raw public fields; `@private def package p;` hides a package from other modules (§13.6 rule 9). Open: default visibility of types/functions, package-private, constructor visibility |
 | OD-32 | Constructors | **Decided** (§12.8) | Primary constructor plus `fun this(…)` constructors (DECISIONS 11.5); no `init`/`constructor` keyword. `T name(args)` = constructors plus **imported** factories, factory wins; `@factory fun T of(…)`; `@implicit fun T of(…)` also converts implicitly (§13); `new` is only the anonymous subclass |
-| OD-33 | Import model | Proposed (§13.6) | Package-first imports `a.b.*`, `a.b.@(kinds)`, `a.b.T.name`; `def export` re-exports (no bundle concept); tier 1/tier 2 split; non-transitive; `@auto` environment activated only by `@auto def deps` on the consumer's dependency; `def syntax` activates syntax; block-scoped plain `import`; jar index `META-INF/hl/index.tson`. Open: `@auto` name, tier-2 exports via `import p.*` |
-| OD-34 | JPMS (Java 9 modules) interop | Proposed (§13.6 rule 9) | Opt-in `module-info` generation (`requires`/`exports`/`opens`/`provides` from HL metadata), multi-release jar for old targets, `Automatic-Module-Name` by default; reading dependencies' `module-info`; `def export` ≠ JPMS `exports`. `@private def package` hides a package (default: exported); `requires`/`opens`/`provides` to be declared later in the module block. Open: exact module-block syntax, `opens` policy |
+| OD-33 | Import model | Proposed (§13.6) | Package-first imports `a.b.*`, `a.b.@(kinds)`, `a.b.T.name`; `def import`/`def syntax` in a package or module file (no `def export`, no bundle concept); non-transitive; module default environment activated only by `@auto def deps` on the consumer's dependency; `def syntax` activates syntax; block-scoped plain `import`; jar index `META-INF/hl/index.tson`. `import p.*` activates everything including re-exports, narrowed by `@(kinds)`. Open: selector grammar, parameter matching |
+| OD-34 | JPMS (Java 9 modules) interop | Proposed (§13.6 rule 9) | Opt-in `module-info` generation (`requires`/`exports`/`opens`/`provides` from HL metadata), multi-release jar for old targets, `Automatic-Module-Name` by default; reading dependencies' `module-info`; `def import` ≠ JPMS `exports`. `@private def package` hides a package (default: exported); `requires`/`opens`/`provides` to be declared later in the module block. Open: exact module-block syntax, `opens` policy |
+| OD-35 | Declaration-transforming annotations | Open (direction decided) | Library annotations (e.g. a stdlib `@lazy`, `@memoized`) **rewrite** the annotated declaration at binding/lowering: they may add members, change the declared type and the generated fields; no proxy/wrapper approach (a proxy cannot change the type and needs an interface plus bytecode weaving). The CST/source stays unchanged (INV-2) and diagnostics map back to the original span. Laziness is deliberately not a language feature. Open: the hook API (relation to `@construct`/`@inline`, OD-22; D3/D4) |
 
 ---
 

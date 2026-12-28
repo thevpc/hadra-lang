@@ -285,9 +285,10 @@ The call site is identical (`Box<String>`, `Vec<Int, 3>`); the declaration decid
    the consuming compilation unit. Identical instance names across jars carry identical bytes
    (same hash inputs), so duplicate classes on a class path are harmless; a different compiler
    version produces a different name, never a silent mismatch.
-10. **Java interop.** Java sees an instance only through an explicit export:
-    `@export type Vec3i = Vec<Int!, 3>;` generates `Vec3i` with a stable Java name. Unexported
-    instances have hashed names and are internal.
+10. **Java interop.** Java sees an instance only through an alias:
+    `type Vec3i = Vec<Int!, 3>;` generates `Vec3i` with a stable Java name (an alias of a template
+    instance always names the generated class; `@private type Vec3i = …` keeps it internal).
+    Instances without an alias have hashed names and are internal. There is no `@export` annotation for this.
 11. **Limits (SPEC §21).** Per-template instance count, instantiation depth and expansion size
     are bounded by compiler settings with deterministic diagnostics.
 12. **Generics inside templates and the reverse** both work: `Vec<List<String>, 3>` is legal
