@@ -89,4 +89,18 @@ public class TestCommandLineRun {
         Assertions.assertTrue(p.isSuccessful());
         Assertions.assertTrue(out[0].contains("n=2") && out[0].contains("alpha") && out[0].contains("b c"), "got: " + out[0]);
     }
+
+    @Test
+    public void aModuleFolderWithPackagesRuns() throws Exception {
+        Path dir = Files.createTempDirectory("hl-cli-module");
+        Files.writeString(dir.resolve("module.hl"), "def module \"com.example:shop#1.0.0\" {\n}\n");
+        Path model = Files.createDirectories(dir.resolve("src/main/hl/shop/model"));
+        Path app = Files.createDirectories(dir.resolve("src/main/hl/shop/app"));
+        Files.writeString(model.resolve("Item.hl"), "@dialect prelude;\npackage shop.model;\n@immutable type class Item(String name, Int qty, Double price) {\n  fun Double total() -> qty * price;\n}\n");
+        Files.writeString(app.resolve("Main.hl"), "@dialect prelude;\npackage shop.app;\nimport shop.model.*;\nfun void main(String[] args) {\n  println(\"total=\" + Item(\"pen\", 3, 1.5).total() + \" args=\" + args.length);\n}\n");
+        String[] out = new String[1];
+        HProject p = run(out, java.util.Arrays.asList("x"), dir);
+        Assertions.assertTrue(p.isSuccessful(), "a module folder must compile");
+        Assertions.assertTrue(out[0].contains("total=4.5 args=1"), "got: " + out[0]);
+    }
 }
