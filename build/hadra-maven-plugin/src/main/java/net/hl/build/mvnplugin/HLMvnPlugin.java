@@ -2,6 +2,7 @@ package net.hl.build.mvnplugin;
 
 import net.hl.compiler.HL;
 import net.hl.compiler.core.HProject;
+import net.thevpc.nuts.Nuts;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.BuildPluginManager;
@@ -71,6 +72,9 @@ public class HLMvnPlugin extends AbstractMojo {
 
     public void execute()
             throws MojoExecutionException {
+        Nuts.require("--offline", "--skip-welcome", "--!progress", "--color=never", "--yes",
+                "--!init-platforms", "--!init-scripts", "--!init-launchers", "--!switch",
+                "--desktop-launcher=unsupported", "--menu-launcher=unsupported", "--user-launcher=unsupported");
         List<String> compileClasspathElements = new ArrayList<>();
         try {
             compileClasspathElements = project.getCompileClasspathElements();
