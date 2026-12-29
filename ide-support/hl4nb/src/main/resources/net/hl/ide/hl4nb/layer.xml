@@ -2,7 +2,7 @@
 <!DOCTYPE filesystem PUBLIC "-//NetBeans//DTD Filesystem 1.2//EN" "http://www.netbeans.org/dtds/filesystem-1_2.dtd">
 <filesystem>
     <folder name="Templates">
-        <folder name="HadraLang">
+        <folder name="Hadra">
             <file name="HLNewClass.hl" url="HLNewClass.hl">
                 <attr name="displayName" bundlevalue="net.hl.ide.hl4nb.Bundle#Templates/Other/HLNewClass.hl"/>
                 <attr name="template" boolvalue="true"/>
@@ -54,6 +54,17 @@
                     <attr name="instanceClass" stringvalue="net.hl.ide.hl4nb.HLnbLanguageServerProvider"/>
                     <attr name="instanceOf" stringvalue="org.netbeans.modules.lsp.client.spi.LanguageServerProvider"/>
                 </file>
+                <folder name="Popup">
+                    <!-- Refactor > Rename: the NetBeans LSP client implements it with textDocument/rename -->
+                    <file name="RenameAction.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Refactoring/org-netbeans-modules-refactoring-api-ui-RenameAction.instance"/>
+                        <attr name="position" intvalue="1300"/>
+                    </file>
+                    <file name="WhereUsedAction.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Refactoring/org-netbeans-modules-refactoring-api-ui-WhereUsedAction.instance"/>
+                        <attr name="position" intvalue="1400"/>
+                    </file>
+                </folder>
                 <file name="hl.tmLanguage.json" url="nbresloc:/net/hl/ide/hl4nb/hl.tmLanguage.json">
                     <attr name="textmate-grammar" stringvalue="source.hl"/>
                 </file>

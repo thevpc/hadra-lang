@@ -88,12 +88,12 @@
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-core-multiview</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-lsp-client</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-refactoring-api</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-platform</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-project-ui</artifactId><version>${nb-version}</version></dependency>
 
         <!-- project integration (maven) -->
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectapi</artifactId><version>${nb-version}</version></dependency>
-        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-libs-asm</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-projectuiapi-base</artifactId><version>${nb-version}</version></dependency>
         <dependency>
             <groupId>org.netbeans.modules</groupId>

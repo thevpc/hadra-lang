@@ -68,11 +68,11 @@ public class HLnbTemplateTest {
                         assertNotNull(block, "module template must be a valid v1 module header");
                     } else if ("src/main/hl/Main.hl".equals(entry.getName())) {
                         foundMain = true;
-                        assertTrue(text.contains("package __PACKAGE_NAME__;"), text);
+                        assertFalse(text.contains("package"), "the package is the folder: no package line needed\n" + text);
                         assertTrue(text.contains("fun Void main(String[] args)"), text);
                         assertFalse(text.contains("fun void"), text);
                         assertFalse(text.startsWith("package com.example:"), text);
-                        String generated = text.replace("__PACKAGE_NAME__", "com.example.demo");
+                        String generated = text;
                         assertNoDiagnostics("com/example/demo/Main.hl", generated);
                     }
                 }
@@ -98,18 +98,18 @@ public class HLnbTemplateTest {
                         "/net/hl/ide/hl4nb/" + name)) {
                     assertNotNull(templateIn, name + " missing");
                     String text = new String(templateIn.readAllBytes(), StandardCharsets.UTF_8);
-                    assertTrue(text.contains("package ${package};"), name + ": " + text);
+                    assertTrue(text.contains("def package ${package};"), name + ": " + text);
                     assertTrue(text.contains("package?? && package != \"\""), name + ": " + text);
                     if (name.equals("HLNewClass.hl")) {
-                        assertTrue(text.contains("type class ${name}()"), name + ": " + text);
+                        assertTrue(text.contains("type ${name}()"), name + ": " + text);
                         assertFalse(text.contains("\nclass ${name}"), name + ": " + text);
                         assertNoDiagnostics("com/example/demo/Demo.hl",
-                                "package com.example.demo;\n\ntype class Demo() {\n\n}\n");
+                                "def package com.example.demo;\n\ntype Demo() {\n\n}\n");
                     } else if (name.equals("HLNewScript.hl")) {
                         assertTrue(text.contains("fun Void main(String[] args)"), name + ": " + text);
                         assertFalse(text.contains("fun void"), name + ": " + text);
                         assertNoDiagnostics("com/example/demo/Main.hl",
-                                "package com.example.demo;\n\nfun Void main(String[] args) {\n"
+                                "def package com.example.demo;\n\nfun Void main(String[] args) {\n"
                                         + "    println(\"Hello world\");\n}\n");
                     }
                 }

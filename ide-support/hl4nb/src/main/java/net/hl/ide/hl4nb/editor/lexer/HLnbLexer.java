@@ -71,7 +71,12 @@ public class HLnbLexer implements Lexer<HLnbToken> {
             }
             return info.tokenFactory().createToken(hierarchy.getErrorToken());
         }
-        return info.tokenFactory().createToken(hierarchy.getToken(token));
+        HLnbToken id = hierarchy.getToken(token);
+        if ("identifier".equals(id.primaryCategory()) && "type".equals(reader.currentText())
+                && reader.nextIsBlankThenWordStart()) {
+            id = hierarchy.getContextKeywordToken();
+        }
+        return info.tokenFactory().createToken(id);
     }
 
     private Token<HLnbToken> nextErrorToken() {

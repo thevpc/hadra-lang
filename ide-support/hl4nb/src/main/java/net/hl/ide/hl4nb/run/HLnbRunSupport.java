@@ -76,6 +76,38 @@ public final class HLnbRunSupport {
         return null;
     }
 
+    /**
+     * Finds the other {@code .hl} files of the {@code src/main/hl} (or
+     * {@code src/test/hl}) source root containing the given file, so that
+     * types declared in sibling files can be resolved when running one file.
+     */
+    public static List<Path> findSiblingSources(Path source, Path moduleDescriptor) {
+        Path root = null;
+        for (Path dir = source.getParent(); dir != null; dir = dir.getParent()) {
+            Path parent = dir.getParent();
+            if (parent != null && "hl".equals(String.valueOf(dir.getFileName()))
+                    && parent.getParent() != null
+                    && "src".equals(String.valueOf(parent.getParent().getFileName()))) {
+                root = dir;
+                break;
+            }
+        }
+        if (root == null) {
+            return List.of();
+        }
+        Path moduleNorm = moduleDescriptor == null ? null : moduleDescriptor.toAbsolutePath().normalize();
+        try (java.util.stream.Stream<Path> walk = Files.walk(root)) {
+            return walk.filter(Files::isRegularFile)
+                    .map(p -> p.toAbsolutePath().normalize())
+                    .filter(p -> p.toString().endsWith(".hl"))
+                    .filter(p -> !p.equals(source) && !p.equals(moduleNorm))
+                    .sorted()
+                    .collect(java.util.stream.Collectors.toList());
+        } catch (java.io.IOException ex) {
+            return List.of();
+        }
+    }
+
     private static boolean isExecutable(HNBlock block, boolean typeBody) {
         if (block == null) {
             return false;

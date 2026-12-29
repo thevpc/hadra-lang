@@ -57,6 +57,27 @@ public class HLnbLexerInputJTokenizerReader implements JTokenizerReader {
         return current.toString();
     }
 
+    /**
+     * Peeks (without consuming) whether the next characters are at least one blank followed by an
+     * identifier start or {@code @}, i.e. the shape of a declaration head such as {@code type Name}.
+     */
+    boolean nextIsBlankThenWordStart() {
+        int n = 0;
+        int c;
+        boolean blank = false;
+        while ((c = input.read()) != LexerInput.EOF) {
+            n++;
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                blank = true;
+                continue;
+            }
+            input.backup(n);
+            return blank && (Character.isJavaIdentifierStart(c) || c == '@');
+        }
+        input.backup(n);
+        return false;
+    }
+
     boolean hasMoreInput() {
         // Peek one character without making it part of the current token.
         int c = input.read();

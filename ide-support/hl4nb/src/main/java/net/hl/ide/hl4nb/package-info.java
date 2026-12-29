@@ -3,6 +3,6 @@
  * To change this template file, choose Tools | Templates
  * and open the template in the editor.
  */
-//@TemplateRegistration(folder = "HadraLang", content = "HLTemplate.hl")
+//@TemplateRegistration(folder = "Hadra", content = "HLTemplate.hl")
 package net.hl.ide.hl4nb;
 

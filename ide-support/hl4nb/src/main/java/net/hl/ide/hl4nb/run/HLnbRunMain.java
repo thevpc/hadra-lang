@@ -49,6 +49,9 @@ public final class HLnbRunMain {
                 hl.addSourceFile(moduleDescriptor.toString());
             }
             hl.addSourceFile(source.toString());
+            for (Path sibling : HLnbRunSupport.findSiblingSources(source, moduleDescriptor)) {
+                hl.addSourceFile(sibling.toString());
+            }
             hl.setTargetFolder(target.toString());
             hl.addTask(HTask.RUN);
             HProject project = hl.compile();

@@ -19,7 +19,7 @@ import org.openide.util.NbBundle.Messages;
     @ActionReference(path = "Menu/Run", position = 1210),
     @ActionReference(path = "Toolbars/Run", position = 310)
 })
-@Messages("CTL_RunActiveHLFileAction=Run HadraLang File")
+@Messages("CTL_RunActiveHLFileAction=Run Hadra File")
 public final class RunActiveHLFileAction implements ActionListener {
 
     @Override

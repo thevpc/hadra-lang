@@ -44,6 +44,11 @@ public class HLnbLanguageHierarchy extends LanguageHierarchy<HLnbToken> {
      * It is deliberately outside the range used by Jeep definitions.
      */
     static final int ERROR_TOKEN_ID = 1_000_000;
+    /**
+     * Token id for contextual words such as {@code type}: they are plain identifiers for the
+     * tokenizer (not reserved), but are highlighted as keywords when used as a declaration head.
+     */
+    static final int CONTEXT_KEYWORD_ID = 1_000_001;
 
     private static final Language<HLnbToken> LANGUAGE = new HLnbLanguageHierarchy().language();
 
@@ -51,6 +56,7 @@ public class HLnbLanguageHierarchy extends LanguageHierarchy<HLnbToken> {
     private final Map<Integer, HLnbToken> tokensByOrdinal = new HashMap<>();
     private final HLnbToken defaultToken;
     private final HLnbToken errorToken;
+    private final HLnbToken contextKeywordToken;
     private final java.util.List<HLnbToken> tokenIds;
 
     public static Language<HLnbToken> getLanguage() {
@@ -81,6 +87,8 @@ public class HLnbLanguageHierarchy extends LanguageHierarchy<HLnbToken> {
         }
         errorToken = new HLnbToken(ERROR_TOKEN_ID, "errors", "ERROR");
         tokensByOrdinal.put(ERROR_TOKEN_ID, errorToken);
+        contextKeywordToken = new HLnbToken(CONTEXT_KEYWORD_ID, "keyword", "CONTEXT_KEYWORD");
+        tokensByOrdinal.put(CONTEXT_KEYWORD_ID, contextKeywordToken);
         tokenIds = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(tokensByOrdinal.values()));
     }
 
@@ -168,6 +176,10 @@ public class HLnbLanguageHierarchy extends LanguageHierarchy<HLnbToken> {
     public HLnbToken getToken(int id) {
         HLnbToken token = tokensByOrdinal.get(id);
         return token == null ? defaultToken : token;
+    }
+
+    public HLnbToken getContextKeywordToken() {
+        return contextKeywordToken;
     }
 
     public HLnbToken getErrorToken() {

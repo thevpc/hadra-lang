@@ -20,7 +20,7 @@ import org.openide.util.NbBundle.Messages;
     @ActionReference(path = "Loaders/text/x-hl/Actions", position = 150),
     @ActionReference(path = "Editors/text/x-hl/Popup", position = 100)
 })
-@Messages("CTL_RunHLFileAction=Run HadraLang File")
+@Messages("CTL_RunHLFileAction=Run Hadra File")
 public final class RunHLFileAction implements ActionListener {
 
     private final FileObject context;

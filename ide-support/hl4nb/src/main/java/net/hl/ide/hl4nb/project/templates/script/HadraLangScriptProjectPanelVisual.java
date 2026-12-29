@@ -255,7 +255,7 @@ public class HadraLangScriptProjectPanelVisual extends JPanel implements Documen
 
         String projectName = (String) settings.getProperty("name");
         if (projectName == null) {
-            projectName = "HadraLangScriptProject";
+            projectName = "hadra-app";
         }
         this.projectNameTextField.setText(projectName);
         this.projectNameTextField.selectAll();

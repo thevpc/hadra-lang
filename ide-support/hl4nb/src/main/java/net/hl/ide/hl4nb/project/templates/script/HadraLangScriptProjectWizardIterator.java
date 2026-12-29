@@ -29,12 +29,12 @@ import org.openide.util.NbBundle;
 import org.openide.util.NbBundle.Messages;
 
 @TemplateRegistration(
-        folder = "Project/HadraLang",
+        folder = "Project/Hadra",
         displayName = "#HadraLangScriptProject_displayName",
         description = "HadraLangScriptProjectDescription.html",
         iconBase = "net/hl/ide/hl4nb/project/templates/script/HadraLangScriptProject.png",
         content = "HadraLangScriptProjectProject.zip")
-@Messages("HadraLangScriptProject_displayName=HadraLang Maven Project")
+@Messages("HadraLangScriptProject_displayName=Hadra Maven Application")
 public class HadraLangScriptProjectWizardIterator implements WizardDescriptor.InstantiatingIterator<WizardDescriptor> {
 
     private int index;
@@ -227,8 +227,23 @@ public class HadraLangScriptProjectWizardIterator implements WizardDescriptor.In
         return s.isEmpty() ? "1.0.0" : s;
     }
 
+    /** The package of the generated sources: the group id and the artifact id, lowercase and free of punctuation. */
     private String packageName() {
-        return sanitizePackagePart(groupId()) + "." + sanitizeSegment(artifactId());
+        return sanitizePackagePart(groupId()).toLowerCase(java.util.Locale.ROOT) + "." + artifactSegment(artifactId());
+    }
+
+    /** `hadra-app` is `hadraapp`: a lowercase Java identifier, never the module class (the artifact id) itself. */
+    private static String artifactSegment(String artifactId) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : (artifactId == null ? "" : artifactId).toCharArray()) {
+            if (Character.isLetterOrDigit(c)) {
+                sb.append(Character.toLowerCase(c));
+            }
+        }
+        if (sb.length() == 0) {
+            return "app";
+        }
+        return Character.isLetter(sb.charAt(0)) ? sb.toString() : "a" + sb;
     }
 
     private String packagePath() {
@@ -270,7 +285,7 @@ public class HadraLangScriptProjectWizardIterator implements WizardDescriptor.In
     private byte[] filterMainHl(byte[] original) {
         try {
             String body = new String(original, StandardCharsets.UTF_8);
-            body = body.replace("__PACKAGE_NAME__", packageName());
+            body = body.replace("__PACKAGE_NAME__", packageName());// the package itself is the folder: no `def package` needed
             return body.getBytes(StandardCharsets.UTF_8);
         } catch (Exception ex) {
             Exceptions.printStackTrace(ex);

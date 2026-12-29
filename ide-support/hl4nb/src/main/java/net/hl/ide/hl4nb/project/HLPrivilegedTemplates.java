@@ -22,9 +22,9 @@ public class HLPrivilegedTemplates implements PrivilegedTemplates {
     public String[] getPrivilegedTemplates() {
         if (ProjectUtils.getSources(project).getSourceGroups(HLSourcesImpl.TYPE_HADRA).length > 0) {
             return new String[]{
-                "Templates/HadraLang/HLNewClass.hl",
-                "Templates/HadraLang/HLNewScript.hl",
-                "Templates/HadraLang/HLNewFile.hl",
+                "Templates/Hadra/HLNewClass.hl",
+                "Templates/Hadra/HLNewScript.hl",
+                "Templates/Hadra/HLNewFile.hl",
                 "Templates/Other/Folder"
             };
         }
