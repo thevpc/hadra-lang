@@ -19,6 +19,7 @@
         <module>build/hadra-maven-plugin</module>
         <module>build/hadra-build-api</module>
         <module>build/hadra-build-core</module>
+        <module>build/hadra-build-ext</module>
         <module>build/hadra-build-tool</module>
         <module>build/hl</module>
     </modules>

@@ -1,0 +1,4 @@
+net.hl.compiler.ext.builtin.HImmutableExtension
+net.hl.compiler.ext.builtin.HDataExtension
+net.hl.compiler.ext.builtin.HBuilderExtension
+net.hl.compiler.ext.builtin.HValueExtension
