@@ -46,6 +46,12 @@ class HadraFormatSupportTest {
         return new TextDocument("file:///tmp/hadra-test/" + name, "hl", 1, text);
     }
 
+    private static void assertRefused(String code, org.junit.jupiter.api.function.Executable call) {
+        net.hl.lsp.api.RenameException e = org.junit.jupiter.api.Assertions.assertThrows(
+                net.hl.lsp.api.RenameException.class, call);
+        assertEquals(code, e.code());
+    }
+
     private static Position positionOf(String text, String needle) {
         int offset = text.indexOf(needle);
         if (offset < 0) {
@@ -177,8 +183,8 @@ class HadraFormatSupportTest {
         assertTrue(edits.stream().anyMatch(e -> e.range().equals(Range.of(1, 8, 1, 11))
                 && "sum".equals(e.newText())));
 
-        assertNull(SUPPORT.rename(document, Position.of(1, 8), "1bad"));
-        assertNull(SUPPORT.rename(document, Position.of(1, 8), "class"));
+        assertRefused("HL-E-RENAME-INVALID-NAME", () -> SUPPORT.rename(document, Position.of(1, 8), "1bad"));
+        assertRefused("HL-E-RENAME-INVALID-NAME", () -> SUPPORT.rename(document, Position.of(1, 8), "class"));
     }
 
     @Test
@@ -649,7 +655,7 @@ class HadraFormatSupportTest {
         assertNotNull(hover);
         assertTrue(hover.contents().contains("java.util.List"), hover.contents());
         assertTrue(SUPPORT.definition(document, importList).isEmpty());
-        assertNull(SUPPORT.rename(document, importList, "ArrayList"));
+        assertRefused("HL-E-RENAME-LIBRARY", () -> SUPPORT.rename(document, importList, "ArrayList"));
         List<Location> refs = SUPPORT.references(document, importList, true);
         assertEquals(2, refs.size(), "import + type usage: " + refs);
 
@@ -713,7 +719,7 @@ class HadraFormatSupportTest {
         assertTrue(parseHover.contents().contains("Type: `int`"), parseHover.contents());
         assertTrue(SUPPORT.definition(document, parsePos).isEmpty(), "library method has no workspace declaration");
         assertEquals(1, SUPPORT.references(document, parsePos, true).size());
-        assertNull(SUPPORT.rename(document, parsePos, "parse"), "library symbols must not be renamed");
+        assertRefused("HL-E-RENAME-LIBRARY", () -> SUPPORT.rename(document, parsePos, "parse"));
 
         Position integerPos = positionOf(text, "Integer");
         Hover typeHover = SUPPORT.hover(document, integerPos);
@@ -724,7 +730,7 @@ class HadraFormatSupportTest {
         Hover listHover = SUPPORT.hover(document, listPos);
         assertNotNull(listHover);
         assertTrue(listHover.contents().contains("type interface java.util.List"), listHover.contents());
-        assertNull(SUPPORT.rename(document, listPos, "ArrayList"), "external types must not be renamed");
+        assertRefused("HL-E-RENAME-LIBRARY", () -> SUPPORT.rename(document, listPos, "ArrayList"));
 
         Position addPos = positionOf(text, "add");
         Hover addHover = SUPPORT.hover(document, addPos);
@@ -768,7 +774,7 @@ class HadraFormatSupportTest {
         Position listPos = positionOf(text, "List<String>");
         assertTrue(SUPPORT.hover(document, listPos).contents().contains("java.util.List"));
         assertTrue(SUPPORT.definition(document, listPos).isEmpty());
-        assertNull(SUPPORT.rename(document, listPos, "ArrayList"));
+        assertRefused("HL-E-RENAME-LIBRARY", () -> SUPPORT.rename(document, listPos, "ArrayList"));
     }
 
     @Test

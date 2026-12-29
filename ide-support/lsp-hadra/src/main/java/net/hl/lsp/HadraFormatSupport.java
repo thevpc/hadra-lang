@@ -16,7 +16,24 @@ import java.util.Set;
 
 import net.hl.compiler.lsp.HLSPCompiler;
 import net.hl.compiler.module.HModuleBlock;
+import net.hl.lsp.api.InlayHintInfo;
+import net.hl.lsp.api.InlayHintSupport;
+import net.hl.lsp.api.RangeFormattingSupport;
+import net.hl.lsp.api.CallEdge;
+import net.hl.lsp.api.CallHierarchySupport;
+import net.hl.lsp.api.CallItem;
+import net.hl.lsp.api.CodeActionItem;
+import net.hl.lsp.api.FileRenameSupport;
+import net.hl.lsp.api.FoldingRangeInfo;
+import net.hl.lsp.api.FoldingSupport;
+import net.hl.lsp.api.ImplementationSupport;
+import net.hl.lsp.api.CodeActionSupport;
 import net.hl.lsp.api.CompletionItem;
+import net.hl.lsp.api.DocumentHighlightSupport;
+import net.hl.lsp.api.SignatureHelpResult;
+import net.hl.lsp.api.SignatureHelpSupport;
+import net.hl.lsp.api.WorkspaceSymbolInfo;
+import net.hl.lsp.api.WorkspaceSymbolSupport;
 import net.hl.lsp.api.CompletionItemKind;
 import net.hl.lsp.api.CompletionSupport;
 import net.hl.lsp.api.DefinitionSupport;
@@ -30,6 +47,7 @@ import net.hl.lsp.api.Hover;
 import net.hl.lsp.api.HoverSupport;
 import net.hl.lsp.api.Location;
 import net.hl.lsp.api.Position;
+import net.hl.lsp.api.PrepareRename;
 import net.hl.lsp.api.Range;
 import net.hl.lsp.api.ReferenceSupport;
 import net.hl.lsp.api.RenameSupport;
@@ -47,7 +65,9 @@ import net.hl.lsp.api.WorkspaceEdit;
  * results to LSP value types.
  */
 public class HadraFormatSupport implements FormatSupport, SymbolSupport, DefinitionSupport,
-        CompletionSupport, ReferenceSupport, RenameSupport, HoverSupport, SemanticTokensSupport,
+        CompletionSupport, ReferenceSupport, RenameSupport, WorkspaceSymbolSupport, DocumentHighlightSupport,
+        SignatureHelpSupport, CodeActionSupport, FoldingSupport, ImplementationSupport, CallHierarchySupport,
+        FileRenameSupport, RangeFormattingSupport, InlayHintSupport, HoverSupport, SemanticTokensSupport,
         FormattingSupport {
 
     @Override
@@ -85,7 +105,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
         return "HadraLang";
     }
 
-    private static HLSPCompiler.Snapshot compile(TextDocument document, HadraProjectState state) {
+    static HLSPCompiler.Snapshot compile(TextDocument document, HadraProjectState state) {
         List<HLSPCompiler.Source> sources = new ArrayList<>();
         if (state != null && !isModuleDescriptor(document)) {
             for (HadraProjectState.ProjectFile pf : state.projectFiles(document)) {
@@ -141,9 +161,12 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
             if (message == null || message.isBlank()) {
                 message = error.getClass().getName();
             }
-            return List.of(new Diagnostic(document.range(0, Math.min(1, document.length())),
+            Diagnostic failure = new Diagnostic(document.range(0, Math.min(1, document.length())),
                     DiagnosticSeverity.ERROR, "HL_INTERNAL", "hadra-lang",
-                    "HadraLang compiler failure: " + message));
+                    "HadraLang compiler failure: " + message);
+            Diagnostic located = HadraEditing.refine(document, failure);
+            // null: the dialect error is on a line of another file of the project
+            return located == null ? Collections.emptyList() : List.of(located);
         }
     }
 
@@ -155,9 +178,16 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
             DiagnosticSeverity severity = d.error ? DiagnosticSeverity.ERROR : DiagnosticSeverity.WARNING;
             Range range = range(document, d.start, d.end);
             String code = d.code == null || d.code.isBlank() ? "HL_ERROR" : d.code;
-            String key = severity + "|" + range + "|" + code + "|" + d.message;
+            Diagnostic built = new Diagnostic(range, severity, code, "hadra-lang", d.message);
+            if ("HL_INTERNAL".equals(code)) {
+                built = HadraEditing.refine(document, built);
+                if (built == null) {
+                    continue;
+                }
+            }
+            String key = built.severity() + "|" + built.range() + "|" + built.code() + "|" + built.message();
             if (seen.add(key)) {
-                diagnostics.add(new Diagnostic(range, severity, code, "hadra-lang", d.message));
+                diagnostics.add(built);
             }
         }
         diagnostics.sort(Comparator
@@ -230,7 +260,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
                 range, selection, childSymbols);
     }
 
-    private static SymbolKind symbolKind(String kind) {
+    static SymbolKind symbolKind(String kind) {
         if (kind == null) {
             return SymbolKind.CLASS;
         }
@@ -582,34 +612,171 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
     }
 
     @Override
-    public WorkspaceEdit rename(TextDocument document, Position position, String newName) {
-        if (document == null || position == null || isModuleDescriptor(document)
-                || !isValidIdentifier(newName)) {
+    public List<net.hl.lsp.api.WorkspaceSymbolInfo> workspaceSymbols(String query, List<TextDocument> anchors) {
+        try {
+            List<TextDocument> files = new ArrayList<>();
+            for (TextDocument a : anchors) {
+                if (a != null && !isModuleDescriptor(a)) {
+                    files.add(a);
+                }
+            }
+            return HadraEditing.workspaceSymbols(query, files);
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public List<Range> documentHighlights(TextDocument document, Position position) {
+        List<Range> out = new ArrayList<>();
+        for (Location l : references(document, position, true)) {
+            if (document.uri().equals(l.uri())) {
+                out.add(l.range());
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public SignatureHelpResult signatureHelp(TextDocument document, Position position) {
+        if (document == null || position == null || isModuleDescriptor(document)) {
             return null;
         }
         try {
-            HadraProjectState state = HadraProjects.stateFor(document);
-            HLSPCompiler.Snapshot snapshot = compile(document, state);
-            HLSPCompiler.Symbol target = snapshot.symbolAt(document.uri(), document.offsetAt(position));
-            if (target == null || target.sourceName == null) {
-                return null;
-            }
-            Map<String, List<TextEdit>> changes = new LinkedHashMap<>();
-            for (HLSPCompiler.Occurrence occ : snapshot.occurrencesOf(target.id, true)) {
-                TextDocument occDoc = documentFor(document, snapshot, occ.sourceName);
-                if (occDoc == null) {
-                    continue;
-                }
-                changes.computeIfAbsent(occ.sourceName, k -> new ArrayList<>())
-                        .add(new TextEdit(range(occDoc, occ.start, occ.end), newName));
-            }
-            if (changes.isEmpty()) {
-                return null;
-            }
-            return new WorkspaceEdit(changes);
+            return HadraEditing.signatureHelp(document, position);
         } catch (Throwable error) {
             return null;
         }
+    }
+
+    @Override
+    public List<CodeActionItem> codeActions(TextDocument document, Range range, List<Diagnostic> diagnostics) {
+        if (document == null || range == null || isModuleDescriptor(document)) {
+            return Collections.emptyList();
+        }
+        try {
+            return HadraEditing.codeActions(document, range, diagnostics == null ? diagnose(document) : diagnostics);
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public List<FoldingRangeInfo> foldingRanges(TextDocument document) {
+        if (document == null) {
+            return Collections.emptyList();
+        }
+        try {
+            return HadraNavigation.folding(document);
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public List<Location> implementations(TextDocument document, Position position) {
+        return guarded(document, position, () -> HadraNavigation.implementations(document, position));
+    }
+
+    @Override
+    public List<Location> typeDefinitions(TextDocument document, Position position) {
+        return guarded(document, position, () -> HadraNavigation.typeDefinitions(document, position));
+    }
+
+    private <T> List<T> guarded(TextDocument document, Position position, java.util.function.Supplier<List<T>> body) {
+        if (document == null || position == null || isModuleDescriptor(document)) {
+            return Collections.emptyList();
+        }
+        try {
+            return body.get();
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public List<CallItem> prepareCallHierarchy(TextDocument document, Position position) {
+        return guarded(document, position, () -> HadraNavigation.prepareCallHierarchy(document, position));
+    }
+
+    @Override
+    public List<CallEdge> incomingCalls(TextDocument document, CallItem item) {
+        return guarded(document, Position.of(0, 0), () -> HadraNavigation.incomingCalls(document, item));
+    }
+
+    @Override
+    public List<CallEdge> outgoingCalls(TextDocument document, CallItem item) {
+        return guarded(document, Position.of(0, 0), () -> HadraNavigation.outgoingCalls(document, item));
+    }
+
+    @Override
+    public WorkspaceEdit willRenameFiles(Map<String, String> renames, List<TextDocument> anchors) {
+        try {
+            return HadraNavigation.willRenameFiles(renames, anchors);
+        } catch (Throwable error) {
+            return null;
+        }
+    }
+
+    @Override
+    public List<TextEdit> formatRange(TextDocument document, Range range, FormattingOptions options) {
+        if (document == null || range == null) {
+            return Collections.emptyList();
+        }
+        List<TextEdit> whole = format(document, options);
+        if (whole.isEmpty()) {
+            return whole;
+        }
+        String formatted = whole.get(0).newText();
+        List<String> before = LineDiff.lines(document.text());
+        List<String> after = LineDiff.lines(formatted);
+        int first = range.start().line();
+        int last = range.end().character() == 0 && range.end().line() > first
+                ? range.end().line() - 1 : range.end().line();
+        int[] starts = new int[before.size() + 1];
+        for (int i = 0; i < before.size(); i++) {
+            starts[i + 1] = starts[i] + before.get(i).length();
+        }
+        List<TextEdit> out = new ArrayList<>();
+        for (LineDiff.Hunk h : LineDiff.diff(before, after)) {
+            if (h.aStart() > last || Math.max(h.aEnd(), h.aStart() + 1) <= first) {
+                continue;
+            }
+            StringBuilder replacement = new StringBuilder();
+            for (int i = h.bStart(); i < h.bEnd(); i++) {
+                replacement.append(after.get(i));
+            }
+            out.add(new TextEdit(document.range(starts[h.aStart()], starts[h.aEnd()]), replacement.toString()));
+        }
+        return out;
+    }
+
+    @Override
+    public List<InlayHintInfo> inlayHints(TextDocument document, Range range) {
+        if (document == null || range == null || isModuleDescriptor(document)) {
+            return Collections.emptyList();
+        }
+        try {
+            return HadraEditing.inlayHints(document, range);
+        } catch (Throwable error) {
+            return Collections.emptyList();
+        }
+    }
+
+    @Override
+    public PrepareRename prepareRename(TextDocument document, Position position) {
+        if (document == null || position == null) {
+            return null;
+        }
+        return HadraRename.prepare(document, position);
+    }
+
+    @Override
+    public WorkspaceEdit rename(TextDocument document, Position position, String newName) {
+        if (document == null || position == null) {
+            return null;
+        }
+        return HadraRename.rename(document, position, newName);
     }
 
     @Override
@@ -875,7 +1042,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
         }
     }
 
-    private static TextDocument documentFor(TextDocument current, HLSPCompiler.Snapshot snapshot,
+    static TextDocument documentFor(TextDocument current, HLSPCompiler.Snapshot snapshot,
                                              String sourceName) {
         if (sourceName == null) {
             return null;
@@ -900,7 +1067,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
         return document.range(s, e);
     }
 
-    private static boolean isValidIdentifier(String name) {
+    static boolean isValidIdentifier(String name) {
         if (name == null || name.isEmpty()) {
             return false;
         }
@@ -923,6 +1090,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
             "native", "new", "null", "operator", "package", "private", "protected", "public",
             "record", "return", "static", "strictfp", "struct", "super", "switch",
             "synchronized", "this", "throw", "transient", "true", "try", "val", "var",
-            "void", "volatile", "while"
+            "void", "volatile", "while",
+            "boolean", "byte", "char", "double", "float", "int", "long", "short"
     );
 }

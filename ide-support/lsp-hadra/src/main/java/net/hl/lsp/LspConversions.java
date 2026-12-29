@@ -125,7 +125,7 @@ final class LspConversions {
         return result;
     }
 
-    private static org.eclipse.lsp4j.SymbolKind toLsp(SymbolKind kind) {
+    static org.eclipse.lsp4j.SymbolKind toLsp(SymbolKind kind) {
         return switch (kind) {
             case FILE -> org.eclipse.lsp4j.SymbolKind.File;
             case MODULE -> org.eclipse.lsp4j.SymbolKind.Module;
@@ -195,6 +195,29 @@ final class LspConversions {
             }
             changes.put(entry.getKey(), lspEdits);
         }
-        return new org.eclipse.lsp4j.WorkspaceEdit(changes);
+        if (edit.fileRenames().isEmpty()) {
+            return new org.eclipse.lsp4j.WorkspaceEdit(changes);
+        }
+        // text edits first (against the old uris), then the file renames
+        List<org.eclipse.lsp4j.jsonrpc.messages.Either<org.eclipse.lsp4j.TextDocumentEdit,
+                org.eclipse.lsp4j.ResourceOperation>> documentChanges = new ArrayList<>();
+        for (Map.Entry<String, List<org.eclipse.lsp4j.TextEdit>> entry : changes.entrySet()) {
+            documentChanges.add(org.eclipse.lsp4j.jsonrpc.messages.Either.forLeft(
+                    new org.eclipse.lsp4j.TextDocumentEdit(
+                            new org.eclipse.lsp4j.VersionedTextDocumentIdentifier(entry.getKey(), null),
+                            entry.getValue())));
+        }
+        for (Map.Entry<String, String> entry : edit.fileRenames().entrySet()) {
+            documentChanges.add(org.eclipse.lsp4j.jsonrpc.messages.Either.forRight(
+                    new org.eclipse.lsp4j.RenameFile(entry.getKey(), entry.getValue())));
+        }
+        return new org.eclipse.lsp4j.WorkspaceEdit(documentChanges);
+    }
+
+    static org.eclipse.lsp4j.SymbolInformation toLsp(net.hl.lsp.api.WorkspaceSymbolInfo info) {
+        org.eclipse.lsp4j.SymbolInformation out = new org.eclipse.lsp4j.SymbolInformation(
+                info.name(), toLsp(info.kind()), toLsp(info.location()));
+        out.setContainerName(info.containerName());
+        return out;
     }
 }

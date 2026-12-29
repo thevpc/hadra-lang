@@ -35,6 +35,21 @@ public final class HadraProjectState {
         }
     }
 
+    /** Live text of the documents open in the editor; takes precedence over the file on disk. */
+    private static final Map<String, TextDocument> OPEN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static void documentOpened(TextDocument document) {
+        if (document != null && document.uri() != null) {
+            OPEN.put(document.uri(), document);
+        }
+    }
+
+    static void documentClosed(String uri) {
+        if (uri != null) {
+            OPEN.remove(uri);
+        }
+    }
+
     private static final Logger LOG = Logger.getLogger(HadraProjectState.class.getName());
     private static final int MAX_FILES = 200;
     private static final long MAX_FILE_SIZE = 2L * 1024L * 1024L;
@@ -142,7 +157,8 @@ public final class HadraProjectState {
                         continue;
                     }
                 }
-                result.add(cached.file);
+                TextDocument open = OPEN.get(cached.file.uri);
+                result.add(open == null ? cached.file : new ProjectFile(cached.file.uri, open));
             }
             fileCache.keySet().removeIf(key -> !present.contains(key) && !key.equals(currentPath));
             return result;
