@@ -93,7 +93,10 @@ Rules:
 ### Packages
 
 - Unqualified names take their package from the folder relative to the source root
-  (`src/main/hl/com/example/core/Money.hl` → `com.example.core`).
+  (`src/main/hl/com/example/core/Money.hl` → `com.example.core`; the source roots are
+  `src/main/hl` and `src/test/hl`). A file in a package folder therefore needs **no `def package`**
+  and no qualified type name: the folder is the package, as in Java. The package is kept exactly as
+  the folder (or the statement) spells it; it is never case-folded.
 - A qualified name (`toto.MyClass`) states its package explicitly and is **absolute**.
 - A loose file with no folder uses the unnamed package.
 - An explicit `def package a.b;` statement (optional, HL-GRAMMAR.md §2.2) **wins** over the
@@ -107,7 +110,11 @@ Rules:
   of a file live in that file's package (`def package lib.model;` → `lib.model.Item`), and the Java
   output follows. The types of one package see each other without an import, as in Java; a type
   of another package is imported as in Java (`import lib.model.*;`). A file that declares no
-  package belongs to the module's own package (the one its `def module` coordinates give).
+  package and sits directly in the source root (or outside any source root) belongs to the module's own
+  package (the one its `def module` coordinates give). The top-level code of a file (functions and
+  statements, which live in the module class) sees the types of its own file's package without an import.
+  A package may not have the name of the module class (`com.example.App` for the module `com.example:App`):
+  Java forbids a package and a class of the same name, and the compiler reports `HL-E-PACKAGE`.
 - **The module class is visible from every file.** Functions and variables declared at the top
   level of any file of the module belong to the module class and are usable by simple name from
   every other file of the module — including classes of other packages. A same-file declaration

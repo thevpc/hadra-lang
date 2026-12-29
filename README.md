@@ -142,7 +142,10 @@ The best way to see what works is to run the unit tests of [`build/hadra-build-t
 | Path | Contents |
 |---|---|
 | [`lib/hadra-lang`](lib/hadra-lang) | Runtime library (`net.hl.lang`) |
-| [`build/hadra-build-tool`](build/hadra-build-tool) | The compiler and its test suite |
+| [`build/hadra-build-api`](build/hadra-build-api) | The extension API (`HTypeExtension`): the only dependency an external extension needs |
+| [`build/hadra-build-ext`](build/hadra-build-ext) | The built-in extensions (`@data`, `@builder`, `@immutable`, `@value`), registered through `ServiceLoader` like any external one |
+| [`build/hadra-build-core`](build/hadra-build-core) | The compiler (parser, resolver, generators, extension engine) |
+| [`build/hadra-build-tool`](build/hadra-build-tool) | The effective tool: core + built-in extensions, and the end-to-end test suite |
 | [`build/hl`](build/hl) | The `hl` command-line tool |
 | [`build/hadra-maven-plugin`](build/hadra-maven-plugin) | Maven integration |
 | [`ide-support`](ide-support) | Standalone HadraLang LSP server (`lsp-hadra`), NetBeans plugin (`hl4nb`), IntelliJ plugin (`hl4idea`) and editor grammars |

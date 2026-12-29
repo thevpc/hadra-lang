@@ -17,7 +17,7 @@ type Entry(String label, Kind kind, Double amount) : Taxed {
             case INCOME: yield 0.2;
             case EXPENSE: yield 0.0;
             default: yield 0.1;
-        }
+        };
     }
     fun Double signed() -> if kind == Kind.EXPENSE -amount else amount;
 }

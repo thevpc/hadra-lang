@@ -154,7 +154,7 @@ ForScope    ::= 'for' Identifier { Identifier }        (* compile | test | optio
 ### 2.2 Package and imports
 
 ```
-PackageDecl ::= 'def' 'package' QualifiedName ';'          (* `package` is a kind word after `def`, not a keyword *)
+PackageDecl ::= 'def' 'package' QualifiedName ';'          (* `package` is a kind word after `def`, not a keyword; optional: without it a file takes the package of its folder under `src/main/hl` or `src/test/hl` (HL-MODULES-DESIGN.md, Packages) *)
 ImportDecl  ::= 'import' ImportTarget [ 'as' Identifier ] ';'
 ImportTarget ::= QualifiedName '.' '*'                              (* everything a package exposes, own members and exports *)
               | QualifiedName '.' '@' ( Identifier | '(' Identifier { Identifier } ')' )   (* the listed kinds of a package: `types`, `factory`, `implicit`, …, §13.6 *)
@@ -262,6 +262,20 @@ declaration" (Java's own `final var` is the precedent for `@final var`):
 `@const var x = 3;`, `@final var list = ArrayList();`. The JVM cannot make an array immutable at
 run time, so `@const Int[]` is enforced statically (no element write through the reference, no
 escape to a non-const parameter) and passing it to Java code requires a defensive copy.
+
+**Type extensions.** An annotation on a type can be backed by an extension (`net.hl.compiler.ext.HTypeExtension`): it reads the
+declaration (its fields, including the implicit backing fields of properties, its declared methods, its annotations) and answers with
+checks and members written in the language, which are inserted into the body before anything is resolved, so HL code calls them like
+any other member. An extension of the prelude is always on; any other is wired into a file by an import of its package
+(`import com.acme.ext.*;` or `import com.acme.ext.Data;`), it is found on the class path (`ServiceLoader`), and an annotation of an
+extension that is not wired does nothing. The built-ins are the reference implementations:
+
+| Annotation | Effect |
+|---|---|
+| `@data` | `toString` (`P(x=1, y=2)`), `equals` and `hashCode` over every field, backing fields of properties included, except fields marked `@exclude`; each only if the type does not declare it |
+| `@builder` | nested `Builder` with one fluent method per field and `build()`; `T.builder()`, `Builder.from(t)`, `t.toBuilder()`; `HL-E-BUILDER` if the type is generic or has constructor-only (`@param`) parameters |
+| `@immutable` | fields are `@final`; a setter (`setX(v)`) is `HL-E-IMMUTABLE`; a property of the type has no setter, whatever it declares |
+| `@value` | implies `@immutable`; emitted as a **Java record** (`ValueObject`, `===` field-wise); every field must be a primary parameter (`HL-E-VALUE`) |
 
 **Value classes.** `@value` on a class declares a type without identity; primitives are the
 built-in value types, and the language draws no primitive/reference line (§DECISIONS 7.12).
@@ -424,7 +438,7 @@ Rules:
 4. With no dimension (`var T[] x(1,2,3)`), the parenthesised list is the **elements**.
 5. A dimension is only legal on a `var` declarator (variable, field, global); in a parameter, return
    type, type argument, cast or `is` it is an error `HL-E-ARRAY-DIM-NOT-HERE`.
-6. `T x[]` (C-style) is not part of the dialect.
+6. `T x[]` (C-style) is not part of the dialect and is rejected with `HL-E-ARRAY-DECLARATOR`: it clashes with the initializer forms `Int[] x(1,2)` and `Int[3] x(0)`.
 7. In a template, `var T[N] buf;` with a static `T` that has no default value (a non-null reference
    type) is `HL-E-NO-DEFAULT`; use a nullable `T` or a constructor-filled array.
 
@@ -770,7 +784,7 @@ GuardClause ::= 'if' Expr ( ':' | '->' ) …                  (* only in a subje
 ```
 
 - `case 2, 3+1..6, 10:` lists alternatives. `|` is **not** a separator.
-- `case X:` falls through (Java); `case X ->` never does. A switch may use only one of the two
+- **No clause falls through**, in either form (decided, differs from Java): `case X:` and `case X ->` both end at the end of their body. `break` is not required and stays allowed. Several values sharing a body are written `case A, B:`; a `case X:` with an empty body is `HL-E-FALLTHROUGH` (it would be a Java fall-through). A switch may use only one of the two
   forms.
 - All alternatives of one clause must bind the same variables or none.
 
@@ -835,7 +849,7 @@ initializer blocks.
 Still open:
 
 0. Constructs defined by libraries (SPEC §9.6–9.8, DECISIONS §13): `ForExpr`, `yield`, `by`, quantifier binders, clause declarations for user constructs; their conflicts with this grammar are listed in SPEC §9.8.
-1. Nullability: platform types for Java, per-file strictness pragma (`off`/`warn`/`on`), no primitives (`Int?` / `Int!`; lowercase Java names as legacy aliases) — decided, DECISIONS §7.4; pragma is `@nullsafety off|warn|on;` (§2.1), default `warn`.
+1. Nullability: platform types for Java, per-file strictness pragma (`off`/`warn`/`on`), no primitives (`Int?` / `Int!`; lowercase Java names are rejected with `HL-E-PRIMITIVE`) — decided, DECISIONS §7.4; pragma is `@nullsafety off|warn|on;` (§2.1), default `warn`.
 2. ~~`==` semantics~~ — decided: `==` is null-safe `Object.equals`, `===` is strict (identity). Remaining detail: `===` on primitives (see DECISIONS §7.12).
 3. Receiver lambdas `T.() -> R` and the implicit name `it`: confirm.
 4. Dynamic `.#` spelling and the `dynamic` type: confirm.
