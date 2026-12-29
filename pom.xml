@@ -17,6 +17,7 @@
         <module>ide-support/lsp-hadra</module>
         <module>ide-support/intellij</module>
         <module>build/hadra-maven-plugin</module>
+        <module>build/hadra-build-api</module>
         <module>build/hadra-build-tool</module>
         <module>build/hl</module>
     </modules>
