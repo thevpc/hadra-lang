@@ -1,0 +1,14 @@
+@dialect prelude;
+@enum type Kind { A, B, C }
+fun Double rate(Kind k) {
+    return switch (k) {
+        case A: yield 0.2;
+        case B: yield 0.0;
+        default: yield 0.1;
+    };
+}
+println(rate(Kind.A));
+println(rate(Kind.B));
+println(rate(Kind.C));
+var v = switch (3) { case 1: yield "one"; default: yield "many"; };
+println(v);

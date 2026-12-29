@@ -1,0 +1,10 @@
+@dialect prelude;
+@data type A(Int![] xs, String[] ss, @exclude Int![] cache) {}
+println(A(new Int![]{1,2}, new String[]{"a","b"}, new Int![1]));
+Int![] xs = new Int![]{3,4};
+println(xs);
+println("v=" + xs);
+String[] ss = new String[]{"x","y"};
+println(ss);
+println(ss + "!");
+println([1, 2, 3]);

@@ -851,7 +851,7 @@ public class TestEndToEnd {
 
     @Test
     public void dialectV1SeventhProjectEnumsIterablesMatricesExceptionsAndPatterns() {
-        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\n\ntype enum Op(String sym) {\n    ADD(\"+\"), SUB(\"-\"), MUL(\"*\");\n    fun Int apply(Int a, Int b) {\n        return switch (this) { case ADD -> a + b; case SUB -> a - b; case MUL -> a * b; };\n    }\n}\n\ntype class Countdown(Int from) : Iterable<Integer> {\n    fun Iterator<Integer> iterator() -> IntStreamHelper.down(from).iterator();\n}\ntype class IntStreamHelper() {\n    static fun List<Integer> down(Int n) {\n        var l = ArrayList<Integer>();\n        for (Int i = n; i > 0; i--) { l.add(i); }\n        return l;\n    }\n}\n\ntype class Matrix(Int n) {\n    var Int[n][n] data;\n    fun Matrix times(Matrix o) {\n        var r = Matrix(n);\n        for (i : 0..<n) { for (j : 0..<n) { var Int s = 0; for (k : 0..<n) { s += data[i][k] * o.data[k][j]; } r.data[i][j] = s; } }\n        return r;\n    }\n    fun String toString() {\n        var sb = StringBuilder();\n        for (Int[] row : data) { sb.append(Arrays.toString(row)).append(\";\"); }\n        return sb.toString();\n    }\n}\n\ntype class InsufficientFunds(Int missing) : Exception(\"short by \" + missing);\n\nfun void pay(Int have, Int cost) throws InsufficientFunds {\n    if (have < cost) throw InsufficientFunds(cost - have);\n}\n\nfun <T extends Comparable<T>> T maxOf(List<T> xs) {\n    var best = xs.get(0);\n    for (T x : xs) { if (x.compareTo(best) > 0) best = x; }\n    return best;\n}\n\nfun String describe(Object o) -> switch (o) {\n    case is Integer i if i > 10 -> \"big \" + i;\n    case is Integer i -> \"int \" + i;\n    case is String s -> \"str \" + s.length();\n    default -> \"other\";\n};\n\nfor (op : Op.values()) { println(op + op.sym + op.apply(6, 3)); }\nvar total = 0;\nfor (Int x : Countdown(4)) { total += x; }\nprintln(total);\nvar m = Matrix(2);\nm.data[0][0] = 1; m.data[0][1] = 2; m.data[1][0] = 3; m.data[1][1] = 4;\nprintln(m.times(m));\ntry { pay(5, 8); } catch (InsufficientFunds e) { println(e.getMessage() + \" \" + e.missing); }\nprintln(maxOf(List.of(3, 9, 4)) + \" \" + maxOf(List.of(\"pear\", \"apple\")));\nprintln(describe(42) + \",\" + describe(7) + \",\" + describe(\"hey\") + \",\" + describe(2.5));\nvar counts = TreeMap<Character, Int>();\nfor (Char ch : \"hello world\".toCharArray()) { if (ch != ' ') counts.merge(ch, 1, (a, b) -> a + b); }\nprintln(counts);\nSupplier<List<String>> mk = () -> new ArrayList<String>();\nvar l2 = mk.get(); l2.add(\"z\"); l2.add(\"a\"); Collections.sort(l2);\nprintln(l2 + \" \" + String.join(\"/\", l2));\nlong big = 1L; for (i : 1..20) { big *= i; }\nprintln(big + \" \" + Long.MAX_VALUE / big);\nprintln(String.format(\"%5.1f|%-4d|%s\", 3.14159, 42, true));\nprintln(Math.floorMod(-7, 3) + \" \" + (-7 % 3) + \" \" + Math.sqrt(144.0) + \" \" + (7 / 2) + \" \" + (7 / 2.0));\n", "ADD+9\nSUB-3\nMUL*18\n10\n[7, 10];[15, 22];\nshort by 3 3\n9 pear\nbig 42,int 7,str 3,other\n{d:1,e:1,h:1,l:3,o:2,r:1,w:1}\n[a, z] a/z\n2432902008176640000 3\n  3.1|42  |true\n2 -1 12.0 3 3.5\n");
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\n\ntype enum Op(String sym) {\n    ADD(\"+\"), SUB(\"-\"), MUL(\"*\");\n    fun Int apply(Int a, Int b) {\n        return switch (this) { case ADD -> a + b; case SUB -> a - b; case MUL -> a * b; };\n    }\n}\n\ntype class Countdown(Int from) : Iterable<Integer> {\n    fun Iterator<Integer> iterator() -> IntStreamHelper.down(from).iterator();\n}\ntype class IntStreamHelper() {\n    static fun List<Integer> down(Int n) {\n        var l = ArrayList<Integer>();\n        for (Int i = n; i > 0; i--) { l.add(i); }\n        return l;\n    }\n}\n\ntype class Matrix(Int n) {\n    var Int[n][n] data;\n    fun Matrix times(Matrix o) {\n        var r = Matrix(n);\n        for (i : 0..<n) { for (j : 0..<n) { var Int s = 0; for (k : 0..<n) { s += data[i][k] * o.data[k][j]; } r.data[i][j] = s; } }\n        return r;\n    }\n    fun String toString() {\n        var sb = StringBuilder();\n        for (Int[] row : data) { sb.append(Arrays.toString(row)).append(\";\"); }\n        return sb.toString();\n    }\n}\n\ntype class InsufficientFunds(Int missing) : Exception(\"short by \" + missing);\n\nfun void pay(Int have, Int cost) throws InsufficientFunds {\n    if (have < cost) throw InsufficientFunds(cost - have);\n}\n\nfun <T extends Comparable<T>> T maxOf(List<T> xs) {\n    var best = xs.get(0);\n    for (T x : xs) { if (x.compareTo(best) > 0) best = x; }\n    return best;\n}\n\nfun String describe(Object o) -> switch (o) {\n    case is Integer i if i > 10 -> \"big \" + i;\n    case is Integer i -> \"int \" + i;\n    case is String s -> \"str \" + s.length();\n    default -> \"other\";\n};\n\nfor (op : Op.values()) { println(op + op.sym + op.apply(6, 3)); }\nvar total = 0;\nfor (Int x : Countdown(4)) { total += x; }\nprintln(total);\nvar m = Matrix(2);\nm.data[0][0] = 1; m.data[0][1] = 2; m.data[1][0] = 3; m.data[1][1] = 4;\nprintln(m.times(m));\ntry { pay(5, 8); } catch (InsufficientFunds e) { println(e.getMessage() + \" \" + e.missing); }\nprintln(maxOf(List.of(3, 9, 4)) + \" \" + maxOf(List.of(\"pear\", \"apple\")));\nprintln(describe(42) + \",\" + describe(7) + \",\" + describe(\"hey\") + \",\" + describe(2.5));\nvar counts = TreeMap<Character, Int>();\nfor (Char ch : \"hello world\".toCharArray()) { if (ch != ' ') counts.merge(ch, 1, (a, b) -> a + b); }\nprintln(counts);\nSupplier<List<String>> mk = () -> new ArrayList<String>();\nvar l2 = mk.get(); l2.add(\"z\"); l2.add(\"a\"); Collections.sort(l2);\nprintln(l2 + \" \" + String.join(\"/\", l2));\nLong big = 1L; for (i : 1..20) { big *= i; }\nprintln(big + \" \" + Long.MAX_VALUE / big);\nprintln(String.format(\"%5.1f|%-4d|%s\", 3.14159, 42, true));\nprintln(Math.floorMod(-7, 3) + \" \" + (-7 % 3) + \" \" + Math.sqrt(144.0) + \" \" + (7 / 2) + \" \" + (7 / 2.0));\n", "ADD+9\nSUB-3\nMUL*18\n10\n[7, 10];[15, 22];\nshort by 3 3\n9 pear\nbig 42,int 7,str 3,other\n{d:1,e:1,h:1,l:3,o:2,r:1,w:1}\n[a, z] a/z\n2432902008176640000 3\n  3.1|42  |true\n2 -1 12.0 3 3.5\n");
     }
 
     @Test
@@ -908,15 +908,15 @@ public class TestEndToEnd {
     public void dialectV1SyntaxPackFromALocalFolder() throws Exception {
         java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("hlpack");
         java.nio.file.Files.write(dir.resolve("twice.hl"), "def syntax twice { twice \\x } => { ((\\x) * 2) };".getBytes());
-        expect("@dialect prelude;\n@use syntax path \"" + dir.toString().replace("\\", "/") + "\";\nprintln(twice 21);\nprintln(twice (3 + 4));", "42\n14\n");
-        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@use syntax \"no-such-pack\";\nprintln(1);");
+        expect("@dialect prelude;\ndef syntax path \"" + dir.toString().replace("\\", "/") + "\";\nprintln(twice 21);\nprintln(twice (3 + 4));", "42\n14\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\ndef syntax \"no-such-pack\";\nprintln(1);");
         Assertions.assertFalse(r.ok(), r.toString());
         Assertions.assertTrue(r.errors.contains("HL-E-SYNTAX-PACK"), r.errors);
     }
 
     @Test
     public void dialectV1SyntaxPackFromTheClassPath() {
-        expect("@dialect prelude;\n@use syntax \"query\";\nimport java.util.*;\ntype class P(String name, Int age);\nvar l = List.of(P(\"a\", 3), P(\"b\", 1));\nprintln(from p in l orderby p.age select p.name);", "[b,a]\n");
+        expect("@dialect prelude;\ndef syntax \"query\";\nimport java.util.*;\ntype class P(String name, Int age);\nvar l = List.of(P(\"a\", 3), P(\"b\", 1));\nprintln(from p in l orderby p.age select p.name);", "[b,a]\n");
     }
 
     @Test
@@ -961,7 +961,7 @@ public class TestEndToEnd {
 
     @Test
     public void dialectV1SyntaxPackWithAJavaHook() {
-        expect("@dialect prelude;\n@use syntax \"test-shout\";\nprintln(shout \"hello\" + \"!\");", "HELLO!\n");
+        expect("@dialect prelude;\ndef syntax \"test-shout\";\nprintln(shout \"hello\" + \"!\");", "HELLO!\n");
     }
 
     @Test
@@ -970,7 +970,7 @@ public class TestEndToEnd {
         expect("@dialect prelude;\n"
                 + "def syntax swap { swap \\a:id and \\b:id } => { var \\$t = \\a; \\a = \\b; \\b = \\$t; };\n"
                 + "var t = 1; var u = 2;\nswap t and u;\nswap u and t;\nswap t and u;\nprintln(t + \" \" + u);", "2 1\n");
-        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@use syntax \"query#9.9.9\";\nprintln(1);");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\ndef syntax \"query#9.9.9\";\nprintln(1);");
         Assertions.assertTrue(r.ok(), r.toString());// the test pack query.hl declares no @version: any version is accepted
     }
 
@@ -984,8 +984,8 @@ public class TestEndToEnd {
         }
         System.setProperty("hl.syntax.jars", jar.toString());
         try {
-            expect("@dialect prelude;\n@use syntax \"my.org:zap#2.1\";\nprintln(zap 5);", "1005\n");
-            RunHelper.Result r = RunHelper.run("@dialect prelude;\n@use syntax \"my.org:zap#9.9\";\nprintln(zap 5);");
+            expect("@dialect prelude;\ndef syntax \"my.org:zap#2.1\";\nprintln(zap 5);", "1005\n");
+            RunHelper.Result r = RunHelper.run("@dialect prelude;\ndef syntax \"my.org:zap#9.9\";\nprintln(zap 5);");
             Assertions.assertFalse(r.ok(), r.toString());
             Assertions.assertTrue(r.errors.contains("asks for version 9.9"), r.errors);
         } finally {
@@ -1013,7 +1013,7 @@ public class TestEndToEnd {
 
     @Test
     public void dialectV1EleventhProjectNestedClassesStaticsWildcardsAndBoundedGenerics() {
-        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\nimport java.util.stream.*;\n\ntype interface Shape {\n    fun Double area();\n    static fun Shape unit() -> Square(1.0);\n    fun String describe() -> String.format(\"%s %.1f\", getClass().getSimpleName(), area());\n}\ntype class Square(Double side) : Shape { fun Double area() -> side * side; }\ntype class Circle(Double r) : Shape { fun Double area() -> 3.0 * r * r; }\n\ntype class Registry() {\n    static var Int count = 0;\n    @final static var String PREFIX = \"reg-\";\n    static fun String next() { count++; return PREFIX + count; }\n    type class Entry(String id, Int weight);\n    var List<Entry> entries = ArrayList();\n    fun Entry add(Int w) { var e = Entry(next(), w); entries.add(e); return e; }\n}\n\nfun Double total(List<? extends Shape> shapes) {\n    var Double t = 0.0;\n    for (s : shapes) { t += s.area(); }\n    return t;\n}\n\nfun <K, V extends Comparable<V>> Optional<K> argMax(Map<K, V> m) {\n    K best = null;\n    V bv = null;\n    for (e : m.entrySet()) {\n        if (bv == null || e.getValue().compareTo(bv) > 0) { best = e.getKey(); bv = e.getValue(); }\n    }\n    return Optional.ofNullable(best);\n}\n\nfun String join(String sep, Object... parts) {\n    var sb = StringBuilder();\n    for (Object p : parts) { if (sb.length() > 0) sb.append(sep); sb.append(p); }\n    return sb.toString();\n}\n\nprintln(Shape.unit().describe());\nprintln(total(List.of(Square(2.0), Circle(1.0))));\nvar reg = Registry();\nreg.add(5); reg.add(9);\nprintln(reg.entries.stream().map(e -> e.id + \":\" + e.weight).collect(Collectors.joining(\",\")));\nprintln(Registry.count + Registry.PREFIX);\nvar scores = Map.of(\"a\", 3, \"b\", 9, \"c\", 5);\nprintln(argMax(scores).orElse(\"?\"));\nprintln(join(\"-\", 1, \"x\", 2.5, true));\nObject o = 42;\nString kind = switch (o) { case is Integer i if i > 40 -> \"big\"; case is Integer i -> \"small\"; default -> \"other\"; };\nprintln(kind);\nvar matrix = new ArrayList<List<Int>>();\nfor (i : 0..<3) { var row = ArrayList<Int>(); for (j : 0..<3) { row.add(i * j); } matrix.add(row); }\nprintln(matrix);\nprintln(matrix.stream().flatMap(r -> r.stream()).mapToInt(x -> x).max().getAsInt());\nlong big = Integer.MAX_VALUE;\nbig += 10;\nprintln(big);\nchar c = 'a';\nc += 2;\nprintln(c);\n", "Square 1.0\n7.0\nreg-1:5,reg-2:9\n2reg-\nb\n1-x-2.5-true\nbig\n[[0,0,0],[0,1,2],[0,2,4]]\n4\n2147483657\nc\n");
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\nimport java.util.stream.*;\n\ntype interface Shape {\n    fun Double area();\n    static fun Shape unit() -> Square(1.0);\n    fun String describe() -> String.format(\"%s %.1f\", getClass().getSimpleName(), area());\n}\ntype class Square(Double side) : Shape { fun Double area() -> side * side; }\ntype class Circle(Double r) : Shape { fun Double area() -> 3.0 * r * r; }\n\ntype class Registry() {\n    static var Int count = 0;\n    @final static var String PREFIX = \"reg-\";\n    static fun String next() { count++; return PREFIX + count; }\n    type class Entry(String id, Int weight);\n    var List<Entry> entries = ArrayList();\n    fun Entry add(Int w) { var e = Entry(next(), w); entries.add(e); return e; }\n}\n\nfun Double total(List<? extends Shape> shapes) {\n    var Double t = 0.0;\n    for (s : shapes) { t += s.area(); }\n    return t;\n}\n\nfun <K, V extends Comparable<V>> Optional<K> argMax(Map<K, V> m) {\n    K best = null;\n    V bv = null;\n    for (e : m.entrySet()) {\n        if (bv == null || e.getValue().compareTo(bv) > 0) { best = e.getKey(); bv = e.getValue(); }\n    }\n    return Optional.ofNullable(best);\n}\n\nfun String join(String sep, Object... parts) {\n    var sb = StringBuilder();\n    for (Object p : parts) { if (sb.length() > 0) sb.append(sep); sb.append(p); }\n    return sb.toString();\n}\n\nprintln(Shape.unit().describe());\nprintln(total(List.of(Square(2.0), Circle(1.0))));\nvar reg = Registry();\nreg.add(5); reg.add(9);\nprintln(reg.entries.stream().map(e -> e.id + \":\" + e.weight).collect(Collectors.joining(\",\")));\nprintln(Registry.count + Registry.PREFIX);\nvar scores = Map.of(\"a\", 3, \"b\", 9, \"c\", 5);\nprintln(argMax(scores).orElse(\"?\"));\nprintln(join(\"-\", 1, \"x\", 2.5, true));\nObject o = 42;\nString kind = switch (o) { case is Integer i if i > 40 -> \"big\"; case is Integer i -> \"small\"; default -> \"other\"; };\nprintln(kind);\nvar matrix = new ArrayList<List<Int>>();\nfor (i : 0..<3) { var row = ArrayList<Int>(); for (j : 0..<3) { row.add(i * j); } matrix.add(row); }\nprintln(matrix);\nprintln(matrix.stream().flatMap(r -> r.stream()).mapToInt(x -> x).max().getAsInt());\nLong big = Integer.MAX_VALUE;\nbig += 10;\nprintln(big);\nChar c = 'a';\nc += 2;\nprintln(c);\n", "Square 1.0\n7.0\nreg-1:5,reg-2:9\n2reg-\nb\n1-x-2.5-true\nbig\n[[0,0,0],[0,1,2],[0,2,4]]\n4\n2147483657\nc\n");
     }
 
     @Test
@@ -1045,5 +1045,29 @@ public class TestEndToEnd {
                 + "    switch (p) { case (0, Int y) -> { println(\"axis \" + y); } case (Int x, Int y) -> { println(\"pt \" + (x + y)); } }\n}\n"
                 + "show(pt(0, 7)); show(pt(2, 3));",
                 "axis 7\npt 5\n");
+    }
+
+    @Test
+    public void dialectV1SwitchExpressionArmWithoutValueIsRejected() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun Int f(Int k) { return switch (k) { case 1: println(\"x\"); default: yield 2; }; }\nprintln(f(1));\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NO-YIELD"), r.errors);
+    }
+
+    @Test
+    public void anExtensionIsWiredByImportingItsPackage() {
+        expect("@dialect prelude;\nimport net.hl.lang.*;\n@demo type D(Int a, Int b);\nprintln(D(1, 2).demo());\n", "demo of D with 2 fields\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@demo type D(Int a, Int b);\nprintln(D(1, 2).demo());\n");
+        Assertions.assertFalse(r.ok(), "without the import the annotation does nothing: " + r);
+    }
+
+    @Test
+    public void immutableRefusesSettersAndBuilderRefusesCtorOnlyParameters() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@immutable type R(Int a) { fun void setA(Int v) { } }\nprintln(R(1).a);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-IMMUTABLE"), r.errors);
+        r = RunHelper.run("@dialect prelude;\n@builder type B(@param Int a, Int b);\nprintln(B(1, 2).b);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-BUILDER"), r.errors);
     }
 }

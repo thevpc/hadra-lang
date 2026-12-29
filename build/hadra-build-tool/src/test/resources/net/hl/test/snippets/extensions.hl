@@ -1,0 +1,17 @@
+@dialect prelude;
+@data type P(Int x, Int y, @exclude String note) { var Int z = 3; }
+@builder @data type Q(Int a, String b);
+@immutable type R(Int a, String b);
+@value type Money(Long cents, String currency = "EUR") {
+    def op Money (this + Money) { return Money(cents + value.cents, currency); }
+}
+println(P(1, 2, "n") == P(1, 2, "other"));
+println(P(1, 2, "n"));
+println(P(1, 2, "n").hashCode() == P(1, 2, "x").hashCode());
+var q = Q.builder().a(4).b("x").build();
+println(q);
+println(q.toBuilder().a(9).build());
+println(R(1, "z").a);
+println(Money(5) + Money(7, "EUR"));
+println(Money(5) === Money(5, "EUR"));
+println(Money(3).cents);

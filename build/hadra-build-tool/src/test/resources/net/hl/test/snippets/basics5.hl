@@ -9,7 +9,7 @@ type class Counter {
 var c = new Counter();
 c.inc().inc().inc();
 println(c.value());
-Int[] fib = new int[10]; fib[0] = 0; fib[1] = 1;
+Int[] fib = new Int[10]; fib[0] = 0; fib[1] = 1;
 for (Int i = 2; i < 10; i++) fib[i] = fib[i-1] + fib[i-2];
 println(Arrays.toString(fib));
 var q = new ArrayDeque<Integer>(); q.push(1); q.push(2); println(q.pop());
