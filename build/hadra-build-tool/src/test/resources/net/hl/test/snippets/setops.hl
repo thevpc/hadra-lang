@@ -4,7 +4,7 @@ import java.util.function.*;
 import java.util.stream.*;
 import java.io.*;
 import java.nio.file.*;
-type class Pt(Int x, Int y) {
+type Pt(Int x, Int y) {
     fun Boolean equals(Object o) -> o is Pt && ((Pt) o).x == x && ((Pt) o).y == y;
     fun Int hashCode() -> 31 * x + y;
 }

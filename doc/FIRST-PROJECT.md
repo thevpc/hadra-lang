@@ -4,7 +4,7 @@ Measured 2026-12-27 against the compiler in this repository. It states what work
 
 ## Run a program
 
-Without an installed Nuts workspace, run the tool from the build output:
+`hl` is the tool (doc/spec/HL-CLI.md). Installed as a Nuts command it is `hl <command> …`; from the build output:
 
 ```shell
 export JAVA_HOME=/usr/lib64/jvm/java-25-openjdk       # the build and the generated classes are Java 25
@@ -12,24 +12,33 @@ H=<this repo>/build
 RT=~/.m2/repository/net/thevpc/hl/hadra-lang/1.2.0.0/hadra-lang-1.2.0.0.jar   # the runtime library you just installed (mvn install in lib/hadra-lang)
 JP=~/.m2/repository/net/thevpc/jeep/jeep/1.2.9/jeep-1.2.9.jar
 CP="$RT:$JP:$H/hadra-build-tool/target/classes:$H/hl/target/classes:$H/hl/target/dependency/*"
-java -cp "$CP" net.thevpc.hl.build.HLMain --run hello.hl            # one file
-java -cp "$CP" net.thevpc.hl.build.HLMain --run model.hl store.hl main.hl   # several files: the root is the folder they share
-java -cp "$CP" net.thevpc.hl.build.HLMain --run .                    # a folder
-java -cp "$CP" net.thevpc.hl.build.HLMain --run app.hl -- alpha "b c"   # what follows -- is main(String[] args)
+alias hl='java -cp "$CP" net.thevpc.hl.build.HLMain'
+hl run hello.hl                       # one file
+hl run model.hl store.hl main.hl      # several files: the root is the folder they share
+hl run app.hl -- alpha "b c"          # what follows -- is main(String[] args)
 ```
+
+The commands: `hl new "g:a#1.0" [--single-file|--workspace]` creates a project, `hl build`, `hl run`, `hl test` and `hl clean` work on the module
+folder you are in (or on the files you name), `hl deps`, `hl check`, `hl sync-maven`, `hl check-maven`, `hl publish`; `hl help` lists them. Exit codes:
+0 success, 1 failure (compile error, failing test), 2 usage error, 3 `check-maven` found drift.
+
+A dependency is one line, `def deps "org.apache.commons:commons-lang3#3.14.0";`, in any file of the module; `hl build` and `hl run` have Maven resolve it
+(and what it depends on) and put the jars on the class path. `hl test` generates the poms (`hl sync-maven`) and runs the JUnit Platform through
+Surefire: the tests are `.hl` files under `src/test/hl`, written with JUnit's annotations (`@Test fun void adds() { Assertions.assertEquals(4, 2 + 2); }`),
+the dependency `"org.junit.jupiter:junit-jupiter#5.10.2" for test`; the reports are in `target/surefire-reports`.
 
 The `target/dependency` folder of `build/hl` holds copies of the runtime and jeep jars that go stale after a rebuild: that is why `$RT` and `$JP` (from `mvn install`) come first.
 
-With a Nuts workspace that has `hl` installed this is `nuts hl --run …` (untested here: the workspace of this machine has no `hl`).
-Standard input works (`new Scanner(System.in)`; the dialect spells `System.in` as `HDefaults.stdin()` because `in` is an operator word) and `System.exit(n)` exits with `n`. Exit code `0` is success, `201` a compilation error or a program that threw. A crash prints the program's own stack frames and `RJ03`.
+With a Nuts workspace that has `hl` installed this is `nuts hl run …` (untested here: the workspace of this machine has no `hl`).
+Standard input works (`Scanner(System.in)`; the dialect spells `System.in` as `HDefaults.stdin()` because `in` is an operator word) and `System.exit(n)` exits with `n`. A crash prints the program's own stack frames and `RJ03`.
 
 ## A module folder
 
 ```
 shop/
   module.hl                       def module "com.example:shop#1.0.0" { }
-  src/main/hl/shop/model/Item.hl  package shop.model; ...
-  src/main/hl/shop/app/Main.hl    package shop.app; import shop.model.*; fun void main(String[] args) { ... }
+  src/main/hl/shop/model/Item.hl  def package shop.model; ...
+  src/main/hl/shop/app/Main.hl    def package shop.app; import shop.model.*; fun void main(String[] args) { ... }
 ```
 
 `hl --run shop` builds `shop/target/hl/com.example-shop-1.0.0.jar` (checked: packages, an `import` across packages, `main`, `--` arguments).
@@ -82,7 +91,7 @@ or a name declared twice, is not followed.
 - `hl` as an installed command, jar packaging for distribution and fetching a syntax pack by Nuts coordinate were not exercised (no `hl` in the
   Nuts workspace of this machine).
 - Positions inside a `def syntax` expansion map to the start of the form, not the exact column.
-- Lowercase Java type names (`int`, `double`) are still accepted as legacy aliases of `Int`, `Double`.
+- Lowercase Java type names (`int`, `double`) are not HL types (SPEC D14): use `Int`, `Double`.
 
 ## If something looks wrong
 

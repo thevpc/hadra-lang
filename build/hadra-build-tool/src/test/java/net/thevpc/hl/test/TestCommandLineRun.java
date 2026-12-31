@@ -64,8 +64,8 @@ public class TestCommandLineRun {
         Path dir = Files.createTempDirectory("hl-cli-multi");
         Path a = dir.resolve("model.hl");
         Path b = dir.resolve("main.hl");
-        Files.writeString(a, "@dialect prelude;\ntype class Item(String name, Int qty) { fun Int twice() -> qty * 2; }\n");
-        Files.writeString(b, "@dialect prelude;\nvar i = Item(\"pen\", 4);\njava.nio.file.Files.writeString(java.nio.file.Path.of(\"" + sink(dir) + "\"), i.name + \" \" + i.twice());\n");
+        Files.writeString(a, "@dialect prelude;\ntype Item(String name, Int qty) { fun Int twice() -> qty * 2; }\n");
+        Files.writeString(b, "@dialect prelude;\nvar i = Item(\"pen\", 4);\nprintln(i.name + \" \" + i.twice());\n");
         String[] out = new String[1];
         HProject p = run(out, a, b);
         out[0] = read(dir);
@@ -111,8 +111,8 @@ public class TestCommandLineRun {
         Files.writeString(dir.resolve("module.hl"), "def module \"com.example:shop#1.0.0\" {\n}\n");
         Path model = Files.createDirectories(dir.resolve("src/main/hl/shop/model"));
         Path app = Files.createDirectories(dir.resolve("src/main/hl/shop/app"));
-        Files.writeString(model.resolve("Item.hl"), "@dialect prelude;\npackage shop.model;\n@immutable type class Item(String name, Int qty, Double price) {\n  fun Double total() -> qty * price;\n}\n");
-        Files.writeString(app.resolve("Main.hl"), "@dialect prelude;\npackage shop.app;\nimport shop.model.*;\nfun void main(String[] args) {\n  java.nio.file.Files.writeString(java.nio.file.Path.of(\"" + sink(dir) + "\"), \"total=\" + Item(\"pen\", 3, 1.5).total() + \" args=\" + args.length);\n}\n");
+        Files.writeString(model.resolve("Item.hl"), "@dialect prelude;\ndef package shop.model;\n@immutable type Item(String name, Int qty, Double price) {\n  fun Double total() -> qty * price;\n}\n");
+        Files.writeString(app.resolve("Main.hl"), "@dialect prelude;\ndef package shop.app;\nimport shop.model.*;\nfun void main(String[] args) {\n  println(\"total=\" + Item(\"pen\", 3, 1.5).total() + \" args=\" + args.length);\n}\n");
         String[] out = new String[1];
         HProject p = run(out, java.util.Arrays.asList("x"), dir);
         out[0] = read(dir);

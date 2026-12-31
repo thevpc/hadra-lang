@@ -16,7 +16,8 @@ import java.util.Map;
  * implements, before parsing. A file is v1 when it starts with a `def module` block or declares {@code @dialect prelude;} (HL-GRAMMAR §2.1, §2.3); any other text is untouched.
  *
  * <pre>
- * type class A(..) : B { }      =>  class A(..) : B { }          (also type interface, type enum)
+ * type A(..) : B { }          =>  class A(..) : B { }          (kinds are annotations: @interface type, @enum type, @record type)
+ * def package a.b;            =>  package a.b;
  * fun this(Int x) -> this(x,0); =>  init(int x) { this(x,0); }    (a constructor; also with a block body)
  * var Int b = 4, c = 5;         =>  int b = 4, c = 5;            (var, then a type, then a name)
  * var Customer ana("c1");       =>  Customer ana("c1");
@@ -305,6 +306,48 @@ public final class HDialectV1 {
         return name;
     }
 
+    /** what `def import a.b.*;` becomes in the normalised text: a comment the project pass reads */
+    static final String IMPORT_MARK = "/*@defimport ";
+    private static final java.util.regex.Pattern IMPORT_MARK_PATTERN = java.util.regex.Pattern.compile("/\\*@defimport (.*?) \\*/");
+    private static final java.util.regex.Pattern PACKAGE_PATTERN = java.util.regex.Pattern.compile("(?m)^\\s*package\\s+([A-Za-z_][\\w.]*)");
+
+    /** package -> the imports its `package.hl` brings with it (`def import`); read from all the files of the project */
+    private static final ThreadLocal<Map<String, List<String>>> PACKAGE_IMPORTS = new ThreadLocal<>();
+    /** the imports of the default environment of the `@auto` dependencies: every file of the project gets them */
+    private static final ThreadLocal<List<String>> IMPLICIT_IMPORTS = new ThreadLocal<>();
+    private static final ThreadLocal<List<String>> IMPLICIT_SYNTAX = new ThreadLocal<>();
+
+    public static void setImplicitEnvironment(List<String> imports, List<String> syntaxPacks) {
+        if (imports == null || imports.isEmpty()) {
+            IMPLICIT_IMPORTS.remove();
+        } else {
+            IMPLICIT_IMPORTS.set(new ArrayList<>(imports));
+        }
+        if (syntaxPacks == null || syntaxPacks.isEmpty()) {
+            IMPLICIT_SYNTAX.remove();
+        } else {
+            IMPLICIT_SYNTAX.set(new ArrayList<>(syntaxPacks));
+        }
+    }
+
+    public static List<String> implicitSyntax() {
+        List<String> l = IMPLICIT_SYNTAX.get();
+        return l == null ? java.util.Collections.<String>emptyList() : l;
+    }
+
+    /** the `def import` and `def syntax` lines of a module file (the environment its jar carries): one per line, as written */
+    public static List<String> environmentLines(String moduleText) {
+        List<String> out = new ArrayList<>();
+        if (moduleText == null) {
+            return out;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^\\s*(def\\s+(?:import|syntax)\\s+[^;{]+;)").matcher(HTemplateExpander.mask(moduleText));
+        while (m.find()) {
+            out.add(m.group(1).trim().replaceAll("\\s+", " "));
+        }
+        return out;
+    }
+
     private static final Set<String> OLD_KIND_WORDS = new HashSet<>(Arrays.asList("class", "interface", "enum", "alias"));
 
     /**
@@ -335,10 +378,26 @@ public final class HDialectV1 {
             if (prev != null && prev.text.equals(".")) {
                 continue;
             }
+            if (strict) {
+                rejectOldSyntax(text, toks, i);
+            }
             if (t.text.equals("def") && next != null && next.text.equals("package") && i + 2 < toks.size() && toks.get(i + 2).word) {
                 edit(edits, t.start, next.start, "");
                 i++;
                 continue;
+            }
+            if (t.text.equals("def") && next != null && next.text.equals("import") && i + 2 < toks.size()) {
+                // `def import a.b.*;` (a package.hl or the module file): what comes with the package or the module, kept as a marker for the project pass
+                int semi = i + 2;
+                while (semi < toks.size() && !toks.get(semi).text.equals(";")) {
+                    semi++;
+                }
+                if (semi < toks.size() && semi > i + 2) {
+                    String target = text.substring(toks.get(i + 2).start, toks.get(semi - 1).end).replaceAll("\\s+", "");
+                    edit(edits, t.start, toks.get(semi).end, IMPORT_MARK + target + " */");
+                    i = semi;
+                    continue;
+                }
             }
             if (!t.text.equals("type") || next == null || !next.word || OLD_KIND_WORDS.contains(next.text)) {
                 continue;
@@ -383,6 +442,46 @@ public final class HDialectV1 {
             edit(edits, t.start, t.end, "type " + kind);
         }
         return edits.isEmpty() ? MappedText.identity(text) : applyMapped(text, edits);
+    }
+
+    /** a spelling that Standard Dialect v1 dropped (SPEC D13, D15): the message says what to write instead */
+    private static void rejectOldSyntax(String text, List<Tok> toks, int i) {
+        Tok t = toks.get(i);
+        Tok prev = i > 0 ? toks.get(i - 1) : null;
+        Tok next = i + 1 < toks.size() ? toks.get(i + 1) : null;
+        String problem = null;
+        if (t.text.equals("type") && next != null && next.word && OLD_KIND_WORDS.contains(next.text) && declarationChain(toks, i) >= 0
+                && i + 2 < toks.size() && (toks.get(i + 2).word || next.text.equals("alias"))) {
+            switch (next.text) {
+                case "class":
+                    problem = "`type class X` is not syntax: a class is `type X`";
+                    break;
+                case "interface":
+                    problem = "`type interface X` is not syntax: write `@interface type X`";
+                    break;
+                case "enum":
+                    problem = "`type enum X` is not syntax: write `@enum type X`";
+                    break;
+                default:
+                    problem = "`type alias X = T` is not syntax: write `type X = T`";
+            }
+        } else if (t.text.equals("package") && (prev == null || !prev.text.equals("def")) && next != null && (next.word || next.text.equals(":"))
+                && (prev == null || prev.text.equals(";") || prev.text.equals("}") || prev.text.equals("{") || prev.text.equals("import"))) {
+            problem = prev != null && prev.text.equals("import")
+                    ? "`import package g:a#v` is not syntax: declare dependencies with `def deps \"g:a#v\";`"
+                    : "`package` is not a keyword: write `def package a.b;`";
+        } else if (t.text.equals("use") && prev != null && prev.text.equals("@") && next != null && next.text.equals("syntax")) {
+            problem = "`@use syntax` is not syntax: write `def syntax X;`";
+        }
+        if (problem != null) {
+            int line = 1;
+            for (int k = 0; k < t.start; k++) {
+                if (text.charAt(k) == '\n') {
+                    line++;
+                }
+            }
+            throw new IllegalStateException("HL-E-OLD-SYNTAX: line " + line + ": " + problem);
+        }
     }
 
     /**
@@ -508,6 +607,8 @@ public final class HDialectV1 {
                 i = semi;
             }
         }
+        implicitImports(toks, headerEnd, edits);
+        valueClasses(toks, headerEnd, text, edits);
         emptyBodies(toks, headerEnd, edits);
         primaryParameters(toks, headerEnd, edits);
         defaultParameters(toks, headerEnd, text, edits);
@@ -919,10 +1020,25 @@ public final class HDialectV1 {
         if (pkgIndex >= 0) {
             pkg = text.substring(toks.get(pkgIndex + 1).start, toks.get(pkgEnd).start).replaceAll("\\s+", "");
         }
-        if (block == null || block.identity == null) {
+        HModuleBlock.Coordinate identity = block == null ? null : block.identity;
+        if (block != null && identity == null && !Boolean.TRUE.equals(PROJECT_HAS_IDENTITY.get()) && !allDeps(block).isEmpty()) {
+            // `def deps` alone: the project is an anonymous module, so that the dependencies reach the backend
+            identity = HModuleBlock.Coordinate.parse("hl.script:" + (pkg != null ? pkg.substring(pkg.lastIndexOf('.') + 1) : "script"));
+        }
+        if (block == null || identity == null) {
+            if (block != null) {
+                edit(edits, block.start, block.end, "");// a fragment (`def deps`): its dependencies are in the merged list
+            }
             if (pkg != null) {
                 String last = pkg.substring(pkg.lastIndexOf('.') + 1);
-                edit(edits, toks.get(pkgIndex).start, toks.get(pkgEnd).end, "package " + pkg + ":" + last + ";" + PKG_MARK);
+                String written = text.substring(toks.get(pkgIndex + 1).start, toks.get(pkgEnd).start);
+                if (written.equals(pkg)) {
+                    // `package a.b;` stays as written (so that the editor's positions are exact): the artifact and the mark are inserted around the `;`
+                    edit(edits, toks.get(pkgEnd).start, toks.get(pkgEnd).start, ":" + last);
+                    edit(edits, toks.get(pkgEnd).end, toks.get(pkgEnd).end, PKG_MARK);
+                } else {
+                    edit(edits, toks.get(pkgIndex).start, toks.get(pkgEnd).end, "package " + pkg + ":" + last + ";" + PKG_MARK);
+                }
                 return toks.get(pkgEnd).end;
             }
             return block == null ? 0 : block.end;
@@ -947,9 +1063,9 @@ public final class HDialectV1 {
                 }
             }
         }
-        StringBuilder h = new StringBuilder("package ").append(pkg != null ? pkg : block.identity.group).append(":").append(block.identity.artifact);
-        if (block.identity.version != null) {
-            h.append("#").append(block.identity.version);
+        StringBuilder h = new StringBuilder("package ").append(pkg != null ? pkg : identity.group).append(":").append(identity.artifact);
+        if (identity.version != null) {
+            h.append("#").append(identity.version);
         }
         h.append(imported.isEmpty() ? ";" : " {");
         for (HModuleBlock.Dep d : imported) {
@@ -974,6 +1090,75 @@ public final class HDialectV1 {
             end = Math.max(end, toks.get(pkgEnd).end);
         }
         return end;
+    }
+
+    /**
+     * The default environment of the `@auto` dependencies (the imports of every file, after its header) and what a package brings with it: after
+     * `import p.*;` the `def import` lines of the `package.hl` of `p` (SPEC §13.6 rules 4 and 5). The imports are written on the line they follow.
+     */
+    private static void implicitImports(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        List<String> implicit = IMPLICIT_IMPORTS.get();
+        if (implicit != null && !implicit.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (String target : implicit) {
+                sb.append(" import ").append(target).append(";");
+            }
+            int at = headerEnd;
+            // after the `package a.b;` of a file without a module block (the header end is the module block's)
+            for (int i = 0; i < toks.size(); i++) {
+                Tok t = toks.get(i);
+                if (t.word && t.text.equals("package") && (i == 0 || !toks.get(i - 1).text.equals("import"))) {
+                    int j = i + 1;
+                    while (j < toks.size() && !toks.get(j).text.equals(";") && !toks.get(j).text.equals("{")) {
+                        j++;
+                    }
+                    if (j < toks.size() && toks.get(j).text.equals(";")) {
+                        at = Math.max(at, toks.get(j).end);
+                    }
+                    break;
+                }
+            }
+            edit(edits, at, at, sb.toString());
+        }
+        Map<String, List<String>> byPackage = PACKAGE_IMPORTS.get();
+        if (byPackage == null || byPackage.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (!(t.word && t.text.equals("import")) || (i > 0 && !toks.get(i - 1).text.equals(";") && !toks.get(i - 1).text.equals("}")
+                    && toks.get(i - 1).word)) {
+                continue;
+            }
+            int j = i + 1;
+            StringBuilder name = new StringBuilder();
+            while (j < toks.size() && !toks.get(j).text.equals(";")) {
+                name.append(toks.get(j).text);
+                j++;
+            }
+            String n = name.toString();
+            if (j < toks.size() && n.endsWith(".*") && byPackage.containsKey(n.substring(0, n.length() - 2))) {
+                StringBuilder sb = new StringBuilder();
+                for (String target : byPackage.get(n.substring(0, n.length() - 2))) {
+                    sb.append(" import ").append(target).append(";");
+                }
+                edit(edits, toks.get(j).end, toks.get(j).end, sb.toString());
+            }
+            i = j;
+        }
+    }
+
+    /** the dependencies of the header constructs of one file, or of the whole project when it was merged */
+    private static List<HModuleBlock.Dep> allDeps(HModuleBlock block) {
+        List<HModuleBlock.Dep> l = new ArrayList<>();
+        if (MERGED.get() != null) {
+            for (HModuleBlock.Merged m : MERGED.get()) {
+                l.add(m.dep);
+            }
+        } else {
+            l.addAll(block.deps);
+        }
+        return l;
     }
 
     /** a type written in the dialect, in the implemented one: Int => int, List<Int> => List<Integer>, String? => String */
@@ -1644,9 +1829,6 @@ public final class HDialectV1 {
      * over the constructor fields, inserted at the start of the body.
      */
     private static void valueClasses(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
-        if (true) {
-            return;// `@value` is an extension now (net.hl.compiler.ext): a Java record, which has equals/hashCode/toString itself
-        }
         for (int i = 0; i + 3 < toks.size(); i++) {
             Tok t = toks.get(i);
             if (t.start < headerEnd || !t.text.equals("@") || !toks.get(i + 1).text.equals("value")
@@ -2087,10 +2269,6 @@ public final class HDialectV1 {
                 q += 2;
             }
             int k = q + 1;
-            // `new Int![3]`, `new Int![]{1,2}`: the explicit non-null spelling of the element type is the primitive one
-            if (k + 1 < toks.size() && toks.get(k).text.equals("!") && toks.get(k).start == toks.get(q).end && toks.get(k + 1).text.equals("[")) {
-                k++;
-            }
             int dims = 0;
             int filled = 0;
             int lastClose = -1;
@@ -2110,9 +2288,6 @@ public final class HDialectV1 {
                 continue;
             }
             String type = text.substring(toks.get(i + 1).start, toks.get(q).end);
-            if (PRIMITIVE.containsKey(type)) {
-                type = PRIMITIVE.get(type);// `new Int[]{1,2}` is `int[]`: the cast below is outside the per-token rewrite
-            }
             if (filled == 0 && k < toks.size() && toks.get(k).text.equals("{")) {
                 int close = matchingKind(toks, k);
                 if (close < 0) {
@@ -3705,7 +3880,27 @@ public final class HDialectV1 {
             names.add("file #" + (i + 1));
         }
         MERGED.set(HModuleBlock.merge(names, blocks));
+        boolean anyIdentity = false;
+        for (HModuleBlock b : blocks) {
+            anyIdentity |= b != null && b.identity != null;
+        }
+        PROJECT_HAS_IDENTITY.set(anyIdentity);
         PROJECT_ALIASES.set(collectAliases(rawTexts));
+        Map<String, List<String>> packageImports = new LinkedHashMap<>();
+        for (String raw : rawTexts) {
+            if (raw == null || !raw.contains(IMPORT_MARK)) {
+                continue;
+            }
+            java.util.regex.Matcher pk = PACKAGE_PATTERN.matcher(raw);
+            if (!pk.find()) {
+                continue;// `def import` in a module file: it is the environment of the module, for the projects that depend on it
+            }
+            java.util.regex.Matcher im = IMPORT_MARK_PATTERN.matcher(raw);
+            while (im.find()) {
+                packageImports.computeIfAbsent(pk.group(1), k -> new ArrayList<>()).add(im.group(1).trim());
+            }
+        }
+        PACKAGE_IMPORTS.set(packageImports);
         Set<String> generics = new HashSet<>();
         for (String raw : rawTexts) {
             if (raw != null) {
@@ -3834,7 +4029,9 @@ public final class HDialectV1 {
         POSTFIX.remove();
         USER_INFIX.remove();
         MERGED.remove();
+        PROJECT_HAS_IDENTITY.remove();
         PROJECT_ALIASES.remove();
+        PACKAGE_IMPORTS.remove();
         GENERICS.remove();
     }
 

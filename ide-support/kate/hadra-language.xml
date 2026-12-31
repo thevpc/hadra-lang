@@ -3749,9 +3749,19 @@
       <item>def</item>
       <item>fun</item>
       <item>var</item>
-      <item>val</item>
+      <item>type</item>
+      <item>yield</item>
     </list>
     <list name="types">
+      <item>Bool</item>
+      <item>Byte</item>
+      <item>Char</item>
+      <item>Double</item>
+      <item>Float</item>
+      <item>Int</item>
+      <item>Long</item>
+      <item>Short</item>
+      <item>Void</item>
       <item>boolean</item>
       <item>byte</item>
       <item>char</item>

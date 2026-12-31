@@ -1,8 +1,8 @@
 @dialect prelude;
 import java.util.*;
 
-type enum State { IDLE, RUN, DONE }
-type class Machine() {
+@enum type State { IDLE, RUN, DONE }
+type Machine() {
   State s = State.IDLE;
   Int steps = 0;
   fun void step() {

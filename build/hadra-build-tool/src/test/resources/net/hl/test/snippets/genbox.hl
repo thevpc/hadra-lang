@@ -2,7 +2,7 @@
 import java.util.*;
 import java.util.function.*;
 
-type class Box<T>(T v) {
+type Box<T>(T v) {
   fun <R> Box<R> map(Function<T,R> f) { return Box(f.apply(v)); }
   fun T get() -> v;
 }

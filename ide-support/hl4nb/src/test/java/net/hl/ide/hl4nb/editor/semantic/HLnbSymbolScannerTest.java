@@ -59,4 +59,26 @@ public class HLnbSymbolScannerTest {
         assertNotNull(scan);
         assertFalse(scan.tokens.isEmpty());
     }
+
+    @Test
+    public void scansTheTypeDeclarationsOfStandardDialectV1() {
+        String code = ""
+                + "def package com.example.demo;\n"
+                + "@interface type Shape { fun Double area(); }\n"
+                + "@enum type Unit { CM, M }\n"
+                + "@record type Point(Int x, Int y);\n"
+                + "type Square(Double side) : Shape { fun Double area() -> side * side; }\n"
+                + "type Names = java.util.List<String>;\n"
+                + "fun Void main(String[] args) {\n"
+                + "    var String type = \"t\";\n"
+                + "}\n";
+        HLnbSymbolScanner.ScanResult scan = HLnbSymbolScanner.scan(code);
+        assertEquals("interface", scan.findType("Shape").kind);
+        assertEquals("enum", scan.findType("Unit").kind);
+        assertEquals("record", scan.findType("Point").kind);
+        assertEquals("class", scan.findType("Square").kind);
+        assertNull(scan.findType("Names"), "an alias is not a class");
+        assertNull(scan.findType("t"), "`type` as a variable name is not a declaration");
+        assertEquals("com.example.demo", scan.packageName);
+    }
 }

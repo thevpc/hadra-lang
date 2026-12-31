@@ -8,7 +8,7 @@ import java.time.*;
 import java.util.regex.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
-type class Acc() {
+type Acc() {
     var Int n = 0;
     @synchronized fun void inc() { n++; }
 }

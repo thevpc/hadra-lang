@@ -1,6 +1,6 @@
 @dialect prelude;
 import java.util.*;
-type class Stack<T>() {
+type Stack<T>() {
   List<T> items = new ArrayList<T>();
   fun void push(T t) { items.add(t); }
   fun T pop() { if (items.isEmpty()) throw new IllegalStateException("empty"); return items.remove(items.size() - 1); }

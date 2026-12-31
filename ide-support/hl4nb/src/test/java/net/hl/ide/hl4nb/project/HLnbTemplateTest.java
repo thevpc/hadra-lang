@@ -55,6 +55,7 @@ public class HLnbTemplateTest {
                         assertTrue(text.contains("__VERSION__"));
                         assertTrue(text.contains("<artifactId>hadra-maven-plugin</artifactId>"));
                         assertTrue(text.contains("<goal>hl</goal>"));
+                        assertTrue(text.contains("<goal>hl-test</goal>"), "the tests under src/test/hl are generated too");
                         assertFalse(text.contains("hadra-lang-stdlib"));
                     } else if ("module.hl".equals(entry.getName())) {
                         foundModule = true;
@@ -68,11 +69,12 @@ public class HLnbTemplateTest {
                         assertNotNull(block, "module template must be a valid v1 module header");
                     } else if ("src/main/hl/Main.hl".equals(entry.getName())) {
                         foundMain = true;
-                        assertFalse(text.contains("package"), "the package is the folder: no package line needed\n" + text);
+                        assertTrue(text.contains("def package __PACKAGE_NAME__;"), text);
+
                         assertTrue(text.contains("fun Void main(String[] args)"), text);
                         assertFalse(text.contains("fun void"), text);
                         assertFalse(text.startsWith("package com.example:"), text);
-                        String generated = text;
+                        String generated = text.replace("__PACKAGE_NAME__", "com.example.demo");
                         assertNoDiagnostics("com/example/demo/Main.hl", generated);
                     }
                 }
@@ -102,6 +104,7 @@ public class HLnbTemplateTest {
                     assertTrue(text.contains("package?? && package != \"\""), name + ": " + text);
                     if (name.equals("HLNewClass.hl")) {
                         assertTrue(text.contains("type ${name}()"), name + ": " + text);
+                        assertFalse(text.contains("type class"), name + ": " + text);
                         assertFalse(text.contains("\nclass ${name}"), name + ": " + text);
                         assertNoDiagnostics("com/example/demo/Demo.hl",
                                 "def package com.example.demo;\n\ntype Demo() {\n\n}\n");

@@ -68,6 +68,32 @@ public class HStage10JavaCompiler extends AbstractHStage {
         return false;
     }
 
+    /**
+     * The default environment of the module: the `def import` and `def syntax` lines of its module file, in `META-INF/hl/env.hl`. A project that
+     * depends on the module with `@auto def deps` gets them (SPEC §13.6 rule 5).
+     */
+    private static void writeEnvironment(HProject project, File classesFolder) {
+        try {
+            for (net.thevpc.jeep.JCompilationUnit cu : project.getCompilationUnits()) {
+                String name = cu.getSource() == null ? null : cu.getSource().name();
+                if (name != null && (name.endsWith("module.hl") || name.endsWith("/module.hl"))) {
+                    File file = new File(name);
+                    if (file.isFile()) {
+                        List<String> lines = net.hl.compiler.parser.HDialectV1.environmentLines(
+                                new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+                        if (!lines.isEmpty()) {
+                            File env = new File(classesFolder, "META-INF/hl/env.hl");
+                            env.getParentFile().mkdirs();
+                            java.nio.file.Files.write(env.toPath(), (String.join("\n", lines) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    }
+                }
+            }
+        } catch (java.io.IOException | RuntimeException ex) {
+            project.log().jwarn("X000", null, null, "cannot write META-INF/hl/env.hl: " + ex);
+        }
+    }
+
     @Override
     public void processProject(HProject project, HOptions options) {
         HJavaContextHelper jn = HJavaContextHelper.of(project);
@@ -90,7 +116,9 @@ public class HStage10JavaCompiler extends AbstractHStage {
         DepIdAndFile[] dependencyFiles = project.getIndexedProject().getDependencies();
         List<String> joptions = new ArrayList<>();
         joptions.add("-classpath");
-        joptions.add(Arrays.stream(dependencyFiles).map(x -> x.getFile()).collect(Collectors.joining(File.pathSeparator)));
+        List<String> cpItems = new ArrayList<>(Arrays.stream(dependencyFiles).map(x -> x.getFile()).collect(Collectors.toList()));
+        cpItems.addAll(options.getClassPath());// the output of the modules this one depends on
+        joptions.add(String.join(File.pathSeparator, cpItems));
         joptions.add("-d");
         joptions.add(classesFolder.getPath());
 
@@ -155,6 +183,7 @@ public class HStage10JavaCompiler extends AbstractHStage {
                     ).build();
             NDescriptorWriter.of()
                     .print(desc, new File(classesFolder, "META-INF/" + NConstants.Files.DESCRIPTOR_FILE_NAME));
+            writeEnvironment(project, classesFolder);
             jarFolder.mkdirs();
             File jarPath = new File(jarFolder, jarName);
             generateJar(project, jarPath, classesFolder);

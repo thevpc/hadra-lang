@@ -30,6 +30,32 @@ public abstract class HOptions<T extends HOptions> {
     /** explicit log level; when null, build defaults to INFO and run defaults to WARNING */
     private java.util.logging.Level logLevel;
 
+    /** the imports every source file gets, and the syntax packs it activates: the default environment of the `@auto` dependencies (SPEC §13.6) */
+    private final java.util.List<String> implicitImports = new java.util.ArrayList<>();
+    private final java.util.List<String> implicitSyntax = new java.util.ArrayList<>();
+
+    public java.util.List<String> getImplicitImports() {
+        return java.util.Collections.unmodifiableList(implicitImports);
+    }
+
+    public java.util.List<String> getImplicitSyntax() {
+        return java.util.Collections.unmodifiableList(implicitSyntax);
+    }
+
+    public T addImplicitImport(String target) {
+        if (target != null && !implicitImports.contains(target)) {
+            implicitImports.add(target);
+        }
+        return (T) this;
+    }
+
+    public T addImplicitSyntax(String pack) {
+        if (pack != null && !implicitSyntax.contains(pack)) {
+            implicitSyntax.add(pack);
+        }
+        return (T) this;
+    }
+
     public java.util.logging.Level getLogLevel() {
         return logLevel;
     }

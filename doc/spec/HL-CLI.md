@@ -125,3 +125,22 @@ The flag-only form is accepted for one release with a deprecation warning and is
 - Further `hl new` templates, if any.
 - JSON schemas of the structured outputs.
 - Shell completion.
+
+## 9. Implementation notes (2026-12-28)
+
+What `hl` does today (`HLCli`, `build/hadra-build-tool`, covered by `TestHLCli`):
+
+- **Where it works.** `build`, `run`, `clean`, `deps`, `test`, `publish` act on the module of the folder you are in (the folder of the nearest
+  `module.hl`; inside a workspace, that module only) or, with `--module`, on the named modules; at the workspace root, on every buildable module.
+  Files given on the command line are compiled as an ad hoc project; `-r` fixes the root.
+- **build/run** compile in the tool's JVM. The modules of a workspace are built after the workspace modules they depend on, and the output of a
+  module (`target/hl/classes`) is on the class path of its dependents. The other dependencies (`def deps`, in a module or in a script) are
+  resolved by Maven (`mvn dependency:build-classpath` over a small pom: versions, transitive dependencies, exclusions and `--offline` are Maven's) and
+  put on the class path; the compiler does not read them from the header.
+- **`@auto def deps`** applies the `def import` and `def syntax` lines of the dependency's module file (a workspace module's `module.hl`, or
+  `META-INF/hl/env.hl` of its jar, which the compiler writes); a dependency that publishes none is an error.
+- **test and publish** run `hl sync-maven` for the module, then Maven (`test`, `deploy`). The generated pom binds `hadra-maven-plugin:hl`
+  (main) and `hadra-maven-plugin:hl-test` (`src/test/hl`), depends on the runtime library `net.thevpc.hl:hadra-lang`, and pins Surefire;
+  the tests are `.hl` classes with JUnit annotations. `--tests` is `-Dtest=`. `mvn` must be on the PATH.
+- **Not done:** `--format json`, the transitive `hl check` warnings of the module merge beyond what `hl deps` reports, the shell completion beyond the flag names.
+

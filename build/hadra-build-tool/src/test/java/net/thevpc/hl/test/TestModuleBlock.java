@@ -40,7 +40,7 @@ public class TestModuleBlock {
             + "        \"\"\"\n"
             + "    }\n"
             + "}\n"
-            + "package com.example.shop;\n";
+            + "def package com.example.shop;\n";
 
     @Test
     public void everySectionIsRead() {
@@ -108,7 +108,7 @@ public class TestModuleBlock {
 
     @Test
     public void theBackendHeaderCarriesThePackageAndTheDependencies() {
-        String in = "def module \"com.example:shop#1.0\" {\n deps { \"org.example:util#2.0\"; \"org.junit.jupiter:junit-jupiter#5.10.2\" for test; }\n}\npackage com.example.shop;\nprintln(1);\n";
+        String in = "def module \"com.example:shop#1.0\" {\n deps { \"org.example:util#2.0\"; \"org.junit.jupiter:junit-jupiter#5.10.2\" for test; }\n}\ndef package com.example.shop;\nprintln(1);\n";
         String out = HDialectV1.rewrite(in);
         Assertions.assertTrue(out.contains("package com.example.shop:shop#1.0 {"), out);
         Assertions.assertTrue(out.contains("import package org.example:util#2.0;"), out);
@@ -158,8 +158,8 @@ public class TestModuleBlock {
     @Test
     public void theBackendHeaderCarriesTheMergedDependencies() {
         java.util.List<String> raw = java.util.Arrays.asList(
-                "def module \"g:m#1\" { deps { \"x:y#1.0\" } }\npackage a.b;\n",
-                "def module \"g:m#1\" { deps { \"x:w#${w}\" } props { w = \"3\" } }\npackage a.b;\n");
+                "def module \"g:m#1\" { deps { \"x:y#1.0\" } }\ndef package a.b;\n",
+                "def module \"g:m#1\" { deps { \"x:w#${w}\" } props { w = \"3\" } }\ndef package a.b;\n");
         String before = System.getProperty("hl.skipDeps");
         System.clearProperty("hl.skipDeps");
         HDialectV1.beginProject(raw);

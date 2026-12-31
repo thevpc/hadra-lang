@@ -10,13 +10,32 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
+  <dependencies>
+    <dependency>
+      <groupId>net.thevpc.hl</groupId>
+      <artifactId>hadra-lang</artifactId>
+      <version>1.2.0.0</version>
+    </dependency>
+  </dependencies>
   <build>
     <plugins>
       <plugin>
-        <groupId>net.thevpc.hadralang</groupId>
+        <groupId>net.thevpc.hl</groupId>
         <artifactId>hadra-maven-plugin</artifactId>
         <version>1.2.0.0</version>
-        <extensions>true</extensions>
+        <executions>
+          <execution>
+            <goals>
+              <goal>hl</goal>
+              <goal>hl-test</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
       </plugin>
     </plugins>
   </build>

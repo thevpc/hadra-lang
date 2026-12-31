@@ -75,7 +75,10 @@ public class HLMvnPlugin extends AbstractMojo {
         Nuts.require("--offline", "--skip-welcome", "--!progress", "--color=never", "--yes",
                 "--!init-platforms", "--!init-scripts", "--!init-launchers", "--!switch",
                 "--desktop-launcher=unsupported", "--menu-launcher=unsupported", "--user-launcher=unsupported");
-        List<String> compileClasspathElements = new ArrayList<>();
+        if (!getSourceDirectory().isDirectory()) {
+            getLog().info("no source under " + getSourceDirectory());
+            return;
+        }        List<String> compileClasspathElements = new ArrayList<>();
         try {
             compileClasspathElements = project.getCompileClasspathElements();
         } catch (DependencyResolutionRequiredException e) {
@@ -115,10 +118,18 @@ public class HLMvnPlugin extends AbstractMojo {
         hl.addSourceFile(getSourceDirectory());
         hl.setJavaFolder(getOutputDirectory() == null ? null : getOutputDirectory().getPath());
 
-        HProject project = hl.compile();
+        hl.addTask(net.hl.compiler.core.HTask.JAVA);// the Java is generated here, Maven's compiler plugin compiles it
+        System.setProperty("hl.skipDeps", "true");// Maven resolved the dependencies: they are on the class path above, not in a header
+        HProject project;
+        try {
+            project = hl.compile();
+        } finally {
+            System.clearProperty("hl.skipDeps");
+        }
         if (!project.isSuccessful()) {
             throw new MojoExecutionException(
                     "compilation failed with " + project.getErrorCount() + " errors.");
         }
+        this.project.addCompileSourceRoot(getOutputDirectory().getPath());
     }
 }

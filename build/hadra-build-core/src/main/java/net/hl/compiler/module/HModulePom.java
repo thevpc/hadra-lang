@@ -10,6 +10,8 @@ import java.util.Map;
  */
 public final class HModulePom {
     public static final String PLUGIN_VERSION = "1.2.0.0";
+    /** the Surefire version the generated poms pin; `hl check-maven` reports a pom that differs */
+    public static final String SUREFIRE_VERSION = "3.2.5";
 
     private HModulePom() {
     }
@@ -76,8 +78,16 @@ public final class HModulePom {
             }
             x.append("    </dependencies>\n  </dependencyManagement>\n");
         }
-        if (!b.deps.isEmpty()) {
+        if (!b.deps.isEmpty() || b.modules.isEmpty()) {
             x.append("  <dependencies>\n");
+            // the generated Java uses the runtime library (net.hl.lang): every HL module depends on it, unless it names it itself
+            boolean hasRuntime = false;
+            for (HModuleBlock.Dep d : b.deps) {
+                hasRuntime |= d.coordinate.group.equals("net.thevpc.hl") && d.coordinate.artifact.equals("hadra-lang");
+            }
+            if (!hasRuntime && b.modules.isEmpty()) {
+                x.append("    <dependency>\n      <groupId>net.thevpc.hl</groupId>\n      <artifactId>hadra-lang</artifactId>\n      <version>").append(PLUGIN_VERSION).append("</version>\n    </dependency>\n");
+            }
             for (HModuleBlock.Dep d : b.deps) {
                 x.append("    <dependency>\n");
                 coordinate(x, d.coordinate, "      ", d.coordinate.version);
@@ -123,8 +133,14 @@ public final class HModulePom {
             }
         }
         x.append("  <build>\n    <plugins>\n");
-        x.append("      <plugin>\n        <groupId>net.thevpc.hadralang</groupId>\n        <artifactId>hadra-maven-plugin</artifactId>\n");
-        x.append("        <version>").append(PLUGIN_VERSION).append("</version>\n        <extensions>true</extensions>\n      </plugin>\n");
+        if (b.modules.isEmpty()) {// an aggregator has no sources: the plugins belong to its modules
+            x.append("      <plugin>\n        <groupId>net.thevpc.hl</groupId>\n        <artifactId>hadra-maven-plugin</artifactId>\n");
+            x.append("        <version>").append(PLUGIN_VERSION).append("</version>\n");
+            x.append("        <executions>\n          <execution>\n            <goals>\n              <goal>hl</goal>\n              <goal>hl-test</goal>\n            </goals>\n          </execution>\n        </executions>\n      </plugin>\n");
+            // `hl test` runs the JUnit Platform through Surefire (HL-CLI §3 Tests)
+            x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-surefire-plugin</artifactId>\n");
+            x.append("        <version>").append(SUREFIRE_VERSION).append("</version>\n      </plugin>\n");
+        }
         if (!extraPlugins.trim().isEmpty()) {
             for (String line : extraPlugins.trim().split("\n")) {
                 x.append("      ").append(line.trim()).append("\n");

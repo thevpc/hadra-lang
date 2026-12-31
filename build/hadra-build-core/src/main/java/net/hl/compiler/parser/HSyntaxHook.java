@@ -6,7 +6,7 @@ package net.hl.compiler.parser;
  * {@code def syntax "<pack()>";}. It runs on the raw text, before the dialect rewrite, like the declarative forms.
  */
 public interface HSyntaxHook {
-    /** the pack name `def syntax "name"` activates */
+    /** the pack name `def syntax "name";` activates */
     String pack();
 
     /** the word that starts the form this hook reads (the hook is asked at every such word) */

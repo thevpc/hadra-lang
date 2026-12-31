@@ -1,6 +1,6 @@
 @dialect prelude;
 import java.util.*;
-type interface Greeter { fun String name(); fun String greet() -> "Hi " + name(); }
-type class En() : Greeter { fun String name() -> "Bob"; }
-type class Fr() : Greeter { fun String name() -> "Luc"; fun String greet() -> "Salut " + name(); }
+@interface type Greeter { fun String name(); fun String greet() -> "Hi " + name(); }
+type En() : Greeter { fun String name() -> "Bob"; }
+type Fr() : Greeter { fun String name() -> "Luc"; fun String greet() -> "Salut " + name(); }
 for (Greeter g : [En(), Fr()]) println(g.greet());

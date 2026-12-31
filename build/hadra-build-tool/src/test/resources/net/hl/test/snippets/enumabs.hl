@@ -8,7 +8,7 @@ import java.time.*;
 import java.util.regex.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
-type enum Op {
+@enum type Op {
     ADD { fun Int apply(Int a, Int b) -> a + b; },
     MUL { fun Int apply(Int a, Int b) -> a * b; };
     fun abstract Int apply(Int a, Int b);

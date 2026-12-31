@@ -1,7 +1,7 @@
 @dialect prelude;
 import java.util.*;
 fun <T extends Number> Double sumAll(List<T> l) { Double s = 0; for (T x : l) s += x.doubleValue(); return s; }
-type class Box<T extends Comparable<T>>(T v) { fun Bool bigger(Box<T> o) -> v.compareTo(o.v) > 0; }
+type Box<T extends Comparable<T>>(T v) { fun Bool bigger(Box<T> o) -> v.compareTo(o.v) > 0; }
 println(sumAll(Arrays.asList(1, 2, 3)));
 println(sumAll(Arrays.asList(1.5, 2.5)));
 println(Box(5).bigger(Box(3)));

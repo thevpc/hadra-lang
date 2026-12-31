@@ -27,6 +27,13 @@ class MyAnnotationVisitor extends AnnotationVisitor {
     public void visit(String name, Object value) {
         if (value instanceof Type) {
             values.put(name, new AnnValue(new TypeValue(((Type) value).getClassName())));
+        } else if (value != null && value.getClass().isArray()) {
+            // ASM hands an array of a primitive type (`int[]`, `char[]`, ...) as one value
+            List<AnnValue> all = new ArrayList<>();
+            for (int i = 0; i < java.lang.reflect.Array.getLength(value); i++) {
+                all.add(new AnnValue(java.lang.reflect.Array.get(value, i)));
+            }
+            values.put(name, new AnnValue(all));
         } else {
             values.put(name, new AnnValue(value));
         }

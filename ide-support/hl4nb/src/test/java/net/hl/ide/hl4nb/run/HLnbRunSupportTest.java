@@ -25,7 +25,7 @@ public class HLnbRunSupportTest {
     @Test
     public void standardDialectMainInModuleIsExecutable() {
         assertTrue(HLnbRunSupport.isExecutable("""
-                package com.example.demo;
+                def package com.example.demo;
 
                 fun Void main(String[] args) {
                     println("Hi");
@@ -52,7 +52,7 @@ public class HLnbRunSupportTest {
     @Test
     public void declarationsWithoutMainAreNotExecutable() {
         assertFalse(HLnbRunSupport.isExecutable("""
-                type class A() {
+                type A() {
                 }
                 """, true));
     }
@@ -60,7 +60,7 @@ public class HLnbRunSupportTest {
     @Test
     public void emptyAndPackageOnlyFilesAreNotExecutable() {
         assertFalse(HLnbRunSupport.isExecutable(""));
-        assertFalse(HLnbRunSupport.isExecutable("package com.example:demo#1.0;\n"));
+        assertFalse(HLnbRunSupport.isExecutable("def package com.example.demo;\n"));
     }
 
     @Test
@@ -69,7 +69,7 @@ public class HLnbRunSupportTest {
         Path main = tempDir.resolve("src/main/hl/com/example/demo/Main.hl");
         Files.createDirectories(main.getParent());
         Files.writeString(module, "def module \"com.example:demo#1.0\" {\n}\n");
-        Files.writeString(main, "package com.example.demo;\nfun Void main(String[] args) {}\n");
+        Files.writeString(main, "def package com.example.demo;\nfun Void main(String[] args) {}\n");
         assertEquals(module.toAbsolutePath().normalize(),
                 HLnbRunSupport.findModuleDescriptor(main).toAbsolutePath().normalize());
         assertTrue(HLnbRunSupport.isExecutable(Files.readString(main),
