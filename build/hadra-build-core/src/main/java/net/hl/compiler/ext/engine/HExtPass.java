@@ -70,6 +70,11 @@ public final class HExtPass {
         }
         String name = toks.get(k).text;
         k++;
+        // a qualified name (`type a.b.Complex`) declares `Complex`: the extensions work on the simple name
+        while (k + 1 < toks.size() && toks.get(k).text.equals(".") && toks.get(k + 1).word) {
+            name = toks.get(k + 1).text;
+            k += 2;
+        }
         String typeParameters = "";
         String typeArguments = "";
         if (k < toks.size() && toks.get(k).text.equals("<")) {

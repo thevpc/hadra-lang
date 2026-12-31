@@ -108,6 +108,21 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
     static HLSPCompiler.Snapshot compile(TextDocument document, HadraProjectState state) {
         List<HLSPCompiler.Source> sources = new ArrayList<>();
         if (state != null && !isModuleDescriptor(document)) {
+            // the descriptor gives the module its identity (group, package of the module class): the compile of a
+            // file must see it as the build does, or the types of the other files do not resolve. Only the identity
+            // goes in: the dependencies are the build's business and resolving them is not the editor's
+            if (state.v1Module() && state.rootDir() != null) {
+                java.nio.file.Path descriptor = state.rootDir().resolve("module.hl");
+                try {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("def\\s+module\\s+(\"[^\"]*\")")
+                            .matcher(java.nio.file.Files.readString(descriptor));
+                    if (m.find()) {
+                        sources.add(new HLSPCompiler.Source(descriptor.toUri().toString(), "def module " + m.group(1) + " {\n}\n"));
+                    }
+                } catch (java.io.IOException ex) {
+                    // an unreadable descriptor is the same as none
+                }
+            }
             for (HadraProjectState.ProjectFile pf : state.projectFiles(document)) {
                 if (pf.uri != null && !pf.uri.equals(document.uri())) {
                     sources.add(new HLSPCompiler.Source(pf.uri, pf.document.text()));

@@ -105,6 +105,11 @@ public class HStage03Indexer extends AbstractHStage {
                 ast.getImports().add(new net.thevpc.jeep.impl.compiler.DefaultJImportInfo(ownName + ".*", ast.getStartToken()));
             }
             for (HNDeclareType classDeclaration : ast.findDeclaredTypes()) {
+                if (classDeclaration.getDeclaringType() == null && classDeclaration.getPackageName() != null && !classDeclaration.getPackageName().isEmpty()) {
+                    // `type a.b.C` is absolute: it names its package whatever the module or the file say
+                    classDeclaration.setMetaPackageName("");
+                    continue;
+                }
                 classDeclaration.setMetaPackageName(ownName != null ? ownName : project.getMetaPackageType().getMetaPackage());
             }
             indexer.indexSource(compilationUnit, clog);

@@ -64,4 +64,15 @@ public class TestFolderPackage {
                 "Complex.hl", "type Complex(Double r, Double i) {}\n");
         Assertions.assertFalse(p.isSuccessful());
     }
+
+    @Test
+    public void anExtensionWorksOnAQualifiedTypeName() throws Exception {
+        Path java = Files.createTempDirectory("hl-pkg-java-");
+        HProject p = compile(java, "def module \"com.example:app#1.0.0\" {\n}\n", "com/example/core",
+                "Complex.hl", "@data type com.example.core.Complex(Double r, Double i) {}\n",
+                "Main.hl", "fun Void main(String[] args) {\n    Complex c(1, 2);\n    println(c);\n}\n");
+        Assertions.assertTrue(p.isSuccessful());
+        String generated = Files.readString(java.resolve("com/example/core/Complex.java"));
+        Assertions.assertTrue(generated.contains("\"Complex(\"") && generated.contains("\"r=\""), generated);
+    }
 }
