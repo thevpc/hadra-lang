@@ -39,7 +39,7 @@ public final class HLCli {
     public static final int USAGE = 2;
     public static final int DRIFT = 3;
 
-    private static final List<String> COMMANDS = Arrays.asList("new", "build", "run", "test", "clean", "deps", "check", "sync-maven", "check-maven", "publish");
+    private static final List<String> COMMANDS = Arrays.asList("new", "build", "run", "test", "clean", "deps", "check", "sync-maven", "check-maven", "publish", "completion");
 
     private final Path cwd;
     private final PrintStream out;
@@ -114,6 +114,8 @@ public final class HLCli {
                     return doSyncMaven("check");
                 case "publish":
                     return doPublish();
+                case "completion":
+                    return doCompletion();
                 default:
                     return doLegacy();
             }
@@ -268,6 +270,7 @@ public final class HLCli {
         out.println("  sync-maven                                                   write the Maven poms from the module blocks");
         out.println("  check-maven                                                  detect drift between the poms and the module blocks");
         out.println("  publish [--sign] [--skip-tests]                              build, test, then deploy (Maven)");
+        out.println("  completion <bash|zsh|fish>                                    print a shell completion script");
         out.println();
         out.println("targets: --java (default), --c, --cpp, --cs.   exit codes: 0 ok, 1 failure, 2 usage, 3 pom drift");
     }
@@ -898,6 +901,50 @@ public final class HLCli {
             b.write(buf, 0, n);
         }
         return b.toByteArray();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------ completion
+
+    private int doCompletion() {
+        if (positional.size() != 1) {
+            throw new UsageException("hl completion needs a shell: bash, zsh or fish");
+        }
+        String commands = "new build run test clean deps check sync-maven check-maven publish completion help version";
+        String options = "--root --incremental --quiet --verbose --offline --format --module --tests --skip-tests --sign --single-file --workspace --contracts --java --c --cpp --c++ --cs --c# --run --clean --help --version";
+        switch (positional.get(0)) {
+            case "bash":
+                out.println("_hl() {");
+                out.println("  local cur=\"${COMP_WORDS[COMP_CWORD]}\"");
+                out.println("  if [ \"$COMP_CWORD\" -eq 1 ]; then");
+                out.println("    COMPREPLY=( $(compgen -W \"" + commands + "\" -- \"$cur\") )");
+                out.println("  else");
+                out.println("    COMPREPLY=( $(compgen -W \"" + options + "\" -- \"$cur\") )");
+                out.println("  fi");
+                out.println("}");
+                out.println("complete -F _hl hl");
+                return OK;
+            case "zsh":
+                out.println("#compdef hl");
+                out.println("_hl() {");
+                out.println("  local -a commands options");
+                out.println("  commands=(" + commands + ")");
+                out.println("  options=(" + options + ")");
+                out.println("  if (( CURRENT == 2 )); then _describe 'hl command' commands; else compadd -- $options; fi");
+                out.println("}");
+                out.println("compdef _hl hl");
+                return OK;
+            case "fish":
+                out.println("complete -c hl -n '__fish_use_subcommand' -a '" + commands + "'");
+                for (String opt : new String[]{"-s r -l root -r", "-s i -l incremental", "-s q -l quiet", "-s v -l verbose",
+                        "-l offline", "-l format -r", "-l module -r", "-l tests -r", "-l skip-tests", "-l sign",
+                        "-l single-file", "-l workspace", "-l contracts", "-l java", "-l c", "-l cpp", "-l cs",
+                        "-l run", "-l clean", "-s h -l help", "-l version"}) {
+                    out.println("complete -c hl " + opt);
+                }
+                return OK;
+            default:
+                throw new UsageException("hl completion shell is bash, zsh or fish, not " + positional.get(0));
+        }
     }
 
     // ------------------------------------------------------------------------------------------------------------ clean

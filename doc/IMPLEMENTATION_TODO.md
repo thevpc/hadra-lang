@@ -162,7 +162,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     (integration test in `TestHLCli`); signing behaviour remains
   - `hl new --workspace` followed by `hl test` of its module and `hl publish` —
     **done** in `aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository`
-  - shell completion verified for commands/options — pending
+  - shell completion script generation — **done** for bash/zsh/fish
+    (`hl completion <shell>`), covered by
+    `completionPrintsScriptsForCommandsAndOptions`
   - dynamic dependency coordinate (`${prop}`) expansion — **done** in module
     blocks and the compiler dependency header, covered by
     `propsExpandInDependencyVersions` and
@@ -303,5 +305,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - module jars carry `Automatic-Module-Name` derived from group/artifact.
 - Syntax batch:
   - `do { ... } while condition;` accepts a parenthesis-free trailing condition.
+- CLI batch:
+  - `hl completion bash|zsh|fish` prints completion scripts for commands and options.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

@@ -160,6 +160,23 @@ public class TestHLCli {
     }
 
     @Test
+    public void completionPrintsScriptsForCommandsAndOptions() throws Exception {
+        Path dir = Files.createTempDirectory("hl-completion");
+        Out bash = hl(dir, "completion", "bash");
+        Assertions.assertEquals(0, bash.code, bash.err);
+        Assertions.assertTrue(bash.out.contains("complete -F _hl hl"), bash.out);
+        Assertions.assertTrue(bash.out.contains("publish") && bash.out.contains("--offline") && bash.out.contains("--module"), bash.out);
+        Out zsh = hl(dir, "completion", "zsh");
+        Assertions.assertEquals(0, zsh.code, zsh.err);
+        Assertions.assertTrue(zsh.out.contains("#compdef hl") && zsh.out.contains("_describe"), zsh.out);
+        Out fish = hl(dir, "completion", "fish");
+        Assertions.assertEquals(0, fish.code, fish.err);
+        Assertions.assertTrue(fish.out.contains("complete -c hl") && fish.out.contains("sync-maven"), fish.out);
+        Assertions.assertEquals(2, hl(dir, "completion", "nope").code);
+        Assertions.assertEquals(2, hl(dir, "completion").code);
+    }
+
+    @Test
     public void usageErrorsAreExitCodeTwo() throws Exception {
         Path dir = Files.createTempDirectory("hl-usage");
         Assertions.assertEquals(2, hl(dir, "--nope").code);
