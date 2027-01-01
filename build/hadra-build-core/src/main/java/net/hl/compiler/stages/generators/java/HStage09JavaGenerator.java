@@ -9,6 +9,7 @@ import net.hl.compiler.core.elements.*;
 import net.hl.compiler.core.invokables.*;
 import net.hl.compiler.utils.HNodeUtils;
 import net.hl.compiler.utils.HSharedUtils;
+import net.hl.compiler.utils.HTypeUtils;
 import net.hl.lang.IntRange;
 import net.hl.lang.ext.HHelpers;
 import net.hl.lang.ext.HJavaDefaultOperators;
@@ -1335,6 +1336,39 @@ public class HStage09JavaGenerator extends AbstractHStage {
                     + "(" + domain + ", (" + var + ") -> " + body + ");");
         }
         boolean iter = node.isIteratorType();
+        if (iter && node.getInitExprs().size() == 1 && node.getInitExprs().get(0) instanceof HNDeclareIdentifier) {
+            HNDeclareIdentifier t = (HNDeclareIdentifier) node.getInitExprs().get(0);
+            if (t.getIdentifierToken() instanceof HNDeclareTokenTuple && t.getInitValue() != null) {
+                JType initType = t.getInitValue().getElement() == null ? null : t.getInitValue().getElement().getType();
+                if (initType != null && !HTypeUtils.isTupleType(initType)) {
+                    ElementTypeAndConstraint cc = HTypeUtils.resolveIterableComponentType(initType, cuctx.types());
+                    if (cc != null && cc.valType != null && HTypeUtils.isTupleType(cc.valType)) {
+                        HNDeclareTokenTuple tupleToken = (HNDeclareTokenTuple) t.getIdentifierToken();
+                        String v = nextVar();
+                        StringBuilder sb = new StringBuilder();
+                        sb.append("for(").append(cuctx.nameWithImports(cc.valType)).append(" ").append(v).append(" : ")
+                                .append(nodeToString(t.getInitValue(), cuctx, path.append(node))).append(") {\n");
+                        HNDeclareTokenTupleItem[] identifiers = tupleToken.getItems();
+                        for (int i = 0; i < identifiers.length; i++) {
+                            HNDeclareTokenIdentifier identifier = (HNDeclareTokenIdentifier) identifiers[i];
+                            String identifierName = inlName(identifier.getName());
+                            JType elementType = identifier.getIdentifierType();
+                            sb.append(indent(cuctx.nameWithImports(elementType) + " " + identifierName + " = (("
+                                    + cuctx.nameWithImports(elementType) + ")" + v + ".valueAt(" + i + "));")).append("\n");
+                        }
+                        HNode body = node.getBody();
+                        if (node.getFilter() != null) {
+                            sb.append(indent("if(" + nodeToString(node.getFilter(), cuctx, path.append(node)) + ")"));
+                            sb.append(asBlock(nodeToStatementString(body, cuctx, path.append(node)).toString())).append("\n");
+                        } else {
+                            sb.append(indent(nodeToStatementString(body, cuctx, path.append(node)).toString())).append("\n");
+                        }
+                        sb.append("}");
+                        return new StringPrec(sb.toString());
+                    }
+                }
+            }
+        }
         boolean tuple = false;
         for (HNode initExpr : node.getInitExprs()) {
             if (initExpr instanceof HNDeclareIdentifier) {
@@ -1426,7 +1460,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
             //
 
             StringBuilder sb = new StringBuilder();
-            sb.append("//complex form of for statement");
+            sb.append("//complex form of for statement\n");
             List<ForEachDec> list = new ArrayList<>();
             for (HNode initExpr : node.getInitExprs()) {
                 HNDeclareIdentifier t = (HNDeclareIdentifier) initExpr;
@@ -1439,7 +1473,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                     sb.append("\n").append(cuctx.nameWithImports(tupleType))
                             .append(" ").append(v)
                             .append("=")
-                            .append(nodeToString(initValue, cuctx, path));
+                            .append(nodeToString(initValue, cuctx, path)).append(";");
                     HNDeclareTokenTupleItem[] identifiers = tupleToken.getItems();
                     for (int i = 0; i < identifiers.length; i++) {
                         HNDeclareTokenIdentifier identifier = (HNDeclareTokenIdentifier) identifiers[i];
@@ -1450,7 +1484,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                         list.add(new ForEachDec(
                                 identifierName,
                                 cuctx.nameWithImports(elementType),
-                                v + ".valueAt(" + i + ")"
+                                "((" + cuctx.nameWithImports(iterableType) + ")" + v + ".valueAt(" + i + "))"
                         ));
                     }
                 } else if (identifierToken instanceof HNDeclareTokenIdentifier) {
@@ -1497,7 +1531,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
                 }
             }
             sb.append(s);
-            return new StringPrec(s);
+            return new StringPrec(sb.toString());
         } else {
             //
             //  for((i,j)=fct(),h=1;i%2==0;i++){
@@ -1513,7 +1547,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
             //
 
             StringBuilder sb = new StringBuilder();
-            sb.append("//complex form of for statement");
+            sb.append("//complex form of for statement\n");
             List<ForEachDec> list = new ArrayList<>();
             for (HNode initExpr : node.getInitExprs()) {
                 HNDeclareIdentifier t = (HNDeclareIdentifier) initExpr;

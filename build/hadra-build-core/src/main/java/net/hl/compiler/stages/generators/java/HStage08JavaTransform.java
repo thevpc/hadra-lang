@@ -43,6 +43,8 @@ public class HStage08JavaTransform extends AbstractHStage {
     private boolean inMetaPackage = false;
     private Stack<HNode> contextStack = new Stack<>();
     private HLJCompilerContext2 compilerContext0;
+    /** inside a `for` head: a tuple target (`for ((x, y) : tuples)`) must stay a tuple declaration, not become destructuring statements */
+    private boolean preserveTupleForInit;
     private JNodeCopyFactory copyFactory = new JNodeCopyFactory() {
         @Override
         public JNode copy(JNode other) {
@@ -1014,7 +1016,13 @@ public class HStage08JavaTransform extends AbstractHStage {
     }
 
     private HNode onFor(HNFor node, HLJCompilerContext2 compilerContext) {
-        return copy0(node);
+        boolean old = preserveTupleForInit;
+        preserveTupleForInit = true;
+        try {
+            return copy0(node);
+        } finally {
+            preserveTupleForInit = old;
+        }
     }
 
     private HNode onContinue(HNContinue node, HLJCompilerContext2 compilerContext) {
@@ -1183,6 +1191,14 @@ public class HStage08JavaTransform extends AbstractHStage {
     }
 
     private HNode onDeclareIdentifier(HNDeclareIdentifier node, HLJCompilerContext2 compilerContext) {
+        if (preserveTupleForInit && node.getIdentifierToken() instanceof HNDeclareTokenTuple
+                && node.getAssignOperator() != null && node.getAssignOperator().isImage(":")) {
+            HNode init = node.getInitValue() == null ? null : processNode((HNode) node.getInitValue(), compilerContext);
+            HNDeclareIdentifier n = new HNDeclareIdentifier(node.getIdentifierToken(), init, null,
+                    node.getAssignOperator(), node.getStartToken(), node.getEndToken());
+            n.setElement(node.getElement());
+            return n;
+        }
         HNBlock b = createExprGroup();
         HNode left = (HNode) copyFactory.copy(node.getIdentifierToken());
         HNode right = (HNode) (node.getInitValue() == null ? null : copyFactory.copy(node.getInitValue()));

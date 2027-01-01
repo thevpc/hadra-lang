@@ -538,6 +538,23 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void tupleForTargetIteratesEachComponentOfATupleOfIterables() {
+        expect("@dialect prelude;\nimport java.util.*;\n"
+                + "fun Tuple<List<Int>, List<String>> zipped() -> (List.of(1, 2), List.of(\"a\", \"b\"));\n"
+                + "for ((x, y) : zipped()) { println(\"\" + x + y); }",
+                "1a\n1b\n2a\n2b\n");
+    }
+
+    @Test
+    public void tupleForTargetIteratesACollectionOfTuples() {
+        expect("@dialect prelude;\nimport java.util.*;\n"
+                + "fun Tuple<Int, String> p(Int a, String b) -> (a, b);\n"
+                + "var List<Tuple<Int, String>> ps = [p(1, \"a\"), p(2, \"b\")];\n"
+                + "for ((x, y) : ps) { println(\"\" + x + y); }",
+                "1a\n2b\n");
+    }
+
+    @Test
     public void forAcceptsNoParenthesesInCStyleAndIterableHeads() {
         expect("@dialect prelude;\nvar Int j = 0;\nfor j = 0; j < 3; j++ { println(\"j=\" + j); }\n"
                 + "var List<Int> xs = [4, 5];\nvar Int s = 0;\nfor x : xs { s += x; }\nfor x : xs println(x);\nprintln(\"s=\" + s);",

@@ -1575,6 +1575,10 @@ public class HStage05CallResolver extends HStageType2 {
     }
 
     private void applyDeclareTokenType(HNDeclareToken identifierToken, JTypePattern identifierType, HLJCompilerContext compilerContext) {
+        applyDeclareTokenType(identifierToken, identifierType, compilerContext, false);
+    }
+
+    private void applyDeclareTokenType(HNDeclareToken identifierToken, JTypePattern identifierType, HLJCompilerContext compilerContext, boolean directValue) {
         if (identifierType.isLambda()) {
             compilerContext.getLog().jerror("S000", null, identifierToken.getStartToken(),
                     "a lambda needs a target type: declare the variable with a functional interface, e.g. `Function<Int,Int> f = x -> x + 1;`");
@@ -1594,7 +1598,7 @@ public class HStage05CallResolver extends HStageType2 {
                     HNElementLocalVar lv = (HNElementLocalVar) e;
                     HNDeclareIdentifier id = compilerContext.lookupEnclosingDeclareIdentifier(identifierToken);
                     if (id != null) {
-                        if (id.getAssignOperator() == null || id.getAssignOperator().isImage("=")) {
+                        if (id.getAssignOperator() == null || id.getAssignOperator().isImage("=") || directValue) {
                             lv.setEffectiveType(identifierType.getType());
                         } else if (id.getAssignOperator().isImage(":")) {
                             ElementTypeAndConstraint cc = HTypeUtils.resolveIterableComponentType(identifierType.getType(), compilerContext.types());
@@ -1618,17 +1622,30 @@ public class HStage05CallResolver extends HStageType2 {
             }
         } else if (identifierToken instanceof HNDeclareTokenTuple) {
             HNDeclareTokenTuple tt = (HNDeclareTokenTuple) identifierToken;
-            if (!HTypeUtils.isTupleType(identifierType.getType())) {
-                compilerContext.getLog().jerror("S000", null, identifierToken.getStartToken(), "expected tuple type, found " + identifierType.getType().getName());
+            JType tupleType = identifierType.getType();
+            boolean fromCollectionOfTuples = false;
+            if (!HTypeUtils.isTupleType(tupleType)) {
+                HNDeclareIdentifier owner = compilerContext.lookupEnclosingDeclareIdentifier(identifierToken);
+                if (owner == null && identifierToken.getParentNode() instanceof HNDeclareIdentifier) {
+                    owner = (HNDeclareIdentifier) identifierToken.getParentNode();
+                }
+                if (owner != null && owner.getAssignOperator() != null && owner.getAssignOperator().isImage(":")) {
+                    ElementTypeAndConstraint cc = HTypeUtils.resolveIterableComponentType(tupleType, compilerContext.types());
+                    if (cc != null && cc.valType != null) {
+                        tupleType = cc.valType;
+                        fromCollectionOfTuples = true;
+                    }
+                }
+            }
+            if (!HTypeUtils.isTupleType(tupleType)) {
+                compilerContext.getLog().jerror("S000", null, identifierToken.getStartToken(), "expected tuple type, found " + tupleType.getName());
             } else {
-                JType[] jTypes = HTypeUtils.tupleArgTypes(identifierType.getType());
+                JType[] jTypes = HTypeUtils.tupleArgTypes(tupleType);
                 if (jTypes.length != tt.getItems().length) {
                     compilerContext.getLog().jerror("S000", null, identifierToken.getStartToken(), "expected tuple elements count mismatch  " + jTypes.length + "!=" + tt.getItems().length);
                 } else {
-//                HNElementExpr element = (HNElementExpr) tt.getElement();
-//                element.setType(identifierType);
                     for (int i = 0; i < jTypes.length; i++) {
-                        applyDeclareTokenType(tt.getItems()[i], JTypePattern.of(jTypes[i]), compilerContext);
+                        applyDeclareTokenType(tt.getItems()[i], JTypePattern.of(jTypes[i]), compilerContext, fromCollectionOfTuples);
                     }
                 }
             }
