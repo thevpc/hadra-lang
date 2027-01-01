@@ -1102,6 +1102,10 @@ public class TestEndToEnd {
                 + "fun <T extends Point> Int id(T p) -> System.identityHashCode(p);\nprintln(id(Point(1, 2)));\n");
         Assertions.assertFalse(r.ok(), r.toString());
         Assertions.assertTrue(r.errors.contains("HL-E-NO-IDENTITY"), r.errors);
+        r = RunHelper.run("@dialect prelude;\nimport java.lang.ref.*;\n@value type Point(Int x, Int y);\n"
+                + "var WeakReference<Point> w = WeakReference(Point(1, 2));\nprintln(w.get());\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NO-IDENTITY"), r.errors);
     }
 
     @Test

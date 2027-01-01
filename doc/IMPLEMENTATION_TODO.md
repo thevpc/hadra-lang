@@ -113,9 +113,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `@value` inheritance rules: value types may extend only value types or
     interfaces, and identity types cannot extend value types (`HL-E-VALUE`) —
     **done**, covered by `valueTypesMayOnlyExtendValueTypesOrInterfaces`;
-    identity-only calls (`System.identityHashCode`, `wait`/`notify`) on value
-    types and type variables bounded by a value type are rejected with
-    `HL-E-NO-IDENTITY`, covered by `valueTypesRejectIdentityOperations`
+    identity-only calls (`System.identityHashCode`, `wait`/`notify`,
+    `WeakReference`/`SoftReference`) on value types and type variables bounded
+    by a value type are rejected with `HL-E-NO-IDENTITY`, covered by
+    `valueTypesRejectIdentityOperations`
   - `@locale` file directive and `hl.locale` module prop select template plural
     rules; `@plural("...")` type annotation overrides them — **done** basic
     English/French tables (`localeDirectiveSelectsTheTemplatePluralRuleTable`);
@@ -384,6 +385,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - value `for` over a custom domain uses the user `forEach` hook to fill the result list.
 - Open-enum batch:
   - open enums reject `ordinal()` and always require an explicit switch default.
+- Value-reference batch:
+  - weak/soft references to `@value` types are rejected with `HL-E-NO-IDENTITY`.
 - Standalone jar batch:
   - `hl.selfContained = "true"` bundles the runtime classes for runnable `java -jar` output.
 - Verification after this batch: compiler module test suite run before hand-off;

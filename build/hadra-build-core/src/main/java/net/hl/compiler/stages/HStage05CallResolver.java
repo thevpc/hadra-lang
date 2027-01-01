@@ -1182,6 +1182,14 @@ public class HStage05CallResolver extends HStageType2 {
             } else {
                 setElement(node, new HNElementConstructor(declaringType, m, node.getInits()));
             }
+            String dt = declaringType.getRawType() == null ? declaringType.getName() : declaringType.getRawType().getName();
+            if (("java.lang.ref.WeakReference".equals(dt) || "java.lang.ref.SoftReference".equals(dt))
+                    && argTypes.length >= 1 && argTypes[0].isType() && isValueType(argTypes[0].getType())
+                    && !node.getUserObjects().containsKey("valueReferenceChecked")) {
+                node.getUserObjects().put("valueReferenceChecked", Boolean.TRUE);
+                compilerContext.getLog().jerror("HL-E-NO-IDENTITY", "identity", node.getStartToken(),
+                        declaringType.getSimpleName() + " cannot hold @value type `" + argTypes[0].getType().getName() + "`");
+            }
         }
         return true;
     }
@@ -1833,6 +1841,14 @@ public class HStage05CallResolver extends HStageType2 {
                         cc.setArgNodes(arguments.toArray(new HNode[0]));
                     } else {
                         setElement(node, new HNElementConstructor(declaringType, m, arguments.toArray(new HNode[0])));
+                    }
+                    String dt = declaringType.getRawType() == null ? declaringType.getName() : declaringType.getRawType().getName();
+                    if (("java.lang.ref.WeakReference".equals(dt) || "java.lang.ref.SoftReference".equals(dt))
+                            && !argTypes.isEmpty() && argTypes.get(0).isType() && isValueType(argTypes.get(0).getType())
+                            && !node.getUserObjects().containsKey("valueReferenceChecked")) {
+                        node.getUserObjects().put("valueReferenceChecked", Boolean.TRUE);
+                        compilerContext.getLog().jerror("HL-E-NO-IDENTITY", "identity", node.getStartToken(),
+                                declaringType.getSimpleName() + " cannot hold @value type `" + argTypes.get(0).getType().getName() + "`");
                     }
                 }
                 return true;
@@ -2915,6 +2931,7 @@ public class HStage05CallResolver extends HStageType2 {
             propagateExpectedTypes(ee, compilerContext);
             inferGenericReturn(ee, compilerContext);
             checkValueIdentityUse(parentNodeParsPostfix, dotBase, arguments, ee, compilerContext);
+            checkValueReferenceConstruction(parentNodeParsPostfix, ee, arguments, compilerContext);
             if (ee.getTypePattern() == null) {
                 return false;
             }
@@ -2981,6 +2998,27 @@ public class HStage05CallResolver extends HStageType2 {
             }
         }
         return false;
+    }
+
+    private void checkValueReferenceConstruction(HNode callNode, HNElement ee, HNode[] arguments, HLJCompilerContext compilerContext) {
+        if (!(ee instanceof HNElementConstructor) || arguments == null || arguments.length < 1
+                || callNode.getUserObjects().containsKey("valueReferenceChecked")) {
+            return;
+        }
+        JType dt = ((HNElementConstructor) ee).getDeclaringType();
+        if (dt == null) {
+            return;
+        }
+        String dn = dt.getRawType() == null ? dt.getName() : dt.getRawType().getName();
+        if (!"java.lang.ref.WeakReference".equals(dn) && !"java.lang.ref.SoftReference".equals(dn)) {
+            return;
+        }
+        JTypePattern at = compilerContext.getTypePattern(false, arguments[0]);
+        if (at != null && at.isType() && isValueType(at.getType())) {
+            callNode.getUserObjects().put("valueReferenceChecked", Boolean.TRUE);
+            compilerContext.getLog().jerror("HL-E-NO-IDENTITY", "identity", callNode.getStartToken(),
+                    dt.getSimpleName() + " cannot hold @value type `" + at.getType().getName() + "`");
+        }
     }
 
     /** `@value` types have no identity: `System.identityHashCode`, `wait` and `notify` are rejected with `HL-E-NO-IDENTITY` */
