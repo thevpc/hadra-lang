@@ -658,6 +658,10 @@ public class HStage10JavaCompiler extends AbstractHStage {
     private void generateJar(HProject project, File jarFile, File... classesAndResourcesFolders) {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        String automaticModuleName = automaticModuleName(project);
+        if (automaticModuleName != null) {
+            manifest.getMainAttributes().putValue("Automatic-Module-Name", automaticModuleName);
+        }
         if (classesAndResourcesFolders.length > 0 && classesAndResourcesFolders[0].isDirectory()) {
             String mainClass = findMainClass(classesAndResourcesFolders[0]);
             if (mainClass != null) {
@@ -675,6 +679,42 @@ public class HStage10JavaCompiler extends AbstractHStage {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
+    }
+
+    /** the default JPMS name derived from the module coordinates (`com.example:my-lib` -> `com.example.my_lib`) */
+    @SuppressWarnings("unchecked")
+    private static String automaticModuleName(HProject project) {
+        Object rawBlocks = project.getUserProperties().get("hl.module.blocks");
+        if (!(rawBlocks instanceof List)) {
+            return null;
+        }
+        for (net.hl.compiler.module.HModuleBlock b : (List<net.hl.compiler.module.HModuleBlock>) rawBlocks) {
+            if (b == null || b.identity == null || b.identity.artifact == null) {
+                continue;
+            }
+            String group = b.identity.group == null ? "" : b.identity.group.trim();
+            String artifact = b.identity.artifact.trim();
+            String raw = group.isEmpty() ? artifact : group + "." + artifact;
+            String[] parts = raw.split("\\.");
+            StringBuilder out = new StringBuilder();
+            for (String part : parts) {
+                String clean = part.replaceAll("[^A-Za-z0-9_]", "_");
+                if (clean.isEmpty()) {
+                    continue;
+                }
+                if (Character.isDigit(clean.charAt(0))) {
+                    clean = "_" + clean;
+                }
+                if (out.length() > 0) {
+                    out.append('.');
+                }
+                out.append(clean);
+            }
+            if (out.length() > 0) {
+                return out.toString();
+            }
+        }
+        return null;
     }
 
     /** the single class carrying `public static void main(String[])`, or null when there is none or several */

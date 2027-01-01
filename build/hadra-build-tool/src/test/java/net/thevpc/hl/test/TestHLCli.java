@@ -105,6 +105,8 @@ public class TestHLCli {
             String mainClass = manifest == null ? null : manifest.getMainAttributes().getValue("Main-Class");
             Assertions.assertNotNull(mainClass, "the jar manifest names its Main-Class");
             Assertions.assertNotNull(jf.getJarEntry(mainClass.replace('.', '/') + ".class"), mainClass);
+            Assertions.assertEquals("com.example.hello",
+                    manifest.getMainAttributes().getValue("Automatic-Module-Name"), "the default JPMS name comes from the coordinates");
         }
         Path sbom = m.resolve("target/sbom.json");
         Assertions.assertTrue(Files.isRegularFile(sbom), "target/sbom.json");

@@ -152,7 +152,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - reproducibility/lock/offline cache metadata — pending
 - [ ] **Jar packaging**:
   - `Main-Class` manifest entry for a single `main(String[])` — **done** and covered
-    in `TestHLCli`; runtime inclusion / self-contained runnable jar remains
+    in `TestHLCli`; default `Automatic-Module-Name` from coordinates is also
+    written; runtime inclusion / self-contained runnable jar remains; opt-in
+    `module-info` and `@private def package` JPMS exports remain
   - sources/javadoc jars for publish remain
 - [ ] **CLI completeness**:
   - `hl publish` to a local `file://` `@publish` repository — **done**
@@ -296,5 +298,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `while (s != null)` guards the loop body and assignments invalidate the guard.
 - Quantifier batch:
   - regression coverage confirms later binders/conditions see earlier binders.
+- Jar manifest batch:
+  - module jars carry `Automatic-Module-Name` derived from group/artifact.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
