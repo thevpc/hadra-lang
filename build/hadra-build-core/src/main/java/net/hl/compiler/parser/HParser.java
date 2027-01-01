@@ -4482,6 +4482,9 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         HNode stmt = null;
         if (p.id() == HTokenId.COLON) {
             psc.endToken = next();
+            if (psc.op != null && !psc.op.isImage(":")) {
+                log().jerror("HL-E-SWITCH-MIXED", "switch statement", p, "cannot mix ':' and '->' clauses in one switch");
+            }
 //            if (psc.functionalSwitch == null) {
 //                psc.functionalSwitch = false;
 //            } else if (psc.functionalSwitch) {
@@ -4509,6 +4512,9 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
         } else if (p.id() == HTokenId.SEQ_MINUS_GT) {
             // `case A -> expr;` / `case A -> { … }`: no fall through, and the case is an expression of the switch
             psc.endToken = next();
+            if (psc.op != null && !psc.op.isImage("->")) {
+                log().jerror("HL-E-SWITCH-MIXED", "switch statement", p, "cannot mix ':' and '->' clauses in one switch");
+            }
             if (psc.op == null) {
                 psc.op = psc.endToken;
             }

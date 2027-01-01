@@ -1172,10 +1172,38 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void mixedSwitchClauseFormsAreRejected() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nvar Int x = 1;\nswitch (x) { case 1 -> println(\"a\"); case 2: println(\"b\"); default -> println(\"d\"); }\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-SWITCH-MIXED"), r.errors);
+    }
+
+    @Test
     public void dialectV1SwitchExpressionArmWithoutValueIsRejected() {
         RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun Int f(Int k) { return switch (k) { case 1: println(\"x\"); default: yield 2; }; }\nprintln(f(1));\n");
         Assertions.assertFalse(r.ok(), r.toString());
         Assertions.assertTrue(r.errors.contains("HL-E-NO-YIELD"), r.errors);
+    }
+
+    @Test
+    public void enumSwitchSupportsCommaSeparatedLabels() {
+        expect("@dialect prelude;\n@enum type Color { RED, GREEN, BLUE }\n"
+                + "fun String label(Color c) -> switch (c) { case Color.RED, Color.BLUE -> \"warm\"; default -> \"green\"; };\n"
+                + "var String s = \"\";\nswitch (Color.BLUE) { case Color.RED, Color.BLUE: s = \"rb\"; break; default: s = \"other\"; }\n"
+                + "println(label(Color.RED) + \" \" + label(Color.GREEN) + \" \" + s);",
+                "warm green rb\n");
+    }
+
+    @Test
+    public void dialectV1SwitchExpressionRequiresADefaultArm() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun Int f(Int k) { return switch (k) { case 1 -> 10; case 2 -> 20; }; }\nprintln(f(1));\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NO-DEFAULT"), r.errors);
+        expect("@dialect prelude;\nfun Int f(Int k) -> switch (k) { case 1 -> 10; default -> 0; };\nprintln(f(1));", "10\n");
+        expect("@dialect prelude;\n@enum type E { A, B; fun Int f() -> switch (this) { case A -> 1; case B -> 2; }; }\nprintln(E.A.f());", "1\n");
+        RunHelper.Result incomplete = RunHelper.run("@dialect prelude;\n@enum type E { A, B; fun Int f() -> switch (this) { case A -> 1; }; }\nprintln(E.A.f());\n");
+        Assertions.assertFalse(incomplete.ok(), incomplete.toString());
+        Assertions.assertTrue(incomplete.errors.contains("HL-E-NO-DEFAULT"), incomplete.errors);
     }
 
     @Test

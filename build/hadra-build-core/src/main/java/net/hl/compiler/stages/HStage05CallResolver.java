@@ -510,6 +510,9 @@ public class HStage05CallResolver extends HStageType2 {
                 } else {
                     t = JTypeUtils.firstCommonSuperTypePattern(t, t2, compilerContext.types());
                 }
+            } else if (!isExhaustiveEnumSwitch(node, compilerContext)) {
+                compilerContext.getLog().jerror("S000", null, node.getStartToken(),
+                        "HL-E-NO-DEFAULT: a switch expression must have a default arm to produce a value on every path");
             }
             if (t == null) {
                 return false;
@@ -586,6 +589,48 @@ public class HStage05CallResolver extends HStageType2 {
             }
         }
         return arm.getElement().getTypePattern();
+    }
+
+    /** a switch expression over an enum is exhaustive when every constant of the enum has a case label */
+    private boolean isExhaustiveEnumSwitch(HNSwitch node, HLJCompilerContext compilerContext) {
+        try {
+            JTypePattern st = compilerContext.getTypePattern(false, node.getExpr());
+            if (st == null || !st.isType()) {
+                return false;
+            }
+            JType subject = st.getType();
+            if (subject == null || !compilerContext.types().forName("java.lang.Enum").isAssignableFrom(subject)) {
+                return false;
+            }
+            java.util.Set<String> constants = new java.util.LinkedHashSet<>();
+            for (net.thevpc.jeep.JField f : subject.getDeclaredFields()) {
+                if (f.type() != null && subject.getName().equals(f.type().getName())) {
+                    constants.add(f.name());
+                }
+            }
+            if (constants.isEmpty()) {
+                return false;
+            }
+            java.util.Set<String> covered = new java.util.LinkedHashSet<>();
+            for (HNSwitch.SwitchBranch branch : node.getCases()) {
+                if (!(branch instanceof HNSwitch.SwitchCase)) {
+                    return false;
+                }
+                for (HNode when : ((HNSwitch.SwitchCase) branch).getWhenNodes()) {
+                    if (!(when.getElement() instanceof HNElementField)) {
+                        return false;
+                    }
+                    net.thevpc.jeep.JField f = ((HNElementField) when.getElement()).getField();
+                    if (f == null) {
+                        return false;
+                    }
+                    covered.add(f.name());
+                }
+            }
+            return covered.containsAll(constants);
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 
     private static boolean isNativeSwitchType(JType t, HLJCompilerContext compilerContext) {
