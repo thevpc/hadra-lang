@@ -109,8 +109,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `snake`, plural/singular), string methods, and type-splice helpers
     (`T.mangled`, `T.fullName`, `T.simpleName`, simple-name `\{T}`) — **done**,
     covered by `dialectV1TemplateNameFunctionsBuildIdentifiers` and
-    `dialectV1TypeSplicesExposeSimpleMangledAndFullNames`; `HL-E-TPL-BAD-NAME`
-    validation remains
+    `dialectV1TypeSplicesExposeSimpleMangledAndFullNames`; invalid splice names
+    are rejected with `HL-E-TPL-BAD-NAME` (covered by
+    `dialectV1TemplateSplicesMustProduceValidIdentifiers`)
   - `@concept` structural constraints — **done** for method/operator member
     requirements checked at template instantiation with `HL-E-TPL-CONCEPT`
     (covered by `dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation`);
@@ -473,6 +474,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     and call arguments.
 - CLI check JSON batch:
   - `hl check --format json` reports module validation results and block conflicts.
+- Template name validation batch:
+  - invalid name splices are rejected with `HL-E-TPL-BAD-NAME`.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

@@ -1379,6 +1379,15 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TemplateSplicesMustProduceValidIdentifiers() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@template type Bad<\\T> { fun String \\{lower(\"bad name\")}() -> \"x\"; }\n"
+                + "type X();\nprintln(Bad<X>().hashCode());\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-TPL-BAD-NAME"), r.errors);
+        expect("@dialect prelude;\n@template type Good<\\T> { fun String \\{lower(\"goodName\")}() -> \"ok\"; }\ntype X();\nprintln(Good<X>().goodname());", "ok\n");
+    }
+
+    @Test
     public void dialectV1FactoryAndImplicitDeclarationsWork() {
         String head = "@dialect prelude;\ntype Apple(Int size) { fun String toString() -> \"Apple(\" + size + \")\"; }\n";
         expect(head + "@factory fun Apple of(Int size) -> Apple(size * 2);\nvar a = Apple(3);\nprintln(a);\n", "Apple(6)\n");

@@ -1002,7 +1002,11 @@ final class HTemplateEval {
                         if (v instanceof String) {
                             textValue = simpleName(textValue);
                         }
-                        out.append(identifierSafe(textValue));
+                        if (!(textValue.matches("[A-Za-z_$][A-Za-z0-9_$]*") || textValue.matches("[0-9]+"))) {
+                            throw new Failure("HL-E-TPL-BAD-NAME: a template name splice yields `" + textValue
+                                    + "`, which is not a valid identifier");
+                        }
+                        out.append(textValue);
                         i = end + 1;
                         continue;
                     }
