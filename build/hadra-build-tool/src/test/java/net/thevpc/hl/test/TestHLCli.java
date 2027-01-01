@@ -325,6 +325,22 @@ public class TestHLCli {
     }
 
     @Test
+    public void checkProducesStructuredJsonAndReportsConflicts() throws Exception {
+        Path dir = Files.createTempDirectory("hl-check-json");
+        Files.writeString(dir.resolve("module.hl"), "def module \"g:m#1.0\" { }\n");
+        Out ok = hl(dir, "check", "--format", "json");
+        Assertions.assertEquals(0, ok.code, ok.err);
+        Assertions.assertTrue(ok.out.contains("\"ok\": true"), ok.out);
+        Assertions.assertTrue(ok.out.contains("\"warnings\": []"), ok.out);
+        Files.writeString(dir.resolve("A.hl"), "def deps \"org.example:lib#1.0\";\n");
+        Files.writeString(dir.resolve("B.hl"), "def deps \"org.example:lib#2.0\";\n");
+        Out bad = hl(dir, "check", "--format", "json");
+        Assertions.assertEquals(1, bad.code);
+        Assertions.assertTrue(bad.out.contains("\"ok\": false"), bad.out);
+        Assertions.assertTrue(bad.out.contains("HL-E-DEP-CONFLICT"), bad.out);
+    }
+
+    @Test
     public void theFlagOnlyFormIsStillAcceptedWithAWarning() throws Exception {
         Path dir = Files.createTempDirectory("hl-legacy");
         Files.writeString(dir.resolve("old.hl"), "println(\"legacy\");\n");

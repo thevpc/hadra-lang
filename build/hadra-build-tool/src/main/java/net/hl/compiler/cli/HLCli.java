@@ -1396,11 +1396,38 @@ public final class HLCli {
             return OK;
         }
         // the module blocks: the merge refuses conflicts and undefined properties
-        int code = HSyncMaven.run(Arrays.asList(concat("deps", moduleDirsForMaven())).toArray(new String[0]));
-        if (code == 0 && !quiet) {
+        boolean json = "json".equals(format);
+        boolean ok = true;
+        StringBuilder jsonReport = new StringBuilder();
+        if (json) {
+            jsonReport.append("{\n  \"ok\": ");
+        }
+        List<String> modulesJson = new ArrayList<>();
+        for (String d : moduleDirsForMaven()) {
+            Path dir = java.nio.file.Paths.get(d);
+            String error = null;
+            try {
+                HSyncMaven.depsEntries(dir);
+            } catch (IllegalStateException ex) {
+                error = ex.getMessage();
+                ok = false;
+            }
+            if (json) {
+                modulesJson.add("{\"path\": \"" + jsonText(displayPath(dir)) + "\", \"ok\": " + (error == null)
+                        + ", \"warnings\": [], \"errors\": [" + (error == null ? "" : "\"" + jsonText(error) + "\"") + "]}");
+            } else if (error != null) {
+                err.println("hl check: " + error);
+            } else if (!quiet) {
+                out.println("[hl] check: " + displayPath(dir) + ": no warning");
+            }
+        }
+        if (json) {
+            jsonReport.append(ok).append(",\n  \"modules\": [").append(String.join(", ", modulesJson)).append("]\n}");
+            out.println(jsonReport);
+        } else if (ok && !quiet && moduleDirsForMaven().isEmpty()) {
             out.println("[hl] check: no warning");
         }
-        return code == 0 ? OK : FAILURE;
+        return ok ? OK : FAILURE;
     }
 
     private static String[] concat(String first, List<String> rest) {

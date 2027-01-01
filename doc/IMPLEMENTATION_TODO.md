@@ -247,9 +247,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     blocks and the compiler dependency header, covered by
     `propsExpandInDependencyVersions` and
     `theBackendHeaderCarriesTheMergedDependencies`
-  - `--format json` output for `hl deps`, `hl check-maven` and
+  - `--format json` output for `hl deps`, `hl check`, `hl check-maven` and
     `hl check --contracts` — **done**, covered in
-    `depsAndTheMavenSyncOfAModule` and `contractReportListsRolesAndEdges`
+    `depsAndTheMavenSyncOfAModule`, `checkProducesStructuredJsonAndReportsConflicts`
+    and `contractReportListsRolesAndEdges`
 - [ ] **Maven integration**:
   - `hadra-maven-plugin` goals parity with `hl build`/`hl test`
   - POM sync for repos, versions/BOM, info, maven block; drift diagnostics
@@ -470,6 +471,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `@factory` and `@implicit` declarations lower to static constructor functions;
     construction prefers factories and implicit conversions apply in declarations
     and call arguments.
+- CLI check JSON batch:
+  - `hl check --format json` reports module validation results and block conflicts.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
