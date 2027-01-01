@@ -43,9 +43,19 @@ public final class HModulePom {
             }
             x.append("  </modules>\n");
         }
+        boolean publishModule = false;
+        for (HModuleBlock.Repo r : b.repositories) {
+            if (!r.excluded && r.annotations != null) {
+                String publish = r.annotations.get("publish");
+                if (publish != null && !"false".equals(publish)) {
+                    publishModule = true;
+                    break;
+                }
+            }
+        }
         x.append("  <properties>\n");
         x.append("    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n");
-        if (!b.props.containsKey("gpg.skip")) {
+        if (publishModule && !b.props.containsKey("gpg.skip")) {
             x.append("    <gpg.skip>true</gpg.skip>\n");
         }
         for (Map.Entry<String, String> p : b.props.entrySet()) {
@@ -147,17 +157,17 @@ public final class HModulePom {
             // `hl test` runs the JUnit Platform through Surefire (HL-CLI §3 Tests)
             x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-surefire-plugin</artifactId>\n");
             x.append("        <version>").append(SUREFIRE_VERSION).append("</version>\n      </plugin>\n");
-            if (!extraPlugins.contains("maven-source-plugin")) {
+            if (publishModule && !extraPlugins.contains("maven-source-plugin")) {
                 x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-source-plugin</artifactId>\n");
                 x.append("        <version>").append(SOURCE_PLUGIN_VERSION).append("</version>\n");
                 x.append("        <executions>\n          <execution>\n            <id>attach-sources</id>\n            <goals><goal>jar-no-fork</goal></goals>\n          </execution>\n        </executions>\n      </plugin>\n");
             }
-            if (!extraPlugins.contains("maven-javadoc-plugin")) {
+            if (publishModule && !extraPlugins.contains("maven-javadoc-plugin")) {
                 x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-javadoc-plugin</artifactId>\n");
                 x.append("        <version>").append(JAVADOC_PLUGIN_VERSION).append("</version>\n");
                 x.append("        <executions>\n          <execution>\n            <id>attach-javadocs</id>\n            <goals><goal>jar</goal></goals>\n          </execution>\n        </executions>\n      </plugin>\n");
             }
-            if (!extraPlugins.contains("maven-gpg-plugin")) {
+            if (publishModule && !extraPlugins.contains("maven-gpg-plugin")) {
                 x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-gpg-plugin</artifactId>\n");
                 x.append("        <version>").append(GPG_PLUGIN_VERSION).append("</version>\n");
                 x.append("        <executions>\n          <execution>\n            <id>sign-artifacts</id>\n            <phase>verify</phase>\n            <goals><goal>sign</goal></goals>\n          </execution>\n        </executions>\n");
