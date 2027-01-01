@@ -33,7 +33,23 @@ public final class HSyntaxForms {
     private HSyntaxForms() {
     }
 
-    private static final int MAX_DEPTH = 12;
+    private static final int DEFAULT_MAX_DEPTH = 12;
+    private static final int DEFAULT_MAX_APPLICATIONS = 10000;
+    private static final int DEFAULT_MAX_SIZE = 4_000_000;
+    private static final ThreadLocal<int[]> APPLICATIONS = ThreadLocal.withInitial(() -> new int[]{0});
+
+    private static int limit(String property, int defaultValue) {
+        String v = System.getProperty(property);
+        if (v == null || v.trim().isEmpty()) {
+            return defaultValue;
+        }
+        try {
+            int n = Integer.parseInt(v.trim());
+            return n > 0 ? n : defaultValue;
+        } catch (NumberFormatException ex) {
+            return defaultValue;
+        }
+    }
 
     /** the hooks enabled by the `def syntax` activations of the project being expanded */
     private static final ThreadLocal<List<HSyntaxHook>> HOOKS = new ThreadLocal<>();
@@ -82,6 +98,7 @@ public final class HSyntaxForms {
             return texts;
         }
         HOOKS.set(new ArrayList<>());
+        APPLICATIONS.set(new int[]{0});
         Set<String> loaded = new HashSet<>();
         for (String pack : HDialectV1.implicitSyntax()) {// the syntax packs of the `@auto` dependencies
             if (loaded.add("pack:" + pack)) {
@@ -101,6 +118,7 @@ public final class HSyntaxForms {
             }
         } finally {
             HOOKS.remove();
+            APPLICATIONS.remove();
         }
         return out;
     }
@@ -367,9 +385,12 @@ public final class HSyntaxForms {
      * its own offset when copied, the start of the form when it belongs to an expansion.
      */
     private static String apply(String text, List<Form> forms, int depth, List<Integer> r2o) {
-        if (depth > MAX_DEPTH) {
-            throw new IllegalStateException("HL-E-SYNTAX: syntax forms expand into each other too deep");
+        int maxDepth = limit("hl.syntax.maxDepth", DEFAULT_MAX_DEPTH);
+        if (depth > maxDepth) {
+            throw new IllegalStateException("HL-E-SYNTAX-LIMIT: syntax forms expand into each other deeper than " + maxDepth
+                    + " (raise hl.syntax.maxDepth)");
         }
+        int maxSize = limit("hl.syntax.maxSize", DEFAULT_MAX_SIZE);
         List<Tok> toks = lex(text);
         StringBuilder out = new StringBuilder();
         int copied = 0;
@@ -409,8 +430,18 @@ public final class HSyntaxForms {
                 if (end < 0) {
                     continue;
                 }
+                int[] apps = APPLICATIONS.get();
+                int maxApps = limit("hl.syntax.maxApplications", DEFAULT_MAX_APPLICATIONS);
+                if (++apps[0] > maxApps) {
+                    throw new IllegalStateException("HL-E-SYNTAX-LIMIT: syntax forms applied more than " + maxApps
+                            + " times in one compilation (raise hl.syntax.maxApplications)");
+                }
                 String expansion = render(f.expansion, caps, f.name);
                 String expanded = apply(expansion, forms, depth + 1);
+                if (out.length() + expanded.length() > maxSize) {
+                    throw new IllegalStateException("HL-E-SYNTAX-LIMIT: expanded source is larger than " + maxSize
+                            + " characters (raise hl.syntax.maxSize)");
+                }
                 mapCopied(r2o, copied, toks.get(i).start);
                 out.append(text, copied, toks.get(i).start);
                 out.append(expanded);
@@ -465,6 +496,7 @@ public final class HSyntaxForms {
         List<Form> forms = new ArrayList<>();
         Set<String> loaded = new HashSet<>();
         HOOKS.set(new ArrayList<>());
+        APPLICATIONS.set(new int[]{0});
         try {
             List<String> work = new ArrayList<>();
             for (String t : texts) {
@@ -498,6 +530,7 @@ public final class HSyntaxForms {
             }
         } finally {
             HOOKS.remove();
+            APPLICATIONS.remove();
         }
         return out;
     }

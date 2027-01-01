@@ -1379,6 +1379,36 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void syntaxFormExpansionHonorsResourceLimits() {
+        System.setProperty("hl.syntax.maxApplications", "1");
+        try {
+            RunHelper.Result r = RunHelper.run("@dialect prelude;\ndef syntax twice { twice \\x } => { ((\\x) * 2) };\n"
+                    + "println(twice 1);\nprintln(twice 2);\n");
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("HL-E-SYNTAX-LIMIT"), r.errors);
+        } finally {
+            System.clearProperty("hl.syntax.maxApplications");
+        }
+        System.setProperty("hl.syntax.maxDepth", "1");
+        try {
+            RunHelper.Result r = RunHelper.run("@dialect prelude;\ndef syntax loop { loop \\x } => { loop (\\x) };\nprintln(loop 1);\n");
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("HL-E-SYNTAX-LIMIT"), r.errors);
+        } finally {
+            System.clearProperty("hl.syntax.maxDepth");
+        }
+        System.setProperty("hl.syntax.maxSize", "20");
+        try {
+            RunHelper.Result r = RunHelper.run("@dialect prelude;\ndef syntax wide { wide \\x } => { ((\\x) * 2 + (\\x) * 3) };\nprintln(wide 1);\n");
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("HL-E-SYNTAX-LIMIT"), r.errors);
+        } finally {
+            System.clearProperty("hl.syntax.maxSize");
+        }
+        expect("@dialect prelude;\ndef syntax twice { twice \\x } => { ((\\x) * 2) };\nprintln(twice 21);\n", "42\n");
+    }
+
+    @Test
     public void importSelectorsActivateTheSelectedPackage() {
         expectSources("ok\n",
                 "@dialect prelude;\ndef package lib;\ntype Thing(Int n) { fun String show() -> \"ok\"; }\n",

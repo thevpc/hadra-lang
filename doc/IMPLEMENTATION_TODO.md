@@ -297,7 +297,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     iterations are bounded and configurable (`hl.template.maxDepth`,
     `hl.template.maxInstances`, `hl.template.maxSize`, `hl.template.maxIterations`)
     with `HL-E-TPL-LIMIT` diagnostics (covered by
-    `dialectV1TemplateExpansionHonorsResourceLimits`); syntax-pack/preprocessor
+    `dialectV1TemplateExpansionHonorsResourceLimits`); syntax-form expansion also
+    bounds depth, applications and expanded size with `HL-E-SYNTAX-LIMIT`
+    (covered by `syntaxFormExpansionHonorsResourceLimits`); general preprocessor
     budgets remain
 
 ## 5. Performance contracts (SPEC §15)
@@ -490,6 +492,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Template distribution batch:
   - module jars package template definitions under `META-INF/hl/templates/`, and
     consumers load and expand them from dependency jars/folders.
+- Syntax expansion limit batch:
+  - syntax forms enforce depth, application and expansion-size limits with `HL-E-SYNTAX-LIMIT`.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
