@@ -563,6 +563,12 @@ public class HStage10JavaCompiler extends AbstractHStage {
     private void generateJar(HProject project, File jarFile, File... classesAndResourcesFolders) {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        if (classesAndResourcesFolders.length > 0 && classesAndResourcesFolders[0].isDirectory()) {
+            String mainClass = findMainClass(classesAndResourcesFolders[0]);
+            if (mainClass != null) {
+                manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, mainClass);
+            }
+        }
         try (JarOutputStream target = new JarOutputStream(new FileOutputStream(jarFile), manifest)) {
             for (File classesAndResourcesFolder : classesAndResourcesFolders) {
                 if (classesAndResourcesFolder.isDirectory()) {
@@ -574,6 +580,28 @@ public class HStage10JavaCompiler extends AbstractHStage {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
+    }
+
+    /** the single class carrying `public static void main(String[])`, or null when there is none or several */
+    private static String findMainClass(File classesFolder) {
+        List<String> mains = new ArrayList<>();
+        java.nio.file.Path root = classesFolder.toPath();
+        try (java.util.stream.Stream<java.nio.file.Path> files = Files.walk(root)) {
+            files.filter(p -> p.toString().endsWith(".class") && !p.getFileName().toString().contains("$"))
+                    .forEach(p -> {
+                        String rel = root.relativize(p).toString().replace(File.separatorChar, '.');
+                        rel = rel.substring(0, rel.length() - ".class".length());
+                        try (java.io.DataInputStream in = new java.io.DataInputStream(new BufferedInputStream(new FileInputStream(p.toFile())))) {
+                            if (HStage11JavaRun.hasMainMethod(in)) {
+                                mains.add(rel);
+                            }
+                        } catch (IOException ignored) {
+                        }
+                    });
+        } catch (IOException ex) {
+            return null;
+        }
+        return mains.size() == 1 ? mains.get(0) : null;
     }
 
     private void addToJar(File sourceRoot, File source, JarOutputStream target) throws IOException {

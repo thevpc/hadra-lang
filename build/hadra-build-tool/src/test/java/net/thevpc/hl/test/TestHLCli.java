@@ -101,6 +101,10 @@ public class TestHLCli {
             String indexJson = new String(jf.getInputStream(index).readAllBytes(), StandardCharsets.UTF_8);
             Assertions.assertTrue(indexJson.contains("\"packages\""), indexJson);
             Assertions.assertTrue(indexJson.contains("\"types\""), indexJson);
+            java.util.jar.Manifest manifest = jf.getManifest();
+            String mainClass = manifest == null ? null : manifest.getMainAttributes().getValue("Main-Class");
+            Assertions.assertNotNull(mainClass, "the jar manifest names its Main-Class");
+            Assertions.assertNotNull(jf.getJarEntry(mainClass.replace('.', '/') + ".class"), mainClass);
         }
         Path sbom = m.resolve("target/sbom.json");
         Assertions.assertTrue(Files.isRegularFile(sbom), "target/sbom.json");

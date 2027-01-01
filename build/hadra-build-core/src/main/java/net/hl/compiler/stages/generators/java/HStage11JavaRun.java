@@ -88,7 +88,7 @@ public class HStage11JavaRun extends AbstractHStage {
     }
 
     // minimal class-file scan for a static void main(String[]) method
-    private static boolean hasMainMethod(java.io.DataInputStream in) throws IOException {
+    static boolean hasMainMethod(java.io.DataInputStream in) throws IOException {
         if (in.readInt() != 0xCAFEBABE) {
             return false;
         }
@@ -159,7 +159,7 @@ public class HStage11JavaRun extends AbstractHStage {
         return false;
     }
 
-    private static void skipAttributes(java.io.DataInputStream in) throws IOException {
+    static void skipAttributes(java.io.DataInputStream in) throws IOException {
         int count = in.readUnsignedShort();
         for (int i = 0; i < count; i++) {
             in.skipBytes(2); // name index
