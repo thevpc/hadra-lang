@@ -254,6 +254,35 @@ public class HStage10JavaCompiler extends AbstractHStage {
                 }
                 x.append("]\n}\n");
                 Files.write(sbom, x.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                java.nio.file.Path lock = java.nio.file.Paths.get(targetFolder).resolve("hl/lock.tson");
+                Files.createDirectories(lock.getParent());
+                StringBuilder l = new StringBuilder();
+                l.append("{\n  \"version\": 1,\n  \"reproducible\": true,\n");
+                l.append("  \"module\": \"").append(json(id)).append("\",\n  \"dependencies\": [");
+                boolean firstLock = true;
+                for (net.hl.compiler.module.HModuleBlock.Merged m : deps) {
+                    net.hl.compiler.module.HModuleBlock.Coordinate c = m.dep.coordinate;
+                    if (!firstLock) {
+                        l.append(", ");
+                    }
+                    firstLock = false;
+                    l.append("{\"coordinate\": \"").append(json(c.group + ":" + c.artifact + (c.version == null ? "" : "#" + c.version)))
+                            .append("\", \"scope\": \"").append(json(m.dep.scope))
+                            .append("\", \"optional\": ").append(m.dep.optional);
+                    String resolvedJar = resolveDependencyJar(options, c);
+                    if (resolvedJar != null) {
+                        String hash = sha256(resolvedJar);
+                        if (hash != null) {
+                            l.append(", \"sha256\": \"").append(hash).append("\"");
+                        }
+                    }
+                    if (m.file != null) {
+                        l.append(", \"declaredIn\": \"").append(json(m.file)).append("\"");
+                    }
+                    l.append("}");
+                }
+                l.append("]\n}\n");
+                Files.write(lock, l.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
         } catch (IOException ex) {
             project.log().jwarn("X000", null, null, "cannot write module metadata: " + ex);

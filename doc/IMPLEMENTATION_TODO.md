@@ -182,7 +182,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     to `target/sbom.json` (covered in `TestHLCli`)
   - reproducible module jars: sorted entries and fixed timestamps produce
     byte-identical archives across rebuilds — **done**, covered by
-    `repeatedBuildsProduceTheSameJarBytes`; lock/offline cache metadata remains
+    `repeatedBuildsProduceTheSameJarBytes`; deterministic
+    `target/hl/lock.tson` metadata with module id, dependency coordinates,
+    scopes, hashes and declaring files is written (covered in `TestHLCli`);
+    offline cache consumption remains
 - [ ] **Jar packaging**:
   - `Main-Class` manifest entry for a single `main(String[])` — **done** and covered
     in `TestHLCli`; default `Automatic-Module-Name` from coordinates is also
@@ -387,6 +390,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - open enums reject `ordinal()` and always require an explicit switch default.
 - Value-reference batch:
   - weak/soft references to `@value` types are rejected with `HL-E-NO-IDENTITY`.
+- Lock metadata batch:
+  - module builds write deterministic `target/hl/lock.tson` metadata.
 - Standalone jar batch:
   - `hl.selfContained = "true"` bundles the runtime classes for runnable `java -jar` output.
 - Verification after this batch: compiler module test suite run before hand-off;

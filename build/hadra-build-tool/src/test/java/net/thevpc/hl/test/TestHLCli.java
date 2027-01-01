@@ -113,6 +113,11 @@ public class TestHLCli {
         String bom = Files.readString(sbom);
         Assertions.assertTrue(bom.contains("CycloneDX"), bom);
         Assertions.assertTrue(bom.contains("\"name\": \"hello\""), bom);
+        Path lock = m.resolve("target/hl/lock.tson");
+        Assertions.assertTrue(Files.isRegularFile(lock), "target/hl/lock.tson");
+        String lockJson = Files.readString(lock);
+        Assertions.assertTrue(lockJson.contains("\"module\": \"com.example:hello#1.0\""), lockJson);
+        Assertions.assertTrue(lockJson.contains("\"reproducible\": true"), lockJson);
         Out run = hl(m, "run", "--", "x", "y");
         Assertions.assertEquals(0, run.code, run.err);
         Assertions.assertTrue(run.out.contains("Hello from hello"), run.out);
