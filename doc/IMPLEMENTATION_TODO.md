@@ -115,7 +115,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `modifierCombinationsAreValidated`)
   - `@export`/visibility semantics per SPEC §13.6 remain; `@private def package p;`
     is parsed and recorded in `module.tson`/`index.tson` (`privatePackages`),
-    covered in `moduleIndexListsImportsSyntaxAndResolutionDeclarations`
+    and imports of private packages from other modules/jars are rejected
+    (covered in `moduleIndexListsImportsSyntaxAndResolutionDeclarations` and
+    `privatePackagesAreNotImportableByOtherModules`)
   - open enums reject `ordinal()` with `HL-E-OPEN-ENUM` and always require a
     switch-expression default (covered by `openEnumsRejectOrdinalAndNeedSwitchDefault`)
   - `@value` inheritance rules: value types may extend only value types or
@@ -405,7 +407,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Nested value-try batch:
   - value `try` expressions work inside larger expressions.
 - Private package metadata batch:
-  - `@private def package` declarations are parsed and listed in module/index metadata.
+  - `@private def package` declarations are parsed and listed in module/index metadata,
+    and cross-module imports of those packages are rejected.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

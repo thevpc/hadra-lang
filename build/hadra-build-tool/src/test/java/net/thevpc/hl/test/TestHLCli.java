@@ -282,6 +282,33 @@ public class TestHLCli {
     }
 
     @Test
+    public void privatePackagesAreNotImportableByOtherModules() throws Exception {
+        Path dir = Files.createTempDirectory("hl-privpkg");
+        Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" }\n}\n");
+        Path core = dir.resolve("core");
+        Path app = dir.resolve("app");
+        Files.createDirectories(core.resolve("src/main/hl/internal"));
+        Files.createDirectories(app.resolve("src/main/hl/app"));
+        Files.writeString(core.resolve("module.hl"), "def module \"g:core#1\" { }\n");
+        Files.writeString(core.resolve("src/main/hl/internal/Secret.hl"),
+                "@dialect prelude;\n@private def package internal;\ntype Secret(Int value);\n");
+        Files.writeString(app.resolve("module.hl"), "def module \"g:app#1\" { deps { \"g:core#1\" } }\n");
+        Files.writeString(app.resolve("src/main/hl/app/Main.hl"),
+                "@dialect prelude;\ndef package app;\nimport internal.*;\nfun void main(String[] args) { println(Secret(1).value); }\n");
+        System.setProperty("hl.skipDeps", "true");
+        try {
+            Out r = hl(dir, "build", "--module", "app");
+            Assertions.assertEquals(1, r.code);
+            Assertions.assertTrue(r.err.contains("package internal is private"), r.err);
+            Files.writeString(app.resolve("src/main/hl/app/Main.hl"),
+                    "@dialect prelude;\ndef package app;\nfun void main(String[] args) { println(1); }\n");
+            Assertions.assertEquals(0, hl(dir, "build", "--module", "app").code);
+        } finally {
+            System.clearProperty("hl.skipDeps");
+        }
+    }
+
+    @Test
     public void aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository() throws Exception {
         Path plugin = java.nio.file.Paths.get(System.getProperty("user.home"),
                 ".m2/repository/net/thevpc/hl/hadra-maven-plugin/1.2.0.0/hadra-maven-plugin-1.2.0.0.jar");

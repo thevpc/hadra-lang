@@ -668,11 +668,13 @@ public final class HLCli {
             hl.addClassPathItem(p.toString());
         }
         List<HModuleBlock.Dep> deps = declaredDependencies(sources, module);
+        List<Path> resolvedJars = new ArrayList<>();
         if (!deps.isEmpty()) {
             List<Path> jars = resolveDependencies(deps, module == null ? cwd : module.dir);
             if (jars == null) {
                 return FAILURE;
             }
+            resolvedJars.addAll(jars);
             for (Path jar : jars) {
                 hl.addClassPathItem(jar.toString());
             }
@@ -695,6 +697,9 @@ public final class HLCli {
                     }
                 }
             }
+        }
+        if (!checkPrivatePackageImports(sources, module, resolvedJars)) {
+            return FAILURE;
         }
         hl.setIncremental(incremental);
         hl.setLogLevel(verbose ? Level.INFO : quiet ? Level.SEVERE : Level.WARNING);// the compiler's own progress lines only when asked
@@ -830,6 +835,71 @@ public final class HLCli {
             Thread.currentThread().interrupt();
             return null;
         }
+    }
+
+    /** `@private def package p;` hides p from other modules: reject imports of such a package from other workspace modules or dependency jars. */
+    private boolean checkPrivatePackageImports(List<String> sources, Module current, List<Path> jars) {
+        java.util.Set<String> privatePackages = new java.util.LinkedHashSet<>();
+        java.util.regex.Pattern pp = java.util.regex.Pattern.compile("@private\\s+def\\s+package\\s+([A-Za-z_][\\w.]*)");
+        Path rootDir = findRoot();
+        if (rootDir != null) {
+            try {
+                for (Module m : loadModules(rootDir)) {
+                    if (m == current) {
+                        continue;
+                    }
+                    List<Path> files = new ArrayList<>();
+                    sourcesOf(m.dir, files);
+                    for (Path f : files) {
+                        java.util.regex.Matcher matcher = pp.matcher(new String(Files.readAllBytes(f), StandardCharsets.UTF_8));
+                        while (matcher.find()) {
+                            privatePackages.add(matcher.group(1));
+                        }
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        for (Path jar : jars) {
+            try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar.toFile())) {
+                java.util.jar.JarEntry e = jf.getJarEntry("META-INF/hl/index.tson");
+                if (e != null) {
+                    String json = new String(readAll(jf.getInputStream(e)), StandardCharsets.UTF_8);
+                    privatePackages.addAll(jsonStringArray(json, "privatePackages"));
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        if (privatePackages.isEmpty()) {
+            return true;
+        }
+        List<Path> files = new ArrayList<>();
+        for (String s : sources) {
+            try {
+                sourcesOf(cwd.resolve(s).normalize(), files);
+            } catch (IOException ignored) {
+            }
+        }
+        java.util.regex.Pattern importPattern = java.util.regex.Pattern.compile("(?m)^\\s*import\\s+([A-Za-z_$][A-Za-z0-9_$.*]*)\\s*;");
+        for (Path f : files) {
+            String text;
+            try {
+                text = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                continue;
+            }
+            java.util.regex.Matcher im = importPattern.matcher(text);
+            while (im.find()) {
+                String target = im.group(1);
+                for (String priv : privatePackages) {
+                    if (target.equals(priv) || target.startsWith(priv + ".")) {
+                        err.println("hl: package " + priv + " is private and not exported by its module (imported from " + displayPath(f) + ")");
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     /** the `def import` / `def syntax` lines a dependency publishes: its module file (a workspace module) or `META-INF/hl/env.hl` of its jar */
