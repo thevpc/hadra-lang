@@ -1277,6 +1277,34 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void constAndImmutableRejectMutableUserDeclaredTypes() {
+        expect("@dialect prelude;\n@immutable type Money(Int cents) { }\n@const Money m = Money(2);\nprintln(m.cents);", "2\n");
+        expect("@dialect prelude;\n@value type Point(Int x, Int y);\n@const Point p = Point(1, 2);\nprintln(p.x + p.y);", "3\n");
+        expectSources("3\n",
+                "@dialect prelude;\n@immutable type Money(Int cents);\n",
+                "@dialect prelude;\n@const Money m = Money(3);\nprintln(m.cents);\n");
+
+        RunHelper.Result badConst = RunHelper.run("@dialect prelude;\ntype Box(Int x);\n@const Box b = Box(1);\nprintln(b.x);\n");
+        Assertions.assertFalse(badConst.ok(), badConst.toString());
+        Assertions.assertTrue(badConst.errors.contains("HL-E-CONST"), badConst.errors);
+
+        RunHelper.Result badField = RunHelper.run("@dialect prelude;\ntype Box(Int x);\n@immutable type Holder(Box b);\nprintln(1);\n");
+        Assertions.assertFalse(badField.ok(), badField.toString());
+        Assertions.assertTrue(badField.errors.contains("HL-E-IMMUTABLE"), badField.errors);
+
+        expect("@dialect prelude;\n@immutable type Money(Int cents);\ntype Alias = Money;\n@const Alias m = Money(1);\n@const var n = Money(2);\nprintln(m.cents + n.cents);", "3\n");
+        RunHelper.Result aliasBad = RunHelper.run("@dialect prelude;\ntype Box(Int x);\ntype Alias = Box;\n@const Alias b = Box(1);\nprintln(1);\n");
+        Assertions.assertFalse(aliasBad.ok(), aliasBad.toString());
+        Assertions.assertTrue(aliasBad.errors.contains("HL-E-CONST"), aliasBad.errors);
+        RunHelper.Result inferredBad = RunHelper.run("@dialect prelude;\ntype Box(Int x);\n@const var b = Box(1);\nprintln(1);\n");
+        Assertions.assertFalse(inferredBad.ok(), inferredBad.toString());
+        Assertions.assertTrue(inferredBad.errors.contains("HL-E-CONST"), inferredBad.errors);
+        RunHelper.Result aliasFieldBad = RunHelper.run("@dialect prelude;\ntype Box(Int x);\ntype Alias = Box;\n@immutable type Holder(Alias b);\nprintln(1);\n");
+        Assertions.assertFalse(aliasFieldBad.ok(), aliasFieldBad.toString());
+        Assertions.assertTrue(aliasFieldBad.errors.contains("HL-E-IMMUTABLE"), aliasFieldBad.errors);
+    }
+
+    @Test
     public void immutableRefusesSettersAndBuilderRefusesCtorOnlyParameters() {
         RunHelper.Result r = RunHelper.run("@dialect prelude;\n@immutable type R(Int a) { fun void setA(Int v) { } }\nprintln(R(1).a);\n");
         Assertions.assertFalse(r.ok(), r.toString());

@@ -3869,6 +3869,9 @@ public final class HDialectV1 {
     private static final ThreadLocal<Map<String, String>> PROJECT_ALIASES = new ThreadLocal<>();
     /** the generic classes declared in the files of the project (`class Repo<T>`) */
     private static final ThreadLocal<Set<String>> GENERICS = new ThreadLocal<>();
+    /** all source-declared types of the project, and the ones declared @immutable/@value (deep @const/@immutable checking) */
+    private static final ThreadLocal<Set<String>> PROJECT_TYPES = new ThreadLocal<>();
+    private static final ThreadLocal<Set<String>> PROJECT_IMMUTABLE_TYPES = new ThreadLocal<>();
     /** module-wide `hl.nullsafety` default from `def module { props { … } }` (file `@nullsafety` wins) */
     private static final ThreadLocal<String> PROJECT_NULLSAFETY = new ThreadLocal<>();
     private static final ThreadLocal<String> PROJECT_LOCALE = new ThreadLocal<>();
@@ -3923,6 +3926,11 @@ public final class HDialectV1 {
         }
         PROJECT_HAS_IDENTITY.set(anyIdentity);
         PROJECT_ALIASES.set(collectAliases(rawTexts));
+        Set<String> projectTypes = new HashSet<>();
+        Set<String> projectImmutable = new HashSet<>();
+        collectProjectTypes(rawTexts, projectTypes, projectImmutable);
+        PROJECT_TYPES.set(projectTypes);
+        PROJECT_IMMUTABLE_TYPES.set(projectImmutable);
         String projectNullsafety = null;
         String projectLocale = null;
         for (HModuleBlock b : blocks) {
@@ -4163,8 +4171,66 @@ public final class HDialectV1 {
         PROJECT_ALIASES.remove();
         PACKAGE_IMPORTS.remove();
         GENERICS.remove();
+        PROJECT_TYPES.remove();
+        PROJECT_IMMUTABLE_TYPES.remove();
         PROJECT_NULLSAFETY.remove();
         PROJECT_LOCALE.remove();
+    }
+
+    /** the source-declared type names of the project and which of them are @immutable/@value (a @const/@immutable field may not use a mutable user type) */
+    private static void collectProjectTypes(List<String> rawTexts, Set<String> types, Set<String> immutable) {
+        for (String raw : rawTexts) {
+            if (raw == null) {
+                continue;
+            }
+            List<Tok> toks = lex(raw);
+            for (int i = 0; i < toks.size(); i++) {
+                Tok t = toks.get(i);
+                int kind = -1;
+                int nameAt = -1;
+                if (t.word && t.text.equals("type")) {
+                    int k = i + 1;
+                    if (k < toks.size() && toks.get(k).word && List.of("class", "interface", "enum", "alias").contains(toks.get(k).text)) {
+                        if (toks.get(k).text.equals("alias")) {
+                            continue;
+                        }
+                        k++;
+                    }
+                    if (k < toks.size() && toks.get(k).word) {
+                        kind = i;
+                        nameAt = k;
+                    }
+                } else if (t.word && t.text.equals("class")) {
+                    int k = i + 1;
+                    if (k < toks.size() && toks.get(k).word) {
+                        kind = i;
+                        nameAt = k;
+                    }
+                }
+                if (kind < 0 || nameAt < 0) {
+                    continue;
+                }
+                String name = toks.get(nameAt).text;
+                types.add(name);
+                int b = kind - 1;
+                while (b >= 0) {
+                    String x = toks.get(b).text;
+                    if (x.equals(";") || x.equals("{") || x.equals("}")) {
+                        break;
+                    }
+                    b--;
+                }
+                for (int q = b + 1; q < kind; q++) {
+                    Tok a = toks.get(q);
+                    if (a.word && (a.text.equals("immutable") || a.text.equals("value"))) {
+                        // only an annotation (@immutable / @value), not an identifier used in some other declaration
+                        if (q > 0 && toks.get(q - 1).text.equals("@")) {
+                            immutable.add(name);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** `n!` is `n.postfixBang()`, `|x|` is `(x).aroundBars()`, for the operators the project declares */
@@ -4270,7 +4336,36 @@ public final class HDialectV1 {
             while (j + 1 < toks.size() && toks.get(j).text.equals("@") && toks.get(j + 1).word) {
                 j += 2;
             }
-            if (j < toks.size() && toks.get(j).word && List.of("type", "class", "interface", "enum", "fun", "def", "abstract", "var").contains(toks.get(j).text)) {
+            if (j < toks.size() && toks.get(j).word && toks.get(j).text.equals("var")) {
+                // `@const var x = Box(1)`: when the initializer names a mutable type the inferred type is mutable too
+                int eq = -1;
+                for (int q = j + 1; q < toks.size(); q++) {
+                    String x = toks.get(q).text;
+                    if (x.equals("=")) {
+                        eq = q;
+                        break;
+                    }
+                    if (x.equals(";") || x.equals("{") || x.equals("}")) {
+                        break;
+                    }
+                }
+                if (eq > 0) {
+                    int q = eq + 1;
+                    if (q < toks.size() && toks.get(q).word && toks.get(q).text.equals("new")) {
+                        q++;
+                    }
+                    if (q < toks.size() && toks.get(q).word) {
+                        String offending = mutableTypeName(toks, q, q, new HashSet<>());
+                        if (offending != null) {
+                            String vname = j + 1 < toks.size() && toks.get(j + 1).word ? toks.get(j + 1).text : "value";
+                            throw new IllegalStateException("HL-E-CONST: `" + vname + "` is @const but its inferred type `" + offending
+                                    + "` is mutable; write an immutable type or use @final");
+                        }
+                    }
+                }
+                continue;
+            }
+            if (j < toks.size() && toks.get(j).word && List.of("type", "class", "interface", "enum", "fun", "def", "abstract").contains(toks.get(j).text)) {
                 continue;
             }
             int m = j;
@@ -4289,13 +4384,10 @@ public final class HDialectV1 {
             if (m - 1 <= j || m >= toks.size() || !toks.get(m - 1).word) {
                 continue;
             }
-            for (int q = j; q < m - 1; q++) {
-                Tok t = toks.get(q);
-                if (t.word && MUTABLE_TYPES.contains(t.text) && !(q > j && toks.get(q - 1).text.equals("."))
-                        || t.text.equals("[") && q + 1 < m && toks.get(q + 1).text.equals("]")) {
-                    throw new IllegalStateException("HL-E-CONST: `" + toks.get(m - 1).text + "` is @const but its type `" + (t.word ? t.text : "array")
-                            + "` is mutable; use an immutable type or @final");
-                }
+            String offending = mutableTypeName(toks, j, m - 1, new HashSet<>());
+            if (offending != null) {
+                throw new IllegalStateException("HL-E-CONST: `" + toks.get(m - 1).text + "` is @const but its type `" + offending
+                        + "` is mutable; use an immutable type or @final");
             }
         }
     }
@@ -4538,14 +4630,46 @@ public final class HDialectV1 {
     }
 
     private static void requireImmutableType(String cls, String field, List<Tok> toks, int from, int to) {
+        String offending = mutableTypeName(toks, from, to, new HashSet<>());
+        if (offending != null) {
+            throw new IllegalStateException("HL-E-IMMUTABLE: `" + field + "` of the @immutable class " + cls + " has the mutable type `" + offending
+                    + "`; copy it into an immutable value (List.copyOf) or make the class mutable");
+        }
+    }
+
+    /** the first mutable type in [from, to], following type aliases, or null when all types are immutable/library-immutable */
+    private static String mutableTypeName(List<Tok> toks, int from, int to, Set<String> seenAliases) {
+        Set<String> projectTypes = PROJECT_TYPES.get();
+        Set<String> projectImmutable = PROJECT_IMMUTABLE_TYPES.get();
         for (int q = from; q <= to && q < toks.size(); q++) {
             Tok t = toks.get(q);
-            if (t.word && MUTABLE_TYPES.contains(t.text) && !(q > from && toks.get(q - 1).text.equals("."))
-                    || t.text.equals("[") && q + 1 <= to && toks.get(q + 1).text.equals("]")) {
-                throw new IllegalStateException("HL-E-IMMUTABLE: `" + field + "` of the @immutable class " + cls + " has the mutable type `" + (t.word ? t.text : "array")
-                        + "`; copy it into an immutable value (List.copyOf) or make the class mutable");
+            if (q > from && toks.get(q - 1).text.equals(".")) {
+                continue;
+            }
+            if (t.text.equals("[") && q + 1 <= to && toks.get(q + 1).text.equals("]")) {
+                return "array";
+            }
+            if (!t.word) {
+                continue;
+            }
+            if (MUTABLE_TYPES.contains(t.text)) {
+                return t.text;
+            }
+            if (projectTypes != null && projectTypes.contains(t.text)
+                    && (projectImmutable == null || !projectImmutable.contains(t.text))) {
+                return t.text;
+            }
+            Map<String, String> aliases = PROJECT_ALIASES.get();
+            if (aliases != null && aliases.containsKey(t.text) && seenAliases.add(t.text)) {
+                String target = aliases.get(t.text);
+                List<Tok> tt = lex(target == null ? "" : target);
+                String offending = mutableTypeName(tt, 0, tt.size() - 1, seenAliases);
+                if (offending != null) {
+                    return t.text + " -> " + offending;
+                }
             }
         }
+        return null;
     }
 
     /**
