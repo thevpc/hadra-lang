@@ -1379,6 +1379,21 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TypeSplicesExposeSimpleMangledAndFullNames() {
+        expect("@dialect prelude;\n@template type Namer<\\T> {\n"
+                + "  fun String \\{T.mangled}() -> \"mangled\";\n"
+                + "  fun String \\{T.simpleName}() -> \"simple\";\n"
+                + "  \\if (T.fullName == \"List<C>\") { fun String full() -> \"full\"; }\n"
+                + "}\n"
+                + "type C();\n"
+                + "var n = Namer<List<C>>();\n"
+                + "println(n.List_C() + \" \" + n.List() + \" \" + n.full());\n",
+                "mangled simple full\n");
+        expect("@dialect prelude;\n@template type Box<\\T> { fun String name() -> \"box\"; }\ntype X();\nprintln(Box<X>().name());",
+                "box\n");
+    }
+
+    @Test
     public void dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation() {
         String head = "@dialect prelude;\n@concept Addable<T> { fun T +(T) }\n"
                 + "type Money(Int c) { def op Money (this + Money o) -> Money(c + o.c); }\n"

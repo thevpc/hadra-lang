@@ -760,6 +760,24 @@ final class HTemplateEval {
         }
     }
 
+    private static String simpleName(String s) {
+        String t = s.trim();
+        if (t.endsWith("?")) {
+            t = t.substring(0, t.length() - 1).trim();
+        }
+        int lt = t.indexOf('<');
+        if (lt >= 0) {
+            t = t.substring(0, lt).trim();
+        }
+        int dot = t.lastIndexOf('.');
+        return dot >= 0 ? t.substring(dot + 1) : t;
+    }
+
+    private static String mangled(String s) {
+        String t = s.trim().replaceAll("[^A-Za-z0-9_$]+", "_").replaceAll("^_+|_+$", "");
+        return t.isEmpty() ? "_" : t;
+    }
+
     private static String capitalized(String s) {
         return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
@@ -824,6 +842,12 @@ final class HTemplateEval {
                         return new TypeRef(t.base());
                     case "nullable":
                         return t.nullable;
+                    case "mangled":
+                        return mangled(t.name);
+                    case "fullName":
+                        return t.name;
+                    case "simpleName":
+                        return t.base();
                     default:
                         break;
                 }
@@ -836,6 +860,15 @@ final class HTemplateEval {
                     throw new Failure("`" + s + ".fields`: no class '" + s + "' in the sources");
                 }
                 return fs;
+            }
+            if (args == null && name.equals("mangled")) {
+                return mangled(s);
+            }
+            if (args == null && name.equals("fullName")) {
+                return s;
+            }
+            if (args == null && (name.equals("simpleName") || name.equals("base"))) {
+                return simpleName(s);
             }
             if (args != null && args.isEmpty()) {
                 switch (name) {
@@ -965,7 +998,11 @@ final class HTemplateEval {
                     int end = matching(text, i + 1, '{', '}');
                     if (end > 0) {
                         Object v = eval(text.substring(i + 2, end), env);
-                        out.append(identifierSafe(String.valueOf(v)));
+                        String textValue = String.valueOf(v);
+                        if (v instanceof String) {
+                            textValue = simpleName(textValue);
+                        }
+                        out.append(identifierSafe(textValue));
                         i = end + 1;
                         continue;
                     }

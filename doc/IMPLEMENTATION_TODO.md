@@ -106,9 +106,11 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `dialectV1TemplateParameterPacksExpandGeneratedMembers`; packs that are not
     final, pack overload/deduction, and member-filtering reflection remain
   - compile-time name functions (`capitalize`, `lower`, `upper`, `camel`,
-    `snake`, plural/singular) and string methods — **done**, covered by
-    `dialectV1TemplateNameFunctionsBuildIdentifiers`; `T.mangled`/`T.fullName`
-    and `HL-E-TPL-BAD-NAME` validation remain
+    `snake`, plural/singular), string methods, and type-splice helpers
+    (`T.mangled`, `T.fullName`, `T.simpleName`, simple-name `\{T}`) — **done**,
+    covered by `dialectV1TemplateNameFunctionsBuildIdentifiers` and
+    `dialectV1TypeSplicesExposeSimpleMangledAndFullNames`; `HL-E-TPL-BAD-NAME`
+    validation remains
   - `@concept` structural constraints — **done** for method/operator member
     requirements checked at template instantiation with `HL-E-TPL-CONCEPT`
     (covered by `dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation`);
@@ -457,6 +459,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - compile-time expansion enforces depth, instance, size and loop-iteration limits with `HL-E-TPL-LIMIT`.
 - Template concept batch:
   - `@concept` declarations constrain template instantiations structurally with `HL-E-TPL-CONCEPT`.
+- Template type-splice batch:
+  - type splices use simple names and expose `mangled`/`fullName`/`simpleName`.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
