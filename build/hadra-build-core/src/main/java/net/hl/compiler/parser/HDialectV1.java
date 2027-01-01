@@ -2290,6 +2290,10 @@ public final class HDialectV1 {
                 q += 2;
             }
             int k = q + 1;
+            // `new Int![3]`, `new Int![]{1,2}`: the explicit non-null spelling of the element type is the primitive one
+            if (k + 1 < toks.size() && toks.get(k).text.equals("!") && toks.get(k).start == toks.get(q).end && toks.get(k + 1).text.equals("[")) {
+                k++;
+            }
             int dims = 0;
             int filled = 0;
             int lastClose = -1;
@@ -2309,6 +2313,9 @@ public final class HDialectV1 {
                 continue;
             }
             String type = text.substring(toks.get(i + 1).start, toks.get(q).end);
+            if (PRIMITIVE.containsKey(type)) {
+                type = PRIMITIVE.get(type);// `new Int[]{1,2}` is `int[]`: the cast below is outside the per-token rewrite
+            }
             if (filled == 0 && k < toks.size() && toks.get(k).text.equals("{")) {
                 int close = matchingKind(toks, k);
                 if (close < 0) {

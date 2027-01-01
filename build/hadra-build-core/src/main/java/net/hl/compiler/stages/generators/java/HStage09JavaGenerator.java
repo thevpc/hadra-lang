@@ -3340,16 +3340,39 @@ public class HStage09JavaGenerator extends AbstractHStage {
     /** an array literal {@code [a,b,c]}: a Java array creation of the element type the resolver inferred */
     private StringPrec onBrackets(HNBrackets node, HGenCompilationUnitContext cuctx, JNodePath path) {
         JType arrayType = node.getElement().getType();
-        StringBuilder sb = new StringBuilder("new ").append(cuctx.nameWithImports(arrayType)).append("{");
-        HNode[] items = node.getItems();
-        for (int i = 0; i < items.length; i++) {
+        StringBuilder items = new StringBuilder();
+        HNode[] itemNodes = node.getItems();
+        for (int i = 0; i < itemNodes.length; i++) {
             if (i > 0) {
-                sb.append(",");
+                items.append(",");
             }
-            sb.append(nodeToString(items[i], cuctx, path.append(node)));
+            items.append(nodeToString(itemNodes[i], cuctx, path.append(node)));
         }
-        sb.append("}");
-        return new StringPrec(sb.toString());
+        JType component = arrayType.componentType();
+        boolean genericComponent = component != null && (component.isParametrizedType() || component.isArray() && component.rootComponentType() != null
+                && component.rootComponentType().isParametrizedType());
+        if (genericComponent) {
+            // Java forbids `new Tuple2<Integer,String>[]`: create the raw array and cast it to the generic array type
+            JType raw = component.getRawType();
+            String rawName = raw == null ? component.getSimpleName() : cuctx.nameWithImports(raw);
+            if (component.isArray()) {
+                rawName += component.getName().substring(rawName.lastIndexOf("]") + 1);
+                int dims = 0;
+                JType c = component;
+                while (c != null && c.isArray()) {
+                    dims++;
+                    c = c.componentType();
+                }
+                rawName = raw == null ? component.getName().replaceAll("<[^>]*>", "").replaceAll(",", "") : rawName;
+                StringBuilder arr = new StringBuilder(rawName);
+                for (int d = 0; d < dims; d++) {
+                    arr.append("[]");
+                }
+                rawName = arr.toString();
+            }
+            return new StringPrec("((" + cuctx.nameWithImports(arrayType) + ") new " + rawName + "[]{" + items + "})");
+        }
+        return new StringPrec("new " + cuctx.nameWithImports(arrayType) + "{" + items + "}");
     }
 
     private StringPrec onBracketsPostfix(HNBracketsPostfix node, HGenCompilationUnitContext cuctx, JNodePath path) {
