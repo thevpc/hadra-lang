@@ -2937,7 +2937,22 @@ public class HStage05CallResolver extends HStageType2 {
     }
 
     private static boolean isValueType(JType t) {
-        if (t == null) {
+        return isValueType(t, 0);
+    }
+
+    private static boolean isValueType(JType t, int depth) {
+        if (t == null || depth > 4) {
+            return false;
+        }
+        if (t instanceof net.thevpc.jeep.JTypeVariable) {
+            net.thevpc.jeep.JTypeVariable v = (net.thevpc.jeep.JTypeVariable) t;
+            if (v.upperBounds() != null) {
+                for (JType ub : v.upperBounds()) {
+                    if (ub != null && !"java.lang.Object".equals(ub.getName()) && isValueType(ub, depth + 1)) {
+                        return true;
+                    }
+                }
+            }
             return false;
         }
         JType raw = t.getRawType() == null ? t : t.getRawType();

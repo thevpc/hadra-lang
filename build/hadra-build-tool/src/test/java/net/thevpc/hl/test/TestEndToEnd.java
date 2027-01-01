@@ -1077,6 +1077,10 @@ public class TestEndToEnd {
                 + "var Point p = Point(1, 2);\np.notify();\n");
         Assertions.assertFalse(r.ok(), r.toString());
         Assertions.assertTrue(r.errors.contains("HL-E-NO-IDENTITY"), r.errors);
+        r = RunHelper.run("@dialect prelude;\n@value type Point(Int x, Int y);\n"
+                + "fun <T extends Point> Int id(T p) -> System.identityHashCode(p);\nprintln(id(Point(1, 2)));\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NO-IDENTITY"), r.errors);
     }
 
     @Test
