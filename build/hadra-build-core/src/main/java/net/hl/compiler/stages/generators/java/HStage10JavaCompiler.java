@@ -685,9 +685,100 @@ public class HStage10JavaCompiler extends AbstractHStage {
                         addToJar(classesAndResourcesFolder.getParentFile(), classesAndResourcesFolder, target);
                     }
                 }
+                if (isSelfContained(project)) {
+                    addRuntimeToJar(target);
+                }
             }
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean isSelfContained(HProject project) {
+        Object rawBlocks = project.getUserProperties().get("hl.module.blocks");
+        if (!(rawBlocks instanceof List)) {
+            return false;
+        }
+        for (net.hl.compiler.module.HModuleBlock b : (List<net.hl.compiler.module.HModuleBlock>) rawBlocks) {
+            if (b != null && b.props.containsKey("hl.selfContained")) {
+                String v = b.props.get("hl.selfContained");
+                return v != null && (v.equals("true") || v.isEmpty() || v.equals("yes"));
+            }
+        }
+        return false;
+    }
+
+    /** include the `net.hl.lang` runtime classes so `java -jar` works without a separate runtime jar */
+    private static void addRuntimeToJar(JarOutputStream target) throws IOException {
+        java.net.URL location = net.hl.lang.HDefaults.class.getProtectionDomain().getCodeSource() == null ? null
+                : net.hl.lang.HDefaults.class.getProtectionDomain().getCodeSource().getLocation();
+        if (location == null) {
+            return;
+        }
+        File source;
+        try {
+            source = new File(location.toURI());
+        } catch (Exception ex) {
+            return;
+        }
+        if (source.isDirectory()) {
+            File runtimeRoot = source;
+            if (!new File(runtimeRoot, "net/hl/lang/HDefaults.class").isFile()) {
+                return;
+            }
+            addRuntimeDirectory(runtimeRoot, runtimeRoot, target);
+        } else if (source.isFile()) {
+            try (java.util.jar.JarFile jf = new java.util.jar.JarFile(source)) {
+                List<java.util.jar.JarEntry> entries = new java.util.ArrayList<>();
+                java.util.Enumeration<java.util.jar.JarEntry> en = jf.entries();
+                while (en.hasMoreElements()) {
+                    java.util.jar.JarEntry e = en.nextElement();
+                    if (e.getName().startsWith("net/hl/lang/") && !e.isDirectory() && !e.getName().startsWith("META-INF/")) {
+                        entries.add(e);
+                    }
+                }
+                entries.sort(java.util.Comparator.comparing(java.util.jar.JarEntry::getName));
+                for (java.util.jar.JarEntry e : entries) {
+                    java.util.jar.JarEntry copy = new java.util.jar.JarEntry(e.getName());
+                    copy.setTime(0L);
+                    target.putNextEntry(copy);
+                    try (java.io.InputStream in = jf.getInputStream(e)) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            target.write(buf, 0, n);
+                        }
+                    }
+                    target.closeEntry();
+                }
+            }
+        }
+    }
+
+    private static void addRuntimeDirectory(File root, File source, JarOutputStream target) throws IOException {
+        File[] children = source.listFiles();
+        if (children == null) {
+            return;
+        }
+        Arrays.sort(children, java.util.Comparator.comparing(File::getName));
+        for (File child : children) {
+            if (child.isDirectory()) {
+                addRuntimeDirectory(root, child, target);
+            } else if (!child.getName().equals("MANIFEST.MF")) {
+                String rel = root.toPath().relativize(child.toPath()).toString().replace(File.separatorChar, '/');
+                JarEntry entry = new JarEntry(rel);
+                entry.setTime(0L);
+                target.putNextEntry(entry);
+                try (java.io.InputStream in = new java.io.FileInputStream(child)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        target.write(buf, 0, n);
+                    }
+                }
+                target.closeEntry();
+            }
         }
     }
 

@@ -185,7 +185,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - [ ] **Jar packaging**:
   - `Main-Class` manifest entry for a single `main(String[])` — **done** and covered
     in `TestHLCli`; default `Automatic-Module-Name` from coordinates is also
-    written; runtime inclusion / self-contained runnable jar remains; opt-in
+    written; module prop `hl.selfContained = "true"` bundles the `net.hl.lang`
+    runtime so `java -jar` runs standalone (covered by
+    `selfContainedModuleJarIncludesRuntimeAndRunsStandalone`); opt-in
     `module-info` and `@private def package` JPMS exports remain
   - sources/javadoc jars for publish — **done** via the generated pom's
     `maven-source-plugin`/`maven-javadoc-plugin`, covered by
@@ -382,5 +384,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - value `for` over a custom domain uses the user `forEach` hook to fill the result list.
 - Open-enum batch:
   - open enums reject `ordinal()` and always require an explicit switch default.
+- Standalone jar batch:
+  - `hl.selfContained = "true"` bundles the runtime classes for runnable `java -jar` output.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

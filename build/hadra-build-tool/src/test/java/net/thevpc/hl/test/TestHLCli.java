@@ -160,6 +160,33 @@ public class TestHLCli {
     }
 
     @Test
+    public void selfContainedModuleJarIncludesRuntimeAndRunsStandalone() throws Exception {
+        Path dir = Files.createTempDirectory("hl-standalone");
+        Files.writeString(dir.resolve("module.hl"), "def module \"com.example:standalone#1.0\" {\n"
+                + "  props { hl.selfContained = \"true\" }\n}\n");
+        Path src = dir.resolve("src/main/hl/standalone/Main.hl");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "@dialect prelude;\ndef package standalone;\n"
+                + "fun void main(String[] args) { println(\"standalone \" + (2 + 2)); }\n");
+        Out build = hl(dir, "build");
+        Assertions.assertEquals(0, build.code, build.err + build.out);
+        Path jar;
+        try (java.util.stream.Stream<Path> found = Files.walk(dir.resolve("target"))) {
+            jar = found.filter(p -> p.toString().endsWith(".jar")).findFirst().orElse(null);
+        }
+        Assertions.assertNotNull(jar, "the module jar");
+        try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar.toFile())) {
+            Assertions.assertNotNull(jf.getJarEntry("net/hl/lang/HDefaults.class"), "runtime classes are in the jar");
+            
+        }
+        Process p = new ProcessBuilder(System.getProperty("java.home") + "/bin/java", "-jar", jar.toString())
+                .redirectErrorStream(true).start();
+        String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        Assertions.assertEquals(0, p.waitFor(), output);
+        Assertions.assertTrue(output.contains("standalone 4"), output);
+    }
+
+    @Test
     public void repeatedBuildsProduceTheSameJarBytes() throws Exception {
         Path dir = Files.createTempDirectory("hl-repro");
         Assertions.assertEquals(0, hl(dir, "new", "com.example:repro#1.0").code);
