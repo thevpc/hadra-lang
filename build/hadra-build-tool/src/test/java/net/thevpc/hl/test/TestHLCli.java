@@ -351,6 +351,9 @@ public class TestHLCli {
                 + "def import java.util.*;\ndef syntax query;\n");
         Path src = dir.resolve("src/main/hl/idx/Main.hl");
         Files.createDirectories(src.getParent());
+        Path internal = dir.resolve("src/main/hl/internal/Secret.hl");
+        Files.createDirectories(internal.getParent());
+        Files.writeString(internal, "@private def package internal;\ntype Secret();\n");
         Files.writeString(src, "@dialect prelude;\ndef package idx;\n"
                 + "@immutable type Money(Int cents) {\n"
                 + "  fun Money plus(Money o) -> Money(cents + o.cents);\n"
@@ -371,6 +374,7 @@ public class TestHLCli {
         }
         Assertions.assertTrue(indexJson.contains("\"imports\": [\"java.util.*\"]"), indexJson);
         Assertions.assertTrue(indexJson.contains("\"syntax\": [\"query\"]"), indexJson);
+        Assertions.assertTrue(indexJson.contains("\"privatePackages\": [\"internal\"]"), indexJson);
         Assertions.assertTrue(indexJson.contains("\"superTypes\": ["), indexJson);
         Assertions.assertTrue(indexJson.contains("\"kind\": \"method\", \"owner\": \"idx.Money\", \"name\": \"plus\""), indexJson);
         Assertions.assertTrue(indexJson.contains("\"name\": \"zero\"") && indexJson.contains("\"static\""), indexJson);

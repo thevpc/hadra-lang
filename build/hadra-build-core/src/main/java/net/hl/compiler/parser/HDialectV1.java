@@ -647,6 +647,7 @@ public final class HDialectV1 {
         nullSafety(toks, headerEnd, text);
         lowercasePrimitives(toks, headerEnd, text);
         cStyleArrayDeclarators(toks, headerEnd, text);
+        privatePackageDirectives(toks, headerEnd, edits);
         receiverLambdas(toks, headerEnd, text, edits);
         quantifierGlyphs(toks, headerEnd, edits);
         forExpressionLastExpression(toks, headerEnd, edits);
@@ -4180,6 +4181,29 @@ public final class HDialectV1 {
             }
             edit(edits, first.start, first.start, "yield ");
             edit(edits, toks.get(last).end, toks.get(last).end, ";");
+        }
+    }
+
+    /** `@private def package p;`: keep a marker comment and a normal package declaration for the parser */
+    private static void privatePackageDirectives(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 0; i + 2 < toks.size(); i++) {
+            Tok at = toks.get(i);
+            if (!at.text.equals("@") || !toks.get(i + 1).word || !toks.get(i + 1).text.equals("private")) {
+                continue;
+            }
+            int pkg = i + 2;
+            if (pkg < toks.size() && toks.get(pkg).word && toks.get(pkg).text.equals("def")) {
+                pkg++;
+            }
+            if (pkg >= toks.size() || !toks.get(pkg).word || !toks.get(pkg).text.equals("package")) {
+                continue;
+            }
+            int removeTo = pkg - 1;
+            if (removeTo < i + 1) {
+                removeTo = i + 1;
+            }
+            edit(edits, at.start, toks.get(removeTo).end, "/*@privatePackage*/");
+            i = pkg;
         }
     }
 

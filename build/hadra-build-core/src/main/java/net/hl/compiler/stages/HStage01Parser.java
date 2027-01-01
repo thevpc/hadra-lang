@@ -199,6 +199,16 @@ public class HStage01Parser extends AbstractHStage {
         project.getUserProperties().put("hl.module.blocks", blocks);
         project.getUserProperties().put("hl.module.files", files);
         project.getUserProperties().put("hl.module.rawTexts", rawTexts);
+        java.util.Set<String> privatePackages = new java.util.LinkedHashSet<>();
+        java.util.regex.Matcher pm = java.util.regex.Pattern
+                .compile("(?m)@private\\s+def\\s+package\\s+([A-Za-z_][\\w.]*)").matcher("");
+        for (String text : rawTexts) {
+            pm.reset(text == null ? "" : text);
+            while (pm.find()) {
+                privatePackages.add(pm.group(1));
+            }
+        }
+        project.getUserProperties().put("hl.privatePackages", new ArrayList<>(privatePackages));
     }
 
     /** templates (`class Vec<T, \\G, int N>`) are expanded on the text, before parsing: see {@link HTemplateExpander} */

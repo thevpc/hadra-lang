@@ -168,6 +168,18 @@ public class HStage10JavaCompiler extends AbstractHStage {
             j.append("}");
         }
         j.append("],\n");
+        j.append("  \"privatePackages\": [");
+        Object rawPrivate = project.getUserProperties().get("hl.privatePackages");
+        if (rawPrivate instanceof List) {
+            List<String> priv = (List<String>) rawPrivate;
+            for (int k = 0; k < priv.size(); k++) {
+                if (k > 0) {
+                    j.append(", ");
+                }
+                j.append("\"").append(json(priv.get(k))).append("\"");
+            }
+        }
+        j.append("],\n");
         j.append("  \"dependencies\": [");
         first = true;
         for (net.hl.compiler.module.HModuleBlock.Merged m : deps) {
@@ -501,6 +513,17 @@ public class HStage10JavaCompiler extends AbstractHStage {
                     .append("\", \"type\": \"").append(json(f.getType())).append("\"");
             appendStringArray(j, "annotations", annotationNames(f.getAnnotations()).toArray(new String[0]));
             j.append("}");
+        }
+        j.append("],\n  \"privatePackages\": [");
+        Object rawPrivate = project.getUserProperties().get("hl.privatePackages");
+        if (rawPrivate instanceof List) {
+            List<String> priv = (List<String>) rawPrivate;
+            for (int k = 0; k < priv.size(); k++) {
+                if (k > 0) {
+                    j.append(", ");
+                }
+                j.append("\"").append(json(priv.get(k))).append("\"");
+            }
         }
         j.append("],\n  \"environment\": [");
         for (int i = 0; i < env.size(); i++) {
