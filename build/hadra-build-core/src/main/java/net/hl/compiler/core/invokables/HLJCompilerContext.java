@@ -3066,10 +3066,65 @@ public class HLJCompilerContext extends JCompilerContextImpl {
 //        return null;
 //    }
 
+    private String rawSourceOf(String sourceName) {
+        if (sourceName == null) {
+            return null;
+        }
+        Object v = project.getUserProperties().get("hl.source.rawByName");
+        if (v instanceof java.util.Map) {
+            Object raw = ((java.util.Map<?, ?>) v).get(sourceName);
+            if (raw != null) {
+                return String.valueOf(raw);
+            }
+        }
+        for (JCompilationUnit cu : project.getCompilationUnits()) {
+            if (cu.getSource() != null && sourceName.equals(cu.getSource().name())) {
+                return cu.getSource().text();
+            }
+        }
+        return null;
+    }
+
+    private static String sourcePackage(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)^\\s*(?:def\\s+)?package\\s+([A-Za-z_$][\\w$.]*)\\s*;").matcher(raw);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /** factories and implicit conversions are in scope in their own file/package or when their package is imported (SPEC §13.6) */
+    private boolean factoryVisible(JMethod m) {
+        if (m == null) {
+            return false;
+        }
+        String source = m.getSourceName();
+        String current = getCompilationUnit() == null || getCompilationUnit().getSource() == null ? null
+                : getCompilationUnit().getSource().name();
+        if (source == null || current == null || source.equals(current)) {
+            return true;
+        }
+        String rawFrom = rawSourceOf(source);
+        String rawCurrent = rawSourceOf(current);
+        String fromPkg = sourcePackage(rawFrom);
+        String curPkg = sourcePackage(rawCurrent);
+        if (fromPkg.equals(curPkg)) {
+            return true;
+        }
+        if (!fromPkg.isEmpty() && rawCurrent != null) {
+            String imp = "import\\s+" + java.util.regex.Pattern.quote(fromPkg) + "\\."
+                    + (rawCurrent.contains("import " + fromPkg + ".*") ? ".*" : "[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*;");
+            if (java.util.regex.Pattern.compile("(?m)^\\s*import\\s+" + java.util.regex.Pattern.quote(fromPkg) + "\\.[^;]*;").matcher(rawCurrent).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** a factory function (`newApple` / `implicitNewApple`), including one declared in the current file's module class */
     private JInvokable findFactoryFunction(String name, JTypePattern[] args, JToken location) {
         JInvokable f = lookupFunctionMatch(JOnError.NULL, name, HFunctionType.NORMAL, args, location);
-        if (f != null) {
+        if (f != null && (!(f instanceof JMethod) || factoryVisible((JMethod) f))) {
             return f;
         }
         if (project.getMetaPackageType() != null) {
@@ -3077,7 +3132,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             if (metaClass != null) {
                 Set<JInvokable> acceptable = new LinkedHashSet<>();
                 for (JMethod jm : metaClass.getDeclaredMethods(new String[]{name}, args == null ? 0 : args.length, true)) {
-                    if (isVisible(jm)) {
+                    if (isVisible(jm) && factoryVisible(jm)) {
                         acceptable.add(jm);
                     }
                 }
@@ -3283,7 +3338,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             JType metaClass = getContext().types().forNameOrNull(project.getMetaPackageType().getFullName());
             if (metaClass != null) {
                 for (JMethod x : metaClass.getDeclaredMethods(true)) {
-                    if (isVisible(x) && x.getName().startsWith("implicitNew")
+                    if (isVisible(x) && x.getName().startsWith("implicitNew") && factoryVisible(x)
                             && x.getSignature().argsCount() == 1 && !x.getSignature().isVarArgs()
                             && !x.getReturnType().getName().equals("void")
                             && x.getReturnType() != null

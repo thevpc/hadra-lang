@@ -185,7 +185,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     factory's static method (`Apple(5)`, `take(5)`), and `@implicit fun this(...)`
     conversion constructors work — **done** basic behavior, covered by
     `dialectV1FactoryAndImplicitDeclarationsWork`, with explicit `Type.of(...)`
-    factory calls; import-scoped factory activation, specificity/ambiguity
+    factory calls; factories and implicit conversions activate only in their own
+    file/package or when their package is imported; specificity/ambiguity
     diagnostics and no-chain enforcement remain
   - resolution phases, specificity, ambiguity diagnostics, no chains
   - openness declarations, adaptation cost classes and compiler report
@@ -496,6 +497,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - syntax forms enforce depth, application and expansion-size limits with `HL-E-SYNTAX-LIMIT`.
 - Explicit factory call batch:
   - `Type.of(args)` resolves to the declared `@factory`/`@implicit` factory function.
+- Import-scoped factory batch:
+  - factories/implicit conversions honor file/package/import scope.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

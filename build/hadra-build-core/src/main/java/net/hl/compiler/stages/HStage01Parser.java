@@ -199,6 +199,11 @@ public class HStage01Parser extends AbstractHStage {
         project.getUserProperties().put("hl.module.blocks", blocks);
         project.getUserProperties().put("hl.module.files", files);
         project.getUserProperties().put("hl.module.rawTexts", rawTexts);
+        java.util.Map<String, String> rawByName = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < files.size(); i++) {
+            rawByName.put(files.get(i), rawTexts.get(i));
+        }
+        project.getUserProperties().put("hl.source.rawByName", rawByName);
         java.util.Set<String> privatePackages = new java.util.LinkedHashSet<>();
         java.util.regex.Matcher pm = java.util.regex.Pattern
                 .compile("(?m)@private\\s+def\\s+package\\s+([A-Za-z_][\\w.]*)").matcher("");

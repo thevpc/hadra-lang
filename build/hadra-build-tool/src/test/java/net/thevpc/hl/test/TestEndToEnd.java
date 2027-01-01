@@ -1435,6 +1435,18 @@ public class TestEndToEnd {
         expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nprintln(Apple.of(4));\n", "Apple(8)\n");
         expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nfun void main() { Apple a = 5; println(a); }\n", "Apple(10)\n");
         expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nfun Int take(Apple a) -> a.size;\nprintln(take(5));\n", "10\n");
+        RunHelper.Result hidden = RunHelper.runSources(
+                "@dialect prelude;\ndef package lib;\ntype Apple(Int size) { fun String toString() -> \"Apple(\" + size + \")\"; }\n",
+                "@dialect prelude;\ndef package ext;\nimport lib.Apple;\ntype Ext();\n@factory fun Apple of(Int size) -> Apple(size * 2);\n",
+                "@dialect prelude;\ndef package app;\nimport lib.Apple;\nprintln(Apple(3));\n");
+        Assertions.assertTrue(hidden.ok(), hidden.toString());
+        Assertions.assertEquals("Apple(3)\n", hidden.stdout, hidden.toString());
+        RunHelper.Result imported = RunHelper.runSources(
+                "@dialect prelude;\ndef package lib;\ntype Apple(Int size) { fun String toString() -> \"Apple(\" + size + \")\"; }\n",
+                "@dialect prelude;\ndef package ext;\nimport lib.Apple;\ntype Ext();\n@factory fun Apple of(Int size) -> Apple(size * 2);\n",
+                "@dialect prelude;\ndef package app;\nimport lib.Apple;\nimport ext.*;\nprintln(Apple(3));\n");
+        Assertions.assertTrue(imported.ok(), imported.toString());
+        Assertions.assertEquals("Apple(6)\n", imported.stdout, imported.toString());
         String ctor = "@dialect prelude;\ntype Apple(Int size) {\n"
                 + "  @implicit fun this(String s) -> this(Integer.parseInt(s));\n"
                 + "  fun String toString() -> \"Apple(\" + size + \")\";\n"
