@@ -202,7 +202,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     written; module prop `hl.selfContained = "true"` bundles the `net.hl.lang`
     runtime so `java -jar` runs standalone (covered by
     `selfContainedModuleJarIncludesRuntimeAndRunsStandalone`); opt-in
-    `module-info` and `@private def package` JPMS exports remain
+    opt-in JPMS `module-info.class` generation is enabled by module prop
+    `hl.jpms = "true"`: all non-private project packages are exported
+    (covered by `jpmsModuleInfoIsGeneratedWhenEnabled`)
   - sources/javadoc jars for publish — **done** via the generated pom's
     `maven-source-plugin`/`maven-javadoc-plugin`, covered by
     `aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository`
@@ -409,6 +411,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Private package metadata batch:
   - `@private def package` declarations are parsed and listed in module/index metadata,
     and cross-module imports of those packages are rejected.
+- JPMS batch:
+  - `hl.jpms = "true"` generates a `module-info.class` exporting non-private packages.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

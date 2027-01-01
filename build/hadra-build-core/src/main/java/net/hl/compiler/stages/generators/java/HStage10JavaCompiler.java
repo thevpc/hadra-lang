@@ -627,6 +627,55 @@ public class HStage10JavaCompiler extends AbstractHStage {
         for (String javaFile : jn.getJavaFiles()) {
             compilationUnits.add(new SimpleJavaFileObjectImpl(new File(javaFile).toURI(), JavaFileObject.Kind.SOURCE));
         }
+        String jpmsModuleName = null;
+        String jpmsSource = null;
+        if (isModulePropEnabled(project, "hl.jpms")) {
+            jpmsModuleName = automaticModuleName(project);
+            if (jpmsModuleName == null) {
+                JModuleId mid = JModuleId.valueOf(project.getIndexedProject().getModuleId());
+                String raw = (mid.getGroupId() == null || mid.getGroupId().isEmpty() ? "" : mid.getGroupId() + ".") + mid.getArtifactId();
+                jpmsModuleName = raw.replaceAll("[^A-Za-z0-9_.]", "_");
+            }
+            java.util.Set<String> privatePackages = new java.util.HashSet<>();
+            Object rawPrivate = project.getUserProperties().get("hl.privatePackages");
+            if (rawPrivate instanceof List) {
+                for (Object o : (List<?>) rawPrivate) {
+                    if (o != null) {
+                        privatePackages.add(String.valueOf(o));
+                    }
+                }
+            }
+            java.util.Set<String> exportPackages = new java.util.TreeSet<>();
+            for (String javaFile : jn.getJavaFiles()) {
+                try {
+                    for (String line : Files.readAllLines(Paths.get(javaFile), java.nio.charset.StandardCharsets.UTF_8)) {
+                        String trimmed = line.trim();
+                        if (trimmed.startsWith("package ") && trimmed.endsWith(";")) {
+                            String pkg = trimmed.substring("package ".length(), trimmed.length() - 1).trim();
+                            if (!pkg.isEmpty() && !privatePackages.contains(pkg)) {
+                                exportPackages.add(pkg);
+                            }
+                            break;
+                        }
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+            StringBuilder ms = new StringBuilder();
+            ms.append("module ").append(jpmsModuleName).append(" {\n");
+            for (String pkg : exportPackages) {
+                ms.append("  exports ").append(pkg).append(";\n");
+            }
+            ms.append("}\n");
+            jpmsSource = ms.toString();
+            final String moduleText = jpmsSource;
+            compilationUnits.add(new SimpleJavaFileObject(URI.create("string:///module-info.java"), JavaFileObject.Kind.SOURCE) {
+                @Override
+                public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+                    return moduleText;
+                }
+            });
+        }
         classesFolder.mkdirs();
         DepIdAndFile[] dependencyFiles = project.getIndexedProject().getDependencies();
         List<String> joptions = new ArrayList<>();
@@ -636,6 +685,10 @@ public class HStage10JavaCompiler extends AbstractHStage {
         joptions.add(String.join(File.pathSeparator, cpItems));
         joptions.add("-d");
         joptions.add(classesFolder.getPath());
+        if (jpmsModuleName != null) {
+            joptions.add("--add-reads");
+            joptions.add(jpmsModuleName + "=ALL-UNNAMED");
+        }
 
         JModuleId m = JModuleId.valueOf(project.getIndexedProject().getModuleId());
         String jarName = (NBlankable.isBlank(m.getGroupId()) ? "" : (m.getGroupId() + "-"))
@@ -744,6 +797,21 @@ public class HStage10JavaCompiler extends AbstractHStage {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean isModulePropEnabled(HProject project, String prop) {
+        Object rawBlocks = project.getUserProperties().get("hl.module.blocks");
+        if (!(rawBlocks instanceof List)) {
+            return false;
+        }
+        for (net.hl.compiler.module.HModuleBlock b : (List<net.hl.compiler.module.HModuleBlock>) rawBlocks) {
+            if (b != null && b.props.containsKey(prop)) {
+                String v = b.props.get(prop);
+                return v != null && (v.equals("true") || v.equals("yes") || v.isEmpty());
+            }
+        }
+        return false;
     }
 
     @SuppressWarnings("unchecked")

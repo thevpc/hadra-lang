@@ -165,6 +165,37 @@ public class TestHLCli {
     }
 
     @Test
+    public void jpmsModuleInfoIsGeneratedWhenEnabled() throws Exception {
+        Path dir = Files.createTempDirectory("hl-jpms");
+        Files.writeString(dir.resolve("module.hl"), "def module \"com.example:jpms#1.0\" {\n"
+                + "  props { hl.jpms = \"true\" }\n}\n");
+        Path src = dir.resolve("src/main/hl/app/Main.hl");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "@dialect prelude;\ndef package app;\n"
+                + "fun void main(String[] args) { println(\"jpms ok\"); }\n");
+        Path internal = dir.resolve("src/main/hl/internal/Secret.hl");
+        Files.createDirectories(internal.getParent());
+        Files.writeString(internal, "@private def package internal;\ntype Secret();\n");
+        Out build = hl(dir, "build");
+        Assertions.assertEquals(0, build.code, build.err + build.out);
+        Path jar;
+        try (java.util.stream.Stream<Path> found = Files.walk(dir.resolve("target"))) {
+            jar = found.filter(p -> p.toString().endsWith(".jar")).findFirst().orElse(null);
+        }
+        Assertions.assertNotNull(jar, "the module jar");
+        byte[] moduleInfoBytes;
+        try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar.toFile())) {
+            java.util.jar.JarEntry moduleInfo = jf.getJarEntry("module-info.class");
+            Assertions.assertNotNull(moduleInfo, "module-info.class is in the jar");
+            moduleInfoBytes = jf.getInputStream(moduleInfo).readAllBytes();
+        }
+        String moduleInfoText = new String(moduleInfoBytes, StandardCharsets.ISO_8859_1);
+        Assertions.assertTrue(moduleInfoText.contains("com.example.jpms"), moduleInfoText);
+        Assertions.assertTrue(moduleInfoText.contains("com/example"), moduleInfoText);
+        Assertions.assertFalse(moduleInfoText.contains("internal"), moduleInfoText);
+    }
+
+    @Test
     public void selfContainedModuleJarIncludesRuntimeAndRunsStandalone() throws Exception {
         Path dir = Files.createTempDirectory("hl-standalone");
         Files.writeString(dir.resolve("module.hl"), "def module \"com.example:standalone#1.0\" {\n"
