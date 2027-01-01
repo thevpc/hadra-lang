@@ -104,6 +104,7 @@ public class HStage01Parser extends AbstractHStage {
     public static List<String> preprocessSourceTexts(List<String> rawTexts,
                                                      List<net.hl.compiler.parser.HDialectV1.MappedText> dialectMappings,
                                                      boolean forceV1) {
+        net.hl.compiler.parser.HDialectV1.clearWarnings();
         // the dialect is decided on the texts as written (`def package` marks a file, the normalised `package` does not)
         boolean v1 = forceV1;
         for (String raw : rawTexts) {
@@ -180,6 +181,10 @@ public class HStage01Parser extends AbstractHStage {
         List<String> expanded;
         try {
             expanded = preprocessSourceTexts(rawTexts, null);
+            for (String warning : net.hl.compiler.parser.HDialectV1.drainWarnings()) {
+                String message = warning.startsWith("HL-W-NULL: ") ? warning.substring("HL-W-NULL: ".length()) : warning;
+                project.log().jwarn("HL-W-NULL", null, null, message);
+            }
         } catch (IllegalStateException ex) {
             project.log().jerror("X410", null, null, ex.getMessage());
             return items;

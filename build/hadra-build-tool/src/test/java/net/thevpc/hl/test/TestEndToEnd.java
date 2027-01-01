@@ -838,16 +838,31 @@ public class TestEndToEnd {
             Assertions.assertFalse(r.ok(), bad);
             Assertions.assertTrue(r.errors.contains("HL-E-NULL"), r.errors);
         }
-        expect("@dialect prelude;\nvar String b = \"x\";\nb = null;\nprintln(1);", "1\n");// no directive, no check
+        expect("@dialect prelude;\nvar String b = \"x\";\nb = null;\nprintln(1);", "1\n");// no directive: warn, not an error
+        RunHelper.Result warn = RunHelper.run("@dialect prelude;\n@nullsafety warn;\nvar String b = null;\nprintln(1);");
+        Assertions.assertTrue(warn.ok(), warn.toString());
+        Assertions.assertTrue(warn.errors.contains("HL-W-NULL"), warn.errors);
+
+        String module = "def module \"g:m#1\" {\n  props { hl.nullsafety = \"on\" }\n}\n";
+        RunHelper.Result moduleBad = RunHelper.runSources(module, "@dialect prelude;\nvar String b = null;\nprintln(1);\n");
+        Assertions.assertFalse(moduleBad.ok(), moduleBad.toString());
+        Assertions.assertTrue(moduleBad.errors.contains("HL-E-NULL"), moduleBad.errors);
+        expectSources("1\n", module, "@dialect prelude;\n@nullsafety off;\nvar String b = null;\nprintln(b == null ? 1 : 0);\n");
     }
 
     @Test
     public void dialectV1NullSafetyRefusesDereferenceBeforeATest() {
         String head = "@dialect prelude;\n@nullsafety on;\n";
         expect(head + "var String? a = \"xy\";\nif (a != null) { println(a.length()); }\nprintln(a?.length());", "2\n2\n");
+        expect(head + "var String? t = null;\nif (t == null) { println(\"none\"); } else { println(t.length()); }", "none\n");
+        expect(head + "fun Int f(String? s) { if (s == null) return 0; return s.length(); }\nprintln(f(\"abc\"));", "3\n");
+        expect(head + "fun Int f(String? s) { if (null != s) return s.length(); return 0; }\nprintln(f(\"ab\"));", "2\n");
         RunHelper.Result r = RunHelper.run(head + "var String? a = \"xy\";\nprintln(a.length());");
         Assertions.assertFalse(r.ok(), r.toString());
         Assertions.assertTrue(r.errors.contains("HL-E-NULL") && r.errors.contains("may be null"), r.errors);
+        r = RunHelper.run(head + "var String? a = \"xy\";\nif (a != null) { println(a.length()); }\nprintln(a.length());");
+        Assertions.assertFalse(r.ok(), "the test only guards its own branch: " + r);
+        Assertions.assertTrue(r.errors.contains("HL-E-NULL"), r.errors);
     }
 
     @Test

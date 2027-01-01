@@ -3872,6 +3872,18 @@ public final class HDialectV1 {
     /** module-wide `hl.nullsafety` default from `def module { props { … } }` (file `@nullsafety` wins) */
     private static final ThreadLocal<String> PROJECT_NULLSAFETY = new ThreadLocal<>();
     private static final ThreadLocal<String> PROJECT_LOCALE = new ThreadLocal<>();
+    private static final ThreadLocal<List<String>> NULL_WARNINGS = ThreadLocal.withInitial(ArrayList::new);
+
+    /** warnings collected while preprocessing (the compiler logs them after the rewrite) */
+    public static List<String> drainWarnings() {
+        List<String> out = new ArrayList<>(NULL_WARNINGS.get());
+        NULL_WARNINGS.get().clear();
+        return out;
+    }
+
+    public static void clearWarnings() {
+        NULL_WARNINGS.get().clear();
+    }
 
     private static Map<String, String> collectAliases(List<String> rawTexts) {
         Map<String, String> out = new HashMap<>();
@@ -4151,6 +4163,7 @@ public final class HDialectV1 {
         PROJECT_ALIASES.remove();
         PACKAGE_IMPORTS.remove();
         GENERICS.remove();
+        PROJECT_NULLSAFETY.remove();
         PROJECT_LOCALE.remove();
     }
 
@@ -4579,13 +4592,19 @@ public final class HDialectV1 {
     }
 
     private static void nullSafety(List<Tok> toks, int headerEnd, String text) {
-        boolean on = false;
+        String mode = PROJECT_NULLSAFETY.get();// module default: off|warn|on
         for (int i = 0; i + 3 < toks.size(); i++) {
-            if (toks.get(i).text.equals("@") && toks.get(i + 1).text.equals("nullsafety") && toks.get(i + 2).text.equals("on")) {
-                on = true;
+            if (toks.get(i).text.equals("@") && toks.get(i + 1).text.equals("nullsafety") && i + 2 < toks.size()) {
+                String m = toks.get(i + 2).text;
+                if (m.equals("on") || m.equals("off") || m.equals("warn")) {
+                    mode = m;// the file directive overrides the module prop
+                }
             }
         }
-        if (!on) {
+        if (mode == null || mode.isEmpty()) {
+            mode = "warn";// D7.4: the default is warn; the directive/prop can set off or on
+        }
+        if ("off".equals(mode)) {
             return;
         }
         Map<String, List<Boolean>> declared = new HashMap<>();// name -> nullable flags of its declarations
@@ -4621,7 +4640,7 @@ public final class HDialectV1 {
             boolean nullable = type.trim().endsWith("?");
             declared.computeIfAbsent(toks.get(nameIdx).text, n -> new ArrayList<>()).add(nullable);
             if (toks.get(k + 1).text.equals("null") && !nullable && toks.get(k).start >= headerEnd) {
-                throw new IllegalStateException("HL-E-NULL: `" + toks.get(nameIdx).text + "` is declared " + type.trim() + ", which does not accept null; write "
+                nullViolation(mode, "HL-E-NULL: `" + toks.get(nameIdx).text + "` is declared " + type.trim() + ", which does not accept null; write "
                         + type.trim() + "? to allow it");
             }
         }
@@ -4640,7 +4659,7 @@ public final class HDialectV1 {
                         isInit |= toks.get(q).word && !toks.get(q).text.equals("this");
                     }
                     if (!isInit) {
-                        throw new IllegalStateException("HL-E-NULL: `" + toks.get(k - 1).text + "` does not accept null: its declared type is not nullable");
+                        nullViolation(mode, "HL-E-NULL: `" + toks.get(k - 1).text + "` does not accept null: its declared type is not nullable");
                     }
                 }
             }
@@ -4662,7 +4681,7 @@ public final class HDialectV1 {
                 continue;// declared more than once: which one a use refers to is not known from the text
             }
             int d = e.getValue().get(0);
-            boolean guarded = false;
+            List<int[]> guards = nullableGuardRanges(toks, e.getKey());
             for (int q = d + 1; q + 2 < toks.size(); q++) {
                 Tok t = toks.get(q);
                 if (!t.word || !t.text.equals(e.getKey())) {
@@ -4670,14 +4689,17 @@ public final class HDialectV1 {
                 }
                 Tok pv = toks.get(q - 1);
                 Tok nx = toks.get(q + 1);
-                if (nx.text.equals("=") || nx.text.equals("!") || pv.text.equals("=") || pv.text.equals("!") || nx.text.equals("is") && nx.word
-                        || nx.text.equals("?") && toks.get(q + 2).text.equals("?")) {
-                    if (testIsOnlyNullBranch(toks, q)) {
-                        continue;// `if (x == null) { log(); }`: nothing leaves, so x is still unknown after it
+                if (nx.text.equals(".") && !pv.text.equals(".") && !toks.get(q + 2).text.equals(".") && t.start >= headerEnd) {
+                    boolean guarded = false;
+                    for (int[] g : guards) {
+                        if (q >= g[0] && q <= g[1] && !assignedBetween(toks, e.getKey(), g[0], q)) {
+                            guarded = true;
+                            break;
+                        }
                     }
-                    guarded = true;
-                } else if (nx.text.equals(".") && !pv.text.equals(".") && !toks.get(q + 2).text.equals(".") && !guarded && t.start >= headerEnd) {
-                    throw new IllegalStateException("HL-E-NULL: `" + t.text + "` may be null here: test it first (`if (" + t.text + " != null)`) or use `" + t.text + "?.`");
+                    if (!guarded) {
+                        nullViolation(mode, "HL-E-NULL: `" + t.text + "` may be null here: test it first (`if (" + t.text + " != null)`) or use `" + t.text + "?.`");
+                    }
                 }
             }
         }
@@ -4724,11 +4746,228 @@ public final class HDialectV1 {
                 boolean isReturnNull = toks.get(q).text.equals("return") && toks.get(q + 1).text.equals("null");
                 boolean isArrowNull = toks.get(q).text.equals(">") && toks.get(q - 1).text.equals("-") && toks.get(q + 1).text.equals("null");
                 if (isReturnNull || isArrowNull) {
-                    throw new IllegalStateException("HL-E-NULL: `" + toks.get(open - 1).text + "` returns " + ret + ", which does not accept null; write "
+                    nullViolation(mode, "HL-E-NULL: `" + toks.get(open - 1).text + "` returns " + ret + ", which does not accept null; write "
                             + ret + "? to allow it");
                 }
             }
         }
+    }
+
+    private static void nullViolation(String mode, String message) {
+        if ("on".equals(mode)) {
+            throw new IllegalStateException(message);
+        }
+        if ("warn".equals(mode)) {
+            NULL_WARNINGS.get().add(message.startsWith("HL-E-NULL") ? "HL-W-NULL" + message.substring("HL-E-NULL".length()) : message);
+        }
+    }
+
+    /**
+     * The token ranges where an `if` test proves that `name` is non-null: the positive branch of `if (x != null)`
+     * (and the `else` branch of `if (x == null)`), the right-hand side of `x != null && x.member`, and — when the null
+     * branch leaves by `return`/`throw`/`break`/`continue` — the rest of the enclosing block. This is still a textual
+     * flow rule, but it no longer lets a test from one branch guard uses after the branch.
+     */
+    private static List<int[]> nullableGuardRanges(List<Tok> toks, String name) {
+        List<int[]> ranges = new ArrayList<>();
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            if (!toks.get(i).word || !toks.get(i).text.equals("if") || !toks.get(i + 1).text.equals("(")) {
+                continue;
+            }
+            int open = i + 1;
+            int close = matching(toks, open);
+            if (close < 0) {
+                continue;
+            }
+            int polarity = 0;// +1: condition says non-null; -1: condition says null
+            int testEnd = -1;
+            int depth = 0;
+            for (int q = open + 1; q < close; q++) {
+                String x = toks.get(q).text;
+                if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                    depth++;
+                } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                    depth--;
+                } else if (depth == 0 && toks.get(q).word && toks.get(q).text.equals(name)
+                        && (q == open + 1 || !toks.get(q - 1).text.equals("."))) {
+                    if (q + 1 < close && toks.get(q + 1).word && toks.get(q + 1).text.equals("is")) {
+                        polarity = 1;
+                        testEnd = q + 1;
+                    } else if (isWordOp(toks, q, "!", "=", "null")) {
+                        polarity = 1;
+                        testEnd = q + 3;
+                    } else if (isWordOp(toks, q, "=", "=", "null")) {
+                        polarity = -1;
+                        testEnd = q + 3;
+                    } else if (q >= 4 && toks.get(q - 3).word && toks.get(q - 3).text.equals("null")
+                            && isOp(toks, q - 2, "!", "=")) {
+                        polarity = 1;
+                        testEnd = q;
+                    } else if (q >= 4 && toks.get(q - 3).word && toks.get(q - 3).text.equals("null")
+                            && isOp(toks, q - 2, "=", "=")) {
+                        polarity = -1;
+                        testEnd = q;
+                    }
+                    if (polarity != 0) {
+                        break;
+                    }
+                } else if (depth == 0 && x.equals("!") && q + 1 < close && toks.get(q + 1).text.equals("(")) {
+                    // `if (!(x == null))`: read the inner test as positive
+                    int innerClose = matching(toks, q + 1);
+                    if (innerClose > 0) {
+                        for (int k = q + 2; k < innerClose; k++) {
+                            if (toks.get(k).word && toks.get(k).text.equals(name) && isWordOp(toks, k, "=", "=", "null")) {
+                                polarity = 1;
+                                testEnd = k + 3;
+                                break;
+                            }
+                        }
+                        if (polarity != 0) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if (polarity == 0) {
+                continue;
+            }
+            int thenStart = close + 1;
+            if (thenStart >= toks.size()) {
+                continue;
+            }
+            int thenEnd = statementRangeEnd(toks, thenStart);
+            if (thenEnd < thenStart) {
+                continue;
+            }
+            if (polarity > 0) {
+                ranges.add(new int[]{thenStart, thenEnd});
+                if (testEnd + 1 < close && !hasLogicalOr(toks, testEnd + 1, close)) {
+                    ranges.add(new int[]{testEnd + 1, close});// `x != null && x.length() > 0`
+                }
+            }
+            int afterThen = thenEnd + 1;
+            int elseStart = -1;
+            int elseEnd = -1;
+            if (afterThen < toks.size() && toks.get(afterThen).word && toks.get(afterThen).text.equals("else")) {
+                elseStart = afterThen + 1;
+                elseEnd = elseStart < toks.size() ? statementRangeEnd(toks, elseStart) : -1;
+                if (elseEnd < elseStart) {
+                    elseStart = -1;
+                }
+            }
+            if (polarity < 0 && elseStart >= 0) {
+                ranges.add(new int[]{elseStart, elseEnd});
+            }
+            if (polarity < 0 && exits(toks, thenStart, thenEnd)) {
+                int afterIf = elseStart >= 0 ? elseEnd + 1 : thenEnd + 1;
+                int enclosingEnd = enclosingBlockEnd(toks, i);
+                if (afterIf <= enclosingEnd) {
+                    ranges.add(new int[]{afterIf, enclosingEnd});
+                }
+            }
+        }
+        return ranges;
+    }
+
+    private static boolean isOp(List<Tok> toks, int idx, String a, String b) {
+        if (idx < 0 || idx + 1 >= toks.size()) {
+            return false;
+        }
+        if (toks.get(idx).text.equals(a + b)) {
+            return true;
+        }
+        return toks.get(idx).text.equals(a) && toks.get(idx + 1).text.equals(b);
+    }
+
+    private static boolean isWordOp(List<Tok> toks, int idx, String a, String b, String word) {
+        if (idx < 0 || idx + 3 >= toks.size()) {
+            return false;
+        }
+        int k = idx + 1;
+        if (toks.get(k).text.equals(a + b)) {
+            k++;
+        } else if (toks.get(k).text.equals(a) && k + 1 < toks.size() && toks.get(k + 1).text.equals(b)) {
+            k += 2;
+        } else {
+            return false;
+        }
+        return k < toks.size() && toks.get(k).word && toks.get(k).text.equals(word);
+    }
+
+    private static boolean hasLogicalOr(List<Tok> toks, int from, int to) {
+        for (int k = from; k < to; k++) {
+            if (toks.get(k).text.equals("||")) {
+                return true;
+            }
+            if (toks.get(k).text.equals("|") && k + 1 < to && toks.get(k + 1).text.equals("|")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int statementRangeEnd(List<Tok> toks, int start) {
+        if (start >= toks.size()) {
+            return -1;
+        }
+        if (toks.get(start).text.equals("{")) {
+            return matchingBrace(toks, start);
+        }
+        int depth = 0;
+        for (int k = start; k < toks.size(); k++) {
+            String x = toks.get(k).text;
+            if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                depth++;
+            } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                if (depth == 0) {
+                    return k - 1;
+                }
+                depth--;
+            } else if (depth == 0 && x.equals(";")) {
+                return k;
+            }
+        }
+        return toks.size() - 1;
+    }
+
+    private static boolean exits(List<Tok> toks, int from, int to) {
+        for (int k = from; k <= to && k < toks.size(); k++) {
+            Tok t = toks.get(k);
+            if (t.word && List.of("return", "throw", "break", "continue").contains(t.text)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int enclosingBlockEnd(List<Tok> toks, int at) {
+        int depth = 0;
+        for (int k = at - 1; k >= 0; k--) {
+            String x = toks.get(k).text;
+            if (x.equals("}")) {
+                depth++;
+            } else if (x.equals("{")) {
+                if (depth == 0) {
+                    int e = matchingBrace(toks, k);
+                    return e < 0 ? toks.size() - 1 : e;
+                }
+                depth--;
+            }
+        }
+        return toks.size() - 1;
+    }
+
+    private static boolean assignedBetween(List<Tok> toks, String name, int from, int to) {
+        for (int k = from; k + 1 <= to && k + 1 < toks.size(); k++) {
+            Tok t = toks.get(k);
+            if (t.word && t.text.equals(name) && !(k > 0 && toks.get(k - 1).text.equals("."))) {
+                Tok nx = toks.get(k + 1);
+                if (nx.text.equals("=") && !(k + 2 < toks.size() && toks.get(k + 2).text.equals("="))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** `fun (Int, String) f(…)`, `(Int, Int) p` as a parameter or `var`: the tuple type `Tuple<Integer,String>` */
