@@ -151,6 +151,12 @@ public class HStage01Parser extends AbstractHStage {
         return net.hl.compiler.parser.HContractChecker.report(texts);
     }
 
+    /** `hl check --contracts --format json`: roles, contracts, classes and role edges as JSON */
+    public static String contractReportJson(List<String> rawTexts) {
+        List<String> texts = preprocessForReport(rawTexts);
+        return net.hl.compiler.parser.HContractChecker.reportJson(texts);
+    }
+
     private static List<String> preprocessForReport(List<String> rawTexts) {
         boolean v1 = false;
         for (String raw : rawTexts) {

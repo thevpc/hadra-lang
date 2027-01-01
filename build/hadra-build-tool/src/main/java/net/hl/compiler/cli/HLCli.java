@@ -1183,7 +1183,11 @@ public final class HLCli {
             for (Path f : files) {
                 texts.add(new String(Files.readAllBytes(f), StandardCharsets.UTF_8));
             }
-            out.print(HStage01Parser.contractReport(texts));
+            if ("json".equals(format)) {
+                out.println(HStage01Parser.contractReportJson(texts));
+            } else {
+                out.print(HStage01Parser.contractReport(texts));
+            }
             return OK;
         }
         // the module blocks: the merge refuses conflicts and undefined properties

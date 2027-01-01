@@ -83,6 +83,74 @@ public final class HContractChecker {
         return sb.toString();
     }
 
+    /** machine-readable form of {@link #report(List)} for `hl check --contracts --format json` */
+    public static String reportJson(List<String> sources) {
+        HContractChecker c = new HContractChecker(sources);
+        c.read();
+        Map<String, Set<String>> edges = new TreeMap<>();
+        List<String> classes = new ArrayList<>();
+        for (Decl d : c.decls) {
+            List<String> roles = c.rolesOf(d);
+            List<String> uses = new ArrayList<>();
+            for (Decl used : c.usedBy(d)) {
+                uses.add(used.name);
+                for (String from : roles) {
+                    for (String to : c.rolesOf(used)) {
+                        edges.computeIfAbsent(from + " -> " + to, k -> new TreeSet<>()).add(d.name + " -> " + used.name);
+                    }
+                }
+            }
+            classes.add("{\"name\": \"" + jsonEsc(d.name) + "\", \"roles\": " + jsonStringList(roles)
+                    + ", \"uses\": " + jsonStringList(uses) + "}");
+        }
+        List<String> contracts = new ArrayList<>();
+        for (Map.Entry<String, String> e : c.contracts.entrySet()) {
+            contracts.add("{\"name\": \"" + jsonEsc(e.getKey()) + "\", \"rules\": \"" + jsonEsc(e.getValue()) + "\"}");
+        }
+        List<String> edgeJson = new ArrayList<>();
+        for (Map.Entry<String, Set<String>> e : edges.entrySet()) {
+            edgeJson.add("{\"from\": \"" + jsonEsc(e.getKey().substring(0, e.getKey().indexOf(" -> ")))
+                    + "\", \"to\": \"" + jsonEsc(e.getKey().substring(e.getKey().indexOf(" -> ") + 4))
+                    + "\", \"edges\": " + jsonStringList(new ArrayList<>(e.getValue())) + "}");
+        }
+        return "{\n  \"roles\": " + jsonStringList(new ArrayList<>(c.roles.keySet()))
+                + ",\n  \"contracts\": [" + String.join(", ", contracts) + "]"
+                + ",\n  \"classes\": [" + String.join(", ", classes) + "]"
+                + ",\n  \"edges\": [" + String.join(", ", edgeJson) + "]\n}";
+    }
+
+    private static String jsonStringList(List<String> values) {
+        List<String> out = new ArrayList<>();
+        for (String v : values) {
+            out.add("\"" + jsonEsc(v) + "\"");
+        }
+        return "[" + String.join(", ", out) + "]";
+    }
+
+    private static String jsonEsc(String s) {
+        if (s == null) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            switch (ch) {
+                case '"': b.append("\\\""); break;
+                case '\\': b.append("\\\\"); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                case '\t': b.append("\\t"); break;
+                default:
+                    if (ch < 0x20) {
+                        b.append(String.format("\\u%04x", (int) ch));
+                    } else {
+                        b.append(ch);
+                    }
+            }
+        }
+        return b.toString();
+    }
+
     /** @throws IllegalStateException with the first violation, naming the rule; nothing when the sources hold no contract */
     static void check(List<String> sources) {
         boolean any = false;

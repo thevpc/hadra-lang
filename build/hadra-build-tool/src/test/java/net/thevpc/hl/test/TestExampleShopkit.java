@@ -60,5 +60,8 @@ public class TestExampleShopkit {
         Assertions.assertTrue(report.contains("Customer") && report.contains("[Domain]"), report);
         Assertions.assertTrue(report.contains("Repo                             [Storage]"), report);
         Assertions.assertTrue(report.contains("Domain -> Plain"), report);
+        String json = net.hl.compiler.stages.HStage01Parser.contractReportJson(java.util.Collections.singletonList(source));
+        Assertions.assertTrue(json.contains("\"roles\": [\"Domain\"") && json.contains("\"name\": \"Repo\""), json);
+        Assertions.assertTrue(json.contains("\"from\": \"Domain\", \"to\": \"Plain\""), json);
     }
 }

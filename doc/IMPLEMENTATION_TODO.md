@@ -186,9 +186,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     blocks and the compiler dependency header, covered by
     `propsExpandInDependencyVersions` and
     `theBackendHeaderCarriesTheMergedDependencies`
-  - `--format json` output for `hl deps` and `hl check-maven` — **done**,
-    covered in `depsAndTheMavenSyncOfAModule`; `hl check --contracts` structural
-    edge cases remain
+  - `--format json` output for `hl deps`, `hl check-maven` and
+    `hl check --contracts` — **done**, covered in
+    `depsAndTheMavenSyncOfAModule` and `contractReportListsRolesAndEdges`
 - [ ] **Maven integration**:
   - `hadra-maven-plugin` goals parity with `hl build`/`hl test`
   - POM sync for repos, versions/BOM, info, maven block; drift diagnostics
@@ -347,5 +347,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - flat multi-binder `for` and nested value `for` results are explicitly covered.
 - Signing batch:
   - generated poms configure Maven GPG signing, skipped by default and enabled by `hl publish --sign`.
+- Contracts JSON batch:
+  - `hl check --contracts --format json` reports roles, contracts, classes and edges as JSON.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
