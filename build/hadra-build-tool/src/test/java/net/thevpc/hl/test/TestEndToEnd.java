@@ -1072,6 +1072,17 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void modifierPlacementIsValidated() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun void f() { @public var Int x = 1; }\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-MODIFIER"), r.errors);
+        r = RunHelper.run("@dialect prelude;\ntype T() { @abstract var Int x = 1; }\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-MODIFIER"), r.errors);
+        expect("@dialect prelude;\ntype T() { @private var Int x = 1; fun Int get() -> x; }\nprintln(T().get());", "1\n");
+    }
+
+    @Test
     public void dialectV1NullSafetyGuardsThisFieldAccesses() {
         String head = "@dialect prelude;\n@nullsafety on;\n";
         expect(head + "type Box(String? value) { fun Int len() { if (this.value != null) { return this.value.length(); } return 0; } }\n"

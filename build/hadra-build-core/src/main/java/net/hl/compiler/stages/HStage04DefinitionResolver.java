@@ -566,6 +566,15 @@ public class HStage04DefinitionResolver extends HStageType2 {
         String source = HSharedUtils.getSourceName(identifier);
         if (idec instanceof HNDeclareType) {
             identifier.setSyntacticType(HNDeclareIdentifier.SyntacticType.FIELD);
+            if (identifier.getParentNode() instanceof HNBlock) {
+                for (HNAnnotationCall a : identifier.getAnnotations()) {
+                    String mn = HNodeUtils.getModifierAnnotation(a);
+                    if ("abstract".equals(mn)) {
+                        compilerContext.getLog().jerror("HL-E-MODIFIER", "modifier", identifier.getStartToken(),
+                                "@abstract is not allowed on a field");
+                    }
+                }
+            }
             List<JField> fields = new ArrayList<>();
             boolean indexable = isIndexableType((HNDeclareType) idec, compilerContext);
             for (HNDeclareTokenIdentifier identifierToken : HNodeUtils.flatten(identifier.getIdentifierToken())) {
@@ -601,6 +610,16 @@ public class HStage04DefinitionResolver extends HStageType2 {
             }
 //            identifier.setFields(fields);
         } else {
+            if (identifier.getParentNode() instanceof HNBlock) {
+                for (HNAnnotationCall a : identifier.getAnnotations()) {
+                    String mn = HNodeUtils.getModifierAnnotation(a);
+                    if (mn != null && java.util.Arrays.asList("public", "private", "protected", "static", "abstract",
+                            "volatile", "transient", "native", "synchronized").contains(mn)) {
+                        compilerContext.getLog().jerror("HL-E-MODIFIER", "modifier", identifier.getStartToken(),
+                                "@" + mn + " is not allowed on a local variable");
+                    }
+                }
+            }
             for (HNDeclareTokenIdentifier identifierToken : HNodeUtils.flatten(identifier.getIdentifierToken())) {
                 checkAlreadyDeclaredLocalVar(identifierToken, identifier.getParentNode(), idec, compilerContext);
             }

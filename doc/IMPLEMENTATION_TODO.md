@@ -95,7 +95,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     missing/wrong signature and constructors, both legacy and v1; Java `@Override`
     checked too; covered by `overrideMustNameAnInheritedMethodAndIsCheckedInBothDialects`)
   - `@final` prevents overriding (`HL-E-FINAL-OVERRIDE`, covered by
-    `finalMethodCannotBeOverridden`); modifier placement validation remains
+    `finalMethodCannotBeOverridden`); modifier placement validation rejects
+    visibility/static/abstract modifiers on locals and `@abstract` on fields
+    with `HL-E-MODIFIER` (covered by `modifierPlacementIsValidated`)
   - `@export`/visibility semantics per SPEC §13.6 remain
   - `@value` inheritance rules: value types may extend only value types or
     interfaces, and identity types cannot extend value types (`HL-E-VALUE`) —
@@ -356,5 +358,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `sum(binder : domain; option = value) -> body` passes option values to the quantifier call.
 - Construct expression batch:
   - value-returning constructs work nested inside larger expressions.
+- Modifier placement batch:
+  - invalid modifiers on locals/fields are reported with `HL-E-MODIFIER`.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
