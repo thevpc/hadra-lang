@@ -218,6 +218,29 @@ public class TestHLCli {
     }
 
     @Test
+    public void templateDefinitionsArePackagedInTheModuleJar() throws Exception {
+        Path dir = Files.createTempDirectory("hl-tpljar");
+        Files.writeString(dir.resolve("module.hl"), "def module \"com.example:tpl#1.0\" { }\n");
+        Path src = dir.resolve("src/main/hl/app/Main.hl");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "@dialect prelude;\n@template type Box<\\T> { fun String tag() -> \"box\"; }\n"
+                + "type C();\nfun void main(String[] args) { println(Box<C>().tag()); }\n");
+        Out build = hl(dir, "build");
+        Assertions.assertEquals(0, build.code, build.err + build.out);
+        Path jar;
+        try (java.util.stream.Stream<Path> found = Files.walk(dir.resolve("target"))) {
+            jar = found.filter(p -> p.toString().endsWith(".jar")).findFirst().orElse(null);
+        }
+        Assertions.assertNotNull(jar);
+        try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar.toFile())) {
+            java.util.jar.JarEntry t = jf.getJarEntry("META-INF/hl/templates/Box.hl");
+            Assertions.assertNotNull(t, "the template definition is in the jar");
+            String text = new String(jf.getInputStream(t).readAllBytes(), StandardCharsets.UTF_8);
+            Assertions.assertTrue(text.contains("class Box") && text.contains("tag"), text);
+        }
+    }
+
+    @Test
     public void selfContainedModuleJarIncludesRuntimeAndRunsStandalone() throws Exception {
         Path dir = Files.createTempDirectory("hl-standalone");
         Files.writeString(dir.resolve("module.hl"), "def module \"com.example:standalone#1.0\" {\n"

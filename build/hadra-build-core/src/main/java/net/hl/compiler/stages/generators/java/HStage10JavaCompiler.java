@@ -95,6 +95,26 @@ public class HStage10JavaCompiler extends AbstractHStage {
         }
     }
 
+    /** library template definitions travel with the module jar (SPEC §8.1.9, DECISIONS §8) */
+    @SuppressWarnings("unchecked")
+    private static void writeTemplateMetadata(HProject project, File classesFolder) {
+        Object rawTexts = project.getUserProperties().get("hl.module.rawTexts");
+        if (!(rawTexts instanceof List)) {
+            return;
+        }
+        try {
+            for (Object raw : (List<Object>) rawTexts) {
+                for (String[] decl : net.hl.compiler.parser.HTemplateExpander.templateDeclarations(raw == null ? null : String.valueOf(raw))) {
+                    File file = new File(classesFolder, "META-INF/hl/templates/" + decl[0] + ".hl");
+                    file.getParentFile().mkdirs();
+                    Files.write(file.toPath(), (decl[1] + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        } catch (IOException | RuntimeException ex) {
+            project.log().jwarn("X000", null, null, "cannot write template metadata: " + ex);
+        }
+    }
+
     /**
      * `META-INF/hl/module.tson` and `target/sbom.json` (HL-MODULES-DESIGN §7): identity, resolved props, merged
      * dependencies and selected versions. Derived from the raw module headers captured before rewriting.
@@ -782,6 +802,7 @@ public class HStage10JavaCompiler extends AbstractHStage {
             NDescriptorWriter.of()
                     .print(desc, new File(classesFolder, "META-INF/" + NConstants.Files.DESCRIPTOR_FILE_NAME));
             writeEnvironment(project, classesFolder);
+            writeTemplateMetadata(project, classesFolder);
             writeModuleMetadata(project, classesFolder, options);
             writeIndexMetadata(project, classesFolder);
             jarFolder.mkdirs();

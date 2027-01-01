@@ -116,7 +116,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     requirements checked at template instantiation with `HL-E-TPL-CONCEPT`
     (covered by `dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation`);
     inherited structural members and richer constraint algebra remain
-  - template functions, specialisation and distribution metadata remain
+  - template definitions are packaged in module jars under
+    `META-INF/hl/templates/` (covered by `templateDefinitionsArePackagedInTheModuleJar`);
+    consuming templates from dependency jars and template functions/specialisation remain
   - expression uses and mixed erased/static parameter rules remain
 - [ ] **Annotations and declarations**:
   - `@override`/`@Override` semantic validation — **done** (`HL-E-NOT-OVERRIDE` for
@@ -483,6 +485,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `import p.@(types)` selector syntax lowers to package activation for HL and Java packages.
 - Implicit constructor batch:
   - `@implicit fun this(...)` conversion constructors are accepted and participate in assignments.
+- Template distribution batch:
+  - module jars package template definitions under `META-INF/hl/templates/`.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

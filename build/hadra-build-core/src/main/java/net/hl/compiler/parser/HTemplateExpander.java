@@ -325,6 +325,19 @@ public class HTemplateExpander {
         return out;
     }
 
+    /** `name`/source pairs of the templates a text declares, for packaging under `META-INF/hl/templates/` (the text is read as v1-normalized code) */
+    public static List<String[]> templateDeclarations(String source) {
+        List<String[]> out = new ArrayList<>();
+        if (source == null || !source.contains("@template")) {
+            return out;
+        }
+        String text = HDialectV1.normalize(source, true).text;
+        for (Template t : findTemplates(Collections.singletonList(text))) {
+            out.add(new String[]{t.name, text.substring(t.start, t.end)});
+        }
+        return out;
+    }
+
     public static boolean containsTemplate(String source) {
         return !findTemplates(Collections.singletonList(source)).isEmpty();
     }
