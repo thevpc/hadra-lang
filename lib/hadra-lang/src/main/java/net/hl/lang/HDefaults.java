@@ -148,6 +148,10 @@ public class HDefaults {
         return net.hl.lang.defaults.SteppedIntRange.count(range, count);
     }
 
+    /** `1..9 by 2`, `9..1 by -1` */
+    public static IntRange rangeBy(IntRange range, int step) {
+        return net.hl.lang.defaults.SteppedIntRange.by(range, step);
+    }
     /** `d"2026-12-23"` */
     public static java.time.LocalDate dateLiteral(String s) {
         return java.time.LocalDate.parse(s);

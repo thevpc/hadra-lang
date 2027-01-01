@@ -628,6 +628,27 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1RangeBySupportsDirectionAndPrecedence() {
+        expect("@dialect prelude;\nvar Int by = 4;\n"
+                + "for (i : 0..<12 by 3) { println(i); }\n"
+                + "for (i : 9..1 by -1) { println(i); }\n"
+                + "var Int n = 5;\nvar Int[] a = 0..n-1 by 2;\n"
+                + "println(java.util.Arrays.toString(a));\nprintln(by + 1);",
+                "0\n3\n6\n9\n9\n8\n7\n6\n5\n4\n3\n2\n1\n[0, 2, 4]\n5\n");
+        expect("@dialect prelude;\nvar Int c = 0;\nfor (i : 1..5 by -2) { c++; }\nfor (j : 5..1 by 2) { c++; }\nprintln(c);",
+                "0\n");
+        RunHelper.Result zero = RunHelper.run("@dialect prelude;\nvar Int s = 0;\nfor (i : 1..5 by 0) { s += i; }\nprintln(s);");
+        Assertions.assertFalse(zero.ok(), zero.toString());
+    }
+
+    @Test
+    public void quantifierDomainAcceptsByRanges() {
+        String v1 = "@dialect prelude;\nimport java.util.function.*;\n"
+                + "@quantifier fun Int sum(Iterable<Int> d, Function<Int,Int> f){ Int s=0; for (Int x : d) { s=s+f.apply(x); } return s; }\n";
+        expect(v1 + "println(sum(i : 0..9 by 2) -> i);\nprintln(sum(i : 5..1 by -1) -> i);", "20\n15\n");
+    }
+
+    @Test
     public void dialectV1TypePatternsGuardsAndSubjectlessSwitch() {
         expect("@dialect prelude;\nfun String f(Object o) {\n  return switch (o) { case is String s -> \"str \" + s; case is Integer n if n > 3 -> \"big \" + n; case is Integer n -> \"small \" + n; default -> \"other\"; };\n}\n"
                 + "println(f(\"a\")); println(f(9)); println(f(1)); println(f(2.5));\n"

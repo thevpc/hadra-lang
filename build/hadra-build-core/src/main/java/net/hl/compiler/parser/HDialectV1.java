@@ -2430,7 +2430,7 @@ public final class HDialectV1 {
                 continue;
             }
             Tok prev = k > 0 ? toks.get(k - 1) : null;
-            boolean afterOperand = prev != null && (prev.word && !java.util.Arrays.asList("return", "in", "is", "case", "if", "while", "else", "yield", "throw", "step", "count").contains(prev.text)
+            boolean afterOperand = prev != null && (prev.word && !java.util.Arrays.asList("return", "in", "is", "case", "if", "while", "else", "yield", "throw", "step", "count", "by").contains(prev.text)
                     || prev.text.equals(")") || prev.text.equals("]") || prev.text.equals("}") || prev.text.equals("!")
                     || prev.text.charAt(0) == '"' || prev.text.charAt(0) == '\'' || Character.isDigit(prev.text.charAt(0)));
             if (afterOperand) {
@@ -2773,7 +2773,7 @@ public final class HDialectV1 {
      * A `[` that follows an operand is an index and a `;` nested in parentheses, braces or inner brackets belongs to them.
      */
     private static void matrixLiterals(List<Tok> toks, int headerEnd, List<String[]> edits) {
-        List<String> notOperand = java.util.Arrays.asList("return", "in", "is", "case", "if", "while", "else", "yield", "throw", "step", "count");
+        List<String> notOperand = java.util.Arrays.asList("return", "in", "is", "case", "if", "while", "else", "yield", "throw", "step", "count", "by");
         for (int k = 0; k < toks.size(); k++) {
             Tok open = toks.get(k);
             if (!open.text.equals("[") || open.start < headerEnd) {
@@ -3464,13 +3464,13 @@ public final class HDialectV1 {
     }
 
     /**
-     * `a..b step n` and `a..b count n` (the words are operators only in infix position, so `step` stays a name elsewhere):
-     * `rangeStep(a..b, n)` / `rangeCount(a..b, n)`.
+     * `a..b step n`, `a..b count n` and `a..b by n` (the words are operators only in infix position, so they stay names elsewhere):
+     * `rangeStep(a..b, n)` / `rangeCount(a..b, n)` / `rangeBy(a..b, n)`.
      */
     private static void rangeModifiers(List<Tok> toks, int headerEnd, List<String[]> edits) {
         for (int k = 1; k + 1 < toks.size(); k++) {
             Tok t = toks.get(k);
-            if (t.start < headerEnd || !t.word || !(t.text.equals("step") || t.text.equals("count")) || toks.get(k - 1).text.equals(".")) {
+            if (t.start < headerEnd || !t.word || !(t.text.equals("step") || t.text.equals("count") || t.text.equals("by")) || toks.get(k - 1).text.equals(".")) {
                 continue;
             }
             Tok prev = toks.get(k - 1);
@@ -3520,7 +3520,8 @@ public final class HDialectV1 {
                     break;
                 }
             }
-            edit(edits, toks.get(start).start, toks.get(start).start, t.text.equals("step") ? "rangeStep(" : "rangeCount(");
+            edit(edits, toks.get(start).start, toks.get(start).start,
+                    t.text.equals("step") ? "rangeStep(" : t.text.equals("count") ? "rangeCount(" : "rangeBy(");
             edit(edits, t.start, t.end, ",");
             edit(edits, toks.get(end - 1).end, toks.get(end - 1).end, ")");
             k = end - 1;
