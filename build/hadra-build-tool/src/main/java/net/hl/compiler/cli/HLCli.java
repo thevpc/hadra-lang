@@ -564,7 +564,89 @@ public final class HLCli {
                 classpath.add(m.dir.resolve("target/hl/classes"));
             }
         }
+        if (code == OK) {
+            writeWorkspaceSbom();
+        }
         return code;
+    }
+
+    /** an aggregator root gets a merged CycloneDX SBOM of its modules and their dependencies (HL-MODULES-DESIGN §7) */
+    private void writeWorkspaceSbom() {
+        try {
+            Path rootDir = findRoot();
+            if (rootDir == null) {
+                return;
+            }
+            Path rootModule = rootDir.resolve("module.hl");
+            if (!Files.isRegularFile(rootModule)) {
+                return;
+            }
+            HModuleBlock rootBlock = readBlock(rootModule);
+            if (rootBlock == null || rootBlock.identity == null || rootBlock.modules.isEmpty()) {
+                return;
+            }
+            List<String> components = new ArrayList<>();
+            for (Module m : loadModules(rootDir)) {
+                if (m.isAggregator() || m.block == null || m.block.identity == null) {
+                    continue;
+                }
+                HModuleBlock.Coordinate c = m.block.identity;
+                StringBuilder comp = new StringBuilder();
+                comp.append("{\"type\": \"library\", \"group\": \"").append(jsonText(c.group))
+                        .append("\", \"name\": \"").append(jsonText(c.artifact)).append("\", \"version\": \"").append(jsonText(c.version == null ? "1.0" : c.version))
+                        .append("\", \"purl\": \"pkg:maven/").append(jsonText(c.group)).append("/").append(jsonText(c.artifact)).append("@")
+                        .append(jsonText(c.version == null ? "1.0" : c.version)).append("\", \"properties\": [{\"name\": \"hl:module\", \"value\": \"true\"}]}");
+                components.add(comp.toString());
+                Path moduleBom = m.dir.resolve("target/sbom.json");
+                if (Files.isRegularFile(moduleBom)) {
+                    String bom = Files.readString(moduleBom);
+                    String key = "\"components\": [";
+                    int at = bom.indexOf(key);
+                    int end = bom.lastIndexOf(']');
+                    if (at >= 0 && end > at + key.length()) {
+                        String inner = bom.substring(at + key.length(), end).trim();
+                        if (!inner.isEmpty()) {
+                            components.add(inner);
+                        }
+                    }
+                }
+            }
+            Path out = rootDir.resolve("target/sbom.json");
+            Files.createDirectories(out.getParent());
+            StringBuilder x = new StringBuilder();
+            x.append("{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.5\",\n  \"version\": 1,\n");
+            x.append("  \"metadata\": {\"component\": {\"type\": \"application\", \"group\": \"").append(jsonText(rootBlock.identity.group))
+                    .append("\", \"name\": \"").append(jsonText(rootBlock.identity.artifact)).append("\", \"version\": \"")
+                    .append(jsonText(rootBlock.identity.version == null ? "1.0" : rootBlock.identity.version)).append("\"}},\n");
+            x.append("  \"components\": [").append(String.join(", ", components)).append("]\n}\n");
+            Files.write(out, x.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException ex) {
+            if (!quiet) {
+                err.println("hl: cannot write the workspace SBOM: " + ex.getMessage());
+            }
+        }
+    }
+
+    private static String jsonText(String s) {
+        if (s == null) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') {
+                b.append('\\').append(c);
+            } else if (c == '\n') {
+                b.append("\\n");
+            } else if (c == '\r') {
+                b.append("\\r");
+            } else if (c == '\t') {
+                b.append("\\t");
+            } else {
+                b.append(c);
+            }
+        }
+        return b.toString();
     }
 
     private int compile(List<String> sources, boolean run, Module module, List<Path> extraClasspath) {

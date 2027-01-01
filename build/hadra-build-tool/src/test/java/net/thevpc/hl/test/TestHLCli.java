@@ -136,6 +136,11 @@ public class TestHLCli {
             Assertions.assertEquals(0, r.code, r.err + r.out);
             Assertions.assertTrue(r.out.contains("hello ws"), r.out);
             Assertions.assertTrue(r.out.indexOf("core") < r.out.indexOf("app") || r.out.contains("building core"), r.out);
+            Path rootBom = dir.resolve("target/sbom.json");
+            Assertions.assertTrue(Files.isRegularFile(rootBom), "the aggregator emits a merged workspace SBOM");
+            String bom = Files.readString(rootBom);
+            Assertions.assertTrue(bom.contains("\"name\": \"ws\""), bom);
+            Assertions.assertTrue(bom.contains("\"name\": \"core\"") && bom.contains("\"name\": \"app\""), bom);
         } finally {
             System.clearProperty("hl.skipDeps");
         }
