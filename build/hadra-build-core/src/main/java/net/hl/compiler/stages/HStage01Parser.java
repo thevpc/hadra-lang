@@ -57,7 +57,7 @@ public class HStage01Parser extends AbstractHStage {
                 }
             }
             storeModuleBlocks(items, project);
-            items = expandTemplates(items, project);
+            items = expandTemplates(items, project, options);
             List<String> allTexts = new ArrayList<>();
             for (JTextSource item : items) {
                 allTexts.add(item.text());
@@ -212,10 +212,14 @@ public class HStage01Parser extends AbstractHStage {
     }
 
     /** templates (`class Vec<T, \\G, int N>`) are expanded on the text, before parsing: see {@link HTemplateExpander} */
-    private List<JTextSource> expandTemplates(List<JTextSource> items, HProject project) {
+    private List<JTextSource> expandTemplates(List<JTextSource> items, HProject project, HOptions options) {
         List<String> rawTexts = new ArrayList<>();
         for (JTextSource item : items) {
             rawTexts.add(item.text());
+        }
+        String libraryTemplates = loadClasspathTemplates(options);
+        if (!libraryTemplates.isEmpty() && !rawTexts.isEmpty()) {
+            rawTexts.set(0, rawTexts.get(0) + "\n" + libraryTemplates + "\n");
         }
         List<String> expanded;
         try {
@@ -234,6 +238,71 @@ public class HStage01Parser extends AbstractHStage {
                     : net.thevpc.jeep.source.JTextSourceFactory.fromString(expanded.get(i), items.get(i).name()));
         }
         return out;
+    }
+
+    /** template definitions packaged in `META-INF/hl/templates/*.hl` of classpath jars/folders (SPEC §8.1.9) */
+    private static String loadClasspathTemplates(HOptions options) {
+        if (options == null || options.getClassPath() == null) {
+            return "";
+        }
+        java.util.Map<String, String> byName = new java.util.LinkedHashMap<>();
+        for (Object raw : options.getClassPath()) {
+            if (raw == null) {
+                continue;
+            }
+            java.nio.file.Path entry = java.nio.file.Paths.get(String.valueOf(raw));
+            try {
+                if (java.nio.file.Files.isDirectory(entry)) {
+                    java.nio.file.Path dir = entry.resolve("META-INF/hl/templates");
+                    if (java.nio.file.Files.isDirectory(dir)) {
+                        List<java.nio.file.Path> files = new ArrayList<>();
+                        try (java.nio.file.DirectoryStream<java.nio.file.Path> ds = java.nio.file.Files.newDirectoryStream(dir, "*.hl")) {
+                            for (java.nio.file.Path f : ds) {
+                                files.add(f);
+                            }
+                        }
+                        files.sort(null);
+                        for (java.nio.file.Path f : files) {
+                            byName.putIfAbsent(f.getFileName().toString(), new String(java.nio.file.Files.readAllBytes(f), java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    }
+                } else if (String.valueOf(entry).endsWith(".jar") && java.nio.file.Files.isRegularFile(entry)) {
+                    try (java.util.jar.JarFile jf = new java.util.jar.JarFile(entry.toFile())) {
+                        List<String> names = new ArrayList<>();
+                        java.util.Enumeration<java.util.jar.JarEntry> en = jf.entries();
+                        while (en.hasMoreElements()) {
+                            String n = en.nextElement().getName();
+                            if (n.startsWith("META-INF/hl/templates/") && n.endsWith(".hl")) {
+                                names.add(n);
+                            }
+                        }
+                        names.sort(null);
+                        for (String n : names) {
+                            java.util.jar.JarEntry e = jf.getJarEntry(n);
+                            if (e != null) {
+                                byte[] bytes;
+                                try (java.io.InputStream in = jf.getInputStream(e)) {
+                                    bytes = in.readAllBytes();
+                                }
+                                byName.putIfAbsent(n.substring(n.lastIndexOf('/') + 1), new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                            }
+                        }
+                    }
+                }
+            } catch (java.io.IOException ignored) {
+            }
+        }
+        if (byName.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String text : byName.values()) {
+            sb.append(text);
+            if (!text.endsWith("\n")) {
+                sb.append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     /** the deepest folder that contains every input (a file input counts by its parent), or null when the inputs are not plain paths */

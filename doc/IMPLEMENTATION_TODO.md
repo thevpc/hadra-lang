@@ -117,8 +117,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     (covered by `dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation`);
     inherited structural members and richer constraint algebra remain
   - template definitions are packaged in module jars under
-    `META-INF/hl/templates/` (covered by `templateDefinitionsArePackagedInTheModuleJar`);
-    consuming templates from dependency jars and template functions/specialisation remain
+    `META-INF/hl/templates/` (covered by `templateDefinitionsArePackagedInTheModuleJar`)
+    and loaded from classpath jars/folders in the consuming compilation unit
+    (covered by `templatesFromDependencyModulesExpandInTheConsumer`); template
+    functions/specialisation and package-aware template imports remain
   - expression uses and mixed erased/static parameter rules remain
 - [ ] **Annotations and declarations**:
   - `@override`/`@Override` semantic validation — **done** (`HL-E-NOT-OVERRIDE` for
@@ -486,7 +488,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Implicit constructor batch:
   - `@implicit fun this(...)` conversion constructors are accepted and participate in assignments.
 - Template distribution batch:
-  - module jars package template definitions under `META-INF/hl/templates/`.
+  - module jars package template definitions under `META-INF/hl/templates/`, and
+    consumers load and expand them from dependency jars/folders.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

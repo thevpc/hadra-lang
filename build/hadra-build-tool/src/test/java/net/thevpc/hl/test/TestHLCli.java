@@ -236,7 +236,33 @@ public class TestHLCli {
             java.util.jar.JarEntry t = jf.getJarEntry("META-INF/hl/templates/Box.hl");
             Assertions.assertNotNull(t, "the template definition is in the jar");
             String text = new String(jf.getInputStream(t).readAllBytes(), StandardCharsets.UTF_8);
-            Assertions.assertTrue(text.contains("class Box") && text.contains("tag"), text);
+            Assertions.assertTrue(text.contains("Box") && text.contains("@template") && text.contains("tag"), text);
+        }
+    }
+
+    @Test
+    public void templatesFromDependencyModulesExpandInTheConsumer() throws Exception {
+        Path dir = Files.createTempDirectory("hl-tpldep");
+        Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" }\n}\n");
+        Path core = dir.resolve("core");
+        Path app = dir.resolve("app");
+        Path coreSrc = core.resolve("src/main/hl/lib");
+        Path appSrc = app.resolve("src/main/hl/app");
+        Files.createDirectories(coreSrc);
+        Files.createDirectories(appSrc);
+        Files.writeString(core.resolve("module.hl"), "def module \"g:core#1\" { }\n");
+        Files.writeString(coreSrc.resolve("Tpl.hl"), "@dialect prelude;\ndef package lib;\n"
+                + "@template type Pair<\\T> { fun String tag() -> \"pair\"; }\n");
+        Files.writeString(app.resolve("module.hl"), "def module \"g:app#1\" { deps { \"g:core#1\" } }\n");
+        Files.writeString(appSrc.resolve("Main.hl"), "@dialect prelude;\ndef package app;\ntype C();\n"
+                + "fun void main(String[] args) { var p = Pair<C>(); println(p.tag()); }\n");
+        System.setProperty("hl.skipDeps", "true");
+        try {
+            Out build = hl(dir, "run", "--module", "app");
+            Assertions.assertEquals(0, build.code, build.err + build.out);
+            Assertions.assertTrue(build.out.contains("pair"), build.out);
+        } finally {
+            System.clearProperty("hl.skipDeps");
         }
     }
 

@@ -325,15 +325,32 @@ public class HTemplateExpander {
         return out;
     }
 
-    /** `name`/source pairs of the templates a text declares, for packaging under `META-INF/hl/templates/` (the text is read as v1-normalized code) */
+    /** `name`/source pairs of the templates a text declares, for packaging under `META-INF/hl/templates/` */
     public static List<String[]> templateDeclarations(String source) {
         List<String[]> out = new ArrayList<>();
         if (source == null || !source.contains("@template")) {
             return out;
         }
-        String text = HDialectV1.normalize(source, true).text;
-        for (Template t : findTemplates(Collections.singletonList(text))) {
-            out.add(new String[]{t.name, text.substring(t.start, t.end)});
+        String masked = mask(source);
+        Matcher mt = Pattern.compile("@template\\s+(?:(?:type|class)\\s+)*([A-Za-z_$][\\w$]*)\\s*<").matcher(masked);
+        int from = 0;
+        while (from < masked.length() && mt.find(from)) {
+            int open = mt.end() - 1;
+            int close = matching(masked, open, '<', '>');
+            if (close < 0) {
+                from = mt.end();
+                continue;
+            }
+            int brace = masked.indexOf('{', close + 1);
+            if (brace < 0) {
+                break;
+            }
+            int endBrace = matching(masked, brace, '{', '}');
+            if (endBrace < 0) {
+                break;
+            }
+            out.add(new String[]{mt.group(1), source.substring(mt.start(), endBrace + 1)});
+            from = endBrace + 1;
         }
         return out;
     }
