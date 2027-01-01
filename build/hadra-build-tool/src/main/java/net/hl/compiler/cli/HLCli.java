@@ -938,6 +938,7 @@ public final class HLCli {
     /** `@private def package p;` hides p from other modules: reject imports of such a package from other workspace modules or dependency jars. */
     private boolean checkPrivatePackageImports(List<String> sources, Module current, List<Path> jars) {
         java.util.Set<String> privatePackages = new java.util.LinkedHashSet<>();
+        java.util.Map<String, String> notExported = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern pp = java.util.regex.Pattern.compile("@private\\s+def\\s+package\\s+([A-Za-z_][\\w.]*)");
         Path rootDir = findRoot();
         if (rootDir != null) {
@@ -965,10 +966,38 @@ public final class HLCli {
                     String json = new String(readAll(jf.getInputStream(e)), StandardCharsets.UTF_8);
                     privatePackages.addAll(jsonStringArray(json, "privatePackages"));
                 }
+                java.util.jar.JarEntry moduleInfo = jf.getJarEntry("module-info.class");
+                if (moduleInfo != null) {
+                    try {
+                        java.lang.module.ModuleDescriptor md = java.lang.module.ModuleDescriptor.read(
+                                java.nio.ByteBuffer.wrap(readAll(jf.getInputStream(moduleInfo))));
+                        java.util.Set<String> exported = new java.util.HashSet<>();
+                        for (java.lang.module.ModuleDescriptor.Exports ex : md.exports()) {
+                            if (!ex.isQualified()) {
+                                exported.add(ex.source());
+                            }
+                        }
+                        java.util.Enumeration<java.util.jar.JarEntry> entries = jf.entries();
+                        while (entries.hasMoreElements()) {
+                            String name = entries.nextElement().getName();
+                            if (!name.endsWith(".class") || name.equals("module-info.class") || name.contains("META-INF/versions/")) {
+                                continue;
+                            }
+                            int slash = name.lastIndexOf('/');
+                            if (slash > 0) {
+                                String pkg = name.substring(0, slash).replace('/', '.');
+                                if (!exported.contains(pkg)) {
+                                    notExported.putIfAbsent(pkg, md.name());
+                                }
+                            }
+                        }
+                    } catch (RuntimeException | IOException ignored) {
+                    }
+                }
             } catch (IOException ignored) {
             }
         }
-        if (privatePackages.isEmpty()) {
+        if (privatePackages.isEmpty() && notExported.isEmpty()) {
             return true;
         }
         List<Path> files = new ArrayList<>();
@@ -992,6 +1021,14 @@ public final class HLCli {
                 for (String priv : privatePackages) {
                     if (target.equals(priv) || target.startsWith(priv + ".")) {
                         err.println("hl: package " + priv + " is private and not exported by its module (imported from " + displayPath(f) + ")");
+                        return false;
+                    }
+                }
+                for (java.util.Map.Entry<String, String> ex : notExported.entrySet()) {
+                    String pkg = ex.getKey();
+                    if (target.equals(pkg) || target.startsWith(pkg + ".")) {
+                        err.println("hl: package " + pkg + " is not exported by module " + ex.getValue()
+                                + " (imported from " + displayPath(f) + ")");
                         return false;
                     }
                 }

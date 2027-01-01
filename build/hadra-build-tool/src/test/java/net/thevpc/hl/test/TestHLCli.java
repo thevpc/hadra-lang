@@ -372,6 +372,53 @@ public class TestHLCli {
     }
 
     @Test
+    public void jpmsDependencyNonExportedPackagesCannotBeImported() throws Exception {
+        Path dir = Files.createTempDirectory("hl-jpms-dep");
+        Path modSrc = dir.resolve("modsrc");
+        Files.createDirectories(modSrc.resolve("api"));
+        Files.createDirectories(modSrc.resolve("internal"));
+        Files.writeString(modSrc.resolve("module-info.java"),
+                "module dep.mod { exports api; }\n");
+        Files.writeString(modSrc.resolve("api/Api.java"),
+                "package api; public class Api { public static int value() { return 3; } }\n");
+        Files.writeString(modSrc.resolve("internal/Hidden.java"),
+                "package internal; public class Hidden { public static int value() { return 4; } }\n");
+        Path classes = Files.createDirectories(dir.resolve("depclasses"));
+        Process javac = new ProcessBuilder(System.getProperty("java.home") + "/bin/javac", "-d", classes.toString(),
+                modSrc.resolve("module-info.java").toString(), modSrc.resolve("api/Api.java").toString(),
+                modSrc.resolve("internal/Hidden.java").toString()).redirectErrorStream(true).start();
+        String javacOut = new String(javac.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        Assertions.assertEquals(0, javac.waitFor(), javacOut);
+        Path jar = dir.resolve("dep-1.0.jar");
+        Process jarTool = new ProcessBuilder(System.getProperty("java.home") + "/bin/jar", "cf", jar.toString(),
+                "-C", classes.toString(), ".").redirectErrorStream(true).start();
+        String jarOut = new String(jarTool.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        Assertions.assertEquals(0, jarTool.waitFor(), jarOut);
+        String sha = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)));
+        Files.writeString(dir.resolve("module.hl"),
+                "def module \"com.example:consumer#1.0\" {\n  deps { \"org.example:dep#1.0\" }\n}\n");
+        Path src = dir.resolve("src/main/hl/app/Main.hl");
+        Files.createDirectories(src.getParent());
+        String escaped = jar.toString().replace("\\", "\\\\").replace("\"", "\\\"");
+        Path lock = dir.resolve("target/hl/lock.tson");
+        Files.createDirectories(lock.getParent());
+        Files.writeString(lock, "{\n  \"version\": 1,\n  \"dependencies\": [{\"coordinate\": \"org.example:dep#1.0\", \"file\": \""
+                + escaped + "\", \"sha256\": \"" + sha + "\"}],\n  \"jars\": [{\"path\": \"" + escaped
+                + "\", \"sha256\": \"" + sha + "\"}]\n}\n");
+        Files.writeString(src, "@dialect prelude;\ndef package app;\nimport api.Api;\n"
+                + "fun void main(String[] args) { println(Api.value()); }\n");
+        Out ok = hl(dir, "run", "--offline");
+        Assertions.assertEquals(0, ok.code, ok.err + ok.out);
+        Assertions.assertTrue(ok.out.contains("3"), ok.out);
+        Files.writeString(src, "@dialect prelude;\ndef package app;\nimport internal.Hidden;\n"
+                + "fun void main(String[] args) { println(Hidden.value()); }\n");
+        Out bad = hl(dir, "build", "--offline");
+        Assertions.assertEquals(1, bad.code);
+        Assertions.assertTrue(bad.err.contains("package internal is not exported"), bad.err);
+    }
+
+    @Test
     public void privatePackagesAreNotImportableByOtherModules() throws Exception {
         Path dir = Files.createTempDirectory("hl-privpkg");
         Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" }\n}\n");

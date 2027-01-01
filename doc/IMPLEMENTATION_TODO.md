@@ -197,7 +197,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     with owner, signature and annotations (covered by
     `moduleIndexListsImportsSyntaxAndResolutionDeclarations`); `@auto def deps`
     falls back to the jar index when `env.hl` is absent (covered by
-    `HLCliIndexEnvironmentTest`)
+    `HLCliIndexEnvironmentTest`); dependency `module-info.class` exports are
+    enforced on imports (`jpmsDependencyNonExportedPackagesCannotBeImported`)
   - `target/sbom.json` CycloneDX SBOM — **done** metadata/components, scopes,
     declaring file, purl, SHA-256 hash of resolved jars, `hl:origin` and
     `hl:versionSource`; an aggregator build also writes a merged workspace SBOM
@@ -217,7 +218,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `selfContainedModuleJarIncludesRuntimeAndRunsStandalone`); opt-in
     opt-in JPMS `module-info.class` generation is enabled by module prop
     `hl.jpms = "true"`: all non-private project packages are exported
-    (covered by `jpmsModuleInfoIsGeneratedWhenEnabled`)
+    (covered by `jpmsModuleInfoIsGeneratedWhenEnabled`); dependency jars with
+    `module-info.class` have non-exported packages rejected at import time
+    (covered by `jpmsDependencyNonExportedPackagesCannotBeImported`)
   - sources/javadoc jars for publish — **done** via the generated pom's
     `maven-source-plugin`/`maven-javadoc-plugin`, covered by
     `aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository`
@@ -439,6 +442,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - final static template parameter packs (`T...`) expand through `\for` into generated members.
 - Template names batch:
   - compile-time name functions and string methods generate camel/snake/case-spliced identifiers.
+- JPMS dependency export batch:
+  - dependency `module-info.class` exports are read and non-exported packages are rejected on import.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
