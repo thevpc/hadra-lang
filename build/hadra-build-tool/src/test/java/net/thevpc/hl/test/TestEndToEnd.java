@@ -438,6 +438,15 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void forExpressionRejectsMixingYieldAndLastExpression() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nvar ys = for (x : [1, 2]) -> { yield x; x * 2 };\nprintln(ys);");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-YIELD-MIX"), r.errors);
+        expect("@dialect prelude;\nimport java.util.*;\nvar ys = for (x : [1, 2]) -> { yield x; yield x * 2; };\nprintln(ys);",
+                "[1,2,2,4]\n");
+    }
+
+    @Test
     public void forExpressionUsesCustomForEachHook() {
         String head = "@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\n"
                 + "type Countdown(Int from) { }\n"

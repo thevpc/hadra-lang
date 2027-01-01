@@ -4151,12 +4151,12 @@ public final class HDialectV1 {
                     break;
                 }
             }
-            if (hasYield) {
-                continue;
-            }
             int last = end - 1;
             if (toks.get(last).text.equals(";") || toks.get(last).text.equals("}")) {
                 continue;
+            }
+            if (hasYield) {
+                throw new IllegalStateException("HL-E-YIELD-MIX: a for-expression body cannot mix `yield` with a trailing expression");
             }
             // find the start of the last top-level statement
             int depth = 0;

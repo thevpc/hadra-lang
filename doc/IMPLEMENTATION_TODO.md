@@ -47,7 +47,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     (covered by `forExpressionUsesCustomForEachHook`)
   - `yield *` collection/array/string/range/stream (already present, keep covered);
     `yield` crossing a lambda boundary is rejected with `HL-E-YIELD-LAMBDA`
-    (covered by `yieldCannotCrossALambdaBoundary`)
+    (covered by `yieldCannotCrossALambdaBoundary`); mixing `yield` with a
+    trailing expression is rejected with `HL-E-YIELD-MIX` (covered by
+    `forExpressionRejectsMixingYieldAndLastExpression`)
 - [ ] **Quantifiers** (SPEC §9.7, TODO §3):
   - glyph aliases `∑ ∏ ∫ ∀ ∃` — **done** (`quantifierGlyphsUseTheirAsciiAliases`; front end maps
     them to `sum/prod/integral/forall/exists`; ASCII aliases already worked)
@@ -392,6 +394,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - weak/soft references to `@value` types are rejected with `HL-E-NO-IDENTITY`.
 - Lock metadata batch:
   - module builds write deterministic `target/hl/lock.tson` metadata.
+- For-yield batch:
+  - a block cannot mix `yield` statements with a trailing expression.
 - Standalone jar batch:
   - `hl.selfContained = "true"` bundles the runtime classes for runnable `java -jar` output.
 - Verification after this batch: compiler module test suite run before hand-off;
