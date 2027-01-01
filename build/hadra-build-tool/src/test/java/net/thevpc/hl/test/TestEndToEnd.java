@@ -1431,6 +1431,8 @@ public class TestEndToEnd {
         expect(head + "@factory fun Apple of(Int size) -> Apple(size * 2);\nvar a = Apple(3);\nprintln(a);\n", "Apple(6)\n");
         expect(head + "@factory fun Apple of(Int size) -> Apple(size * 3);\nfun Int take(Apple a) -> a.size;\n"
                 + "println(Apple(2).size + \" \" + take(Apple(3)));\n", "6 9\n");
+        expect(head + "@factory fun Apple of(Int size) -> Apple(size * 2);\nprintln(Apple.of(4));\n", "Apple(8)\n");
+        expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nprintln(Apple.of(4));\n", "Apple(8)\n");
         expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nfun void main() { Apple a = 5; println(a); }\n", "Apple(10)\n");
         expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nfun Int take(Apple a) -> a.size;\nprintln(take(5));\n", "10\n");
         String ctor = "@dialect prelude;\ntype Apple(Int size) {\n"

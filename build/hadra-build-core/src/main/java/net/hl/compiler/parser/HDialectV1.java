@@ -313,6 +313,8 @@ public final class HDialectV1 {
 
     /** package -> the imports its `package.hl` brings with it (`def import`); read from all the files of the project */
     private static final ThreadLocal<Map<String, List<String>>> PACKAGE_IMPORTS = new ThreadLocal<>();
+    /** factory target type name -> the static constructor function it was lowered to, for explicit `Type.of(...)` calls */
+    private static final ThreadLocal<Map<String, String>> PROJECT_FACTORIES = new ThreadLocal<>();
     /** the imports of the default environment of the `@auto` dependencies: every file of the project gets them */
     private static final ThreadLocal<List<String>> IMPLICIT_IMPORTS = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> IMPLICIT_SYNTAX = new ThreadLocal<>();
@@ -638,6 +640,7 @@ public final class HDialectV1 {
         swapStatements(toks, headerEnd, text, edits);
         newExpressions(toks, headerEnd, text, edits);
         factories(toks, headerEnd, text, edits);
+        factoryCalls(toks, headerEnd, edits);
         genericConstruction(toks, headerEnd, text, edits);
         rangeModifiers(toks, headerEnd, edits);
         indexPlaceholders(toks, headerEnd, text, edits);
@@ -3998,6 +4001,19 @@ public final class HDialectV1 {
         }
         PROJECT_HAS_IDENTITY.set(anyIdentity);
         PROJECT_ALIASES.set(collectAliases(rawTexts));
+        Map<String, String> factories = new LinkedHashMap<>();
+        java.util.regex.Pattern fp = java.util.regex.Pattern.compile("@(factory|implicit)\\s+fun\\s+(?:[A-Za-z_$][\\w$.]*\\.)?([A-Za-z_$][\\w$]*)\\s+of\\s*\\(");
+        for (String raw : rawTexts) {
+            if (raw == null || !raw.contains("of")) {
+                continue;
+            }
+            java.util.regex.Matcher fm = fp.matcher(HTemplateExpander.mask(raw));
+            while (fm.find()) {
+                String type = fm.group(2);
+                factories.put(type, (fm.group(1).equals("implicit") ? "implicitNew" : "new") + type);
+            }
+        }
+        PROJECT_FACTORIES.set(factories);
         Set<String> projectTypes = new HashSet<>();
         Set<String> projectImmutable = new HashSet<>();
         collectProjectTypes(rawTexts, projectTypes, projectImmutable);
@@ -4209,6 +4225,24 @@ public final class HDialectV1 {
     }
 
     /** `@private def package p;`: keep a marker comment and a normal package declaration for the parser */
+    /** `Apple.of(args)` is the explicit form of a declared factory: call its lowered static constructor function */
+    private static void factoryCalls(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        Map<String, String> factories = PROJECT_FACTORIES.get();
+        if (factories == null || factories.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (!t.word || !factories.containsKey(t.text) || (i > 0 && toks.get(i - 1).text.equals("."))
+                    || !toks.get(i + 1).text.equals(".") || !toks.get(i + 2).word || !toks.get(i + 2).text.equals("of")
+                    || !toks.get(i + 3).text.equals("(")) {
+                continue;
+            }
+            edit(edits, t.start, toks.get(i + 2).end, factories.get(t.text));
+            i += 3;
+        }
+    }
+
     /**
      * `@factory fun Apple of(Int n) -> ...` / `@implicit fun Apple of(Int n) -> ...` declares a construction factory: it becomes the
      * static constructor function `fun Apple newApple(Int n)` the resolver already looks for when constructing `Apple(...)` and when
@@ -4322,6 +4356,7 @@ public final class HDialectV1 {
         MERGED.remove();
         PROJECT_HAS_IDENTITY.remove();
         PROJECT_ALIASES.remove();
+        PROJECT_FACTORIES.remove();
         PACKAGE_IMPORTS.remove();
         GENERICS.remove();
         PROJECT_TYPES.remove();
