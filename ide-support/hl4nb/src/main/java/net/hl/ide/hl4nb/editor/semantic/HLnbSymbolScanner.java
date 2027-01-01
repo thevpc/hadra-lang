@@ -308,6 +308,7 @@ public final class HLnbSymbolScanner {
 
         // 3. type declarations
         Set<String> knownTypeNames = new HashSet<>(PRIMITIVE_TYPES);
+        Set<Integer> skipNameTokens = new HashSet<>();
         for (int i = 0; i < tokens.size(); i++) {
             Tok t = tokens.get(i);
             boolean typeHead = t.is("type");
@@ -348,10 +349,29 @@ public final class HLnbSymbolScanner {
             TypeDecl type = new TypeDecl(nameTok.text, typeHead ? kindOfTypeDeclaration(tokens, i) : t.text, nameTok.start, end, bodyOpen, bodyClose);
             types.add(type);
             knownTypeNames.add(nameTok.text);
+            // primary constructor parameters are fields of the declared type (Standard Dialect v1 and legacy)
+            int paramOpen = i + 2;
+            if (paramOpen < tokens.size() && tokens.get(paramOpen).is("(")) {
+                int paramClose = findMatching(tokens, paramOpen, "(", ")", braceMatch);
+                if (paramClose > paramOpen) {
+                    List<Param> primaryParams = new ArrayList<>();
+                    List<Integer> primaryNameTokens = new ArrayList<>();
+                    parseParams(tokens, paramOpen + 1, paramClose, knownTypeNames, primaryParams, primaryNameTokens);
+                    skipNameTokens.addAll(primaryNameTokens);
+                    for (Param p : primaryParams) {
+                        if (p.name.isEmpty()) {
+                            continue;
+                        }
+                        Symbol field = new Symbol(SymbolKind.FIELD, p.name, p.typeName, p.typeName,
+                                nameTok.text, Collections.emptyList(), p.start, p.end, type.start, type.end);
+                        symbols.add(field);
+                        type.members.add(field);
+                    }
+                }
+            }
         }
 
         // 4. functions and constructors
-        Set<Integer> skipNameTokens = new HashSet<>();
         for (int i = 0; i < tokens.size(); i++) {
             Tok t = tokens.get(i);
             if (t.is("fun")) {

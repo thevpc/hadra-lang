@@ -14,9 +14,16 @@ import org.netbeans.modules.csl.spi.ParserResult;
 class HLnbCompletionProposalBase extends DefaultCompletionProposal {
 
     private final JCompletionProposal proposal;
+    private final java.util.function.IntUnaryOperator toOriginal;
 
     public HLnbCompletionProposalBase(JCompletionProposal proposal) {
+        this(proposal, offset -> offset);
+    }
+
+    public HLnbCompletionProposalBase(JCompletionProposal proposal,
+            java.util.function.IntUnaryOperator toOriginal) {
         this.proposal = proposal;
+        this.toOriginal = toOriginal == null ? offset -> offset : toOriginal;
     }
 
     @Override
@@ -26,7 +33,7 @@ class HLnbCompletionProposalBase extends DefaultCompletionProposal {
 
     @Override
     public int getAnchorOffset() {
-        return proposal.insertOffset();
+        return Math.max(0, toOriginal.applyAsInt(proposal.insertOffset()));
     }
 
     @Override
@@ -43,7 +50,7 @@ class HLnbCompletionProposalBase extends DefaultCompletionProposal {
     @Override
     public ElementHandle getElement() {
         ElementKind kind = getKind();
-        int start = Math.max(0, proposal.insertOffset());
+        int start = Math.max(0, toOriginal.applyAsInt(proposal.insertOffset()));
         int len = getName() == null ? 0 : getName().length();
         String doc = proposal.getLhsHtml() == null ? getName() : proposal.getLhsHtml().toString();
         return new HLnbElementHandle(getName(), null, kind, null,

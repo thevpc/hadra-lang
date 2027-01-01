@@ -41,6 +41,27 @@ public class HlFilesTest {
     }
 
     @Test
+    public void semanticTokenSupportCoversTheServerLegend() {
+        HlSemanticTokensSupport support = new HlSemanticTokensSupport();
+        java.util.List<String> types = support.getTokenTypes();
+        for (String type : new String[]{"namespace", "type", "class", "enum", "interface", "struct",
+                "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function",
+                "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp",
+                "operator", "decorator", "annotation", "separator", "boolean", "null", "heading",
+                "link", "emphasis", "strong", "markup", "tag", "attribute"}) {
+            assertTrue(types.contains(type), type + " is a server semantic token type: " + types);
+        }
+        assertEquals(com.intellij.openapi.editor.DefaultLanguageHighlighterColors.CONSTANT,
+                support.getTextAttributesKey("boolean", java.util.List.of()));
+        assertEquals(com.intellij.openapi.editor.DefaultLanguageHighlighterColors.OPERATION_SIGN,
+                support.getTextAttributesKey("separator", java.util.List.of()));
+        assertEquals(com.intellij.openapi.editor.DefaultLanguageHighlighterColors.METADATA,
+                support.getTextAttributesKey("decorator", java.util.List.of()));
+        assertEquals(com.intellij.openapi.editor.DefaultLanguageHighlighterColors.METADATA,
+                support.getTextAttributesKey("annotation", java.util.List.of()));
+    }
+
+    @Test
     public void fileTypeKeywordsAreTheOnesOfStandardDialectV1() throws Exception {
         String xml = java.nio.file.Files.readString(java.nio.file.Path.of("filetypes", "Hadra Lang Script.xml"));
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("<keywords keywords=\"([^\"]*)\"").matcher(xml);

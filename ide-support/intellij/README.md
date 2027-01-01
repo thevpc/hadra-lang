@@ -3,6 +3,20 @@
 IntelliJ plugin providing HadraLang (`.hl`) support through the standalone
 HadraLang LSP server (`net.thevpc.hl:hadra-lsp-server`).
 
+## Features
+
+- `.hl` file type and language id (`hl`) with the LSP server started once per
+  project.
+- LSP features from `hadra-lsp-server`: diagnostics, completion, hover,
+  signature help, definitions/types/implementations, references, document
+  highlights, document symbols, workspace symbols, call hierarchy, rename
+  (including file rename/move), code actions/quick fixes (Standard Dialect v1
+  rewrites, primitive/type fixes, imports, organize imports), folding,
+  inlay hints, document color and formatting.
+- Semantic highlighting for the complete HadraLang token legend (including
+  Standard Dialect v1 keywords, annotations/decorators, booleans, nulls and
+  separators), with mappings to IntelliJ text attributes.
+
 ## Build
 
 From `hadra-lang/`:

@@ -108,7 +108,10 @@ public class HLnbCodeCompletionHandler implements CodeCompletionHandler {
                     try {
                         HCompletion completion = new HCompletion(state.projectContext());
                         completion.setCompilationUnit(compilationUnit);
-                        for (JCompletionProposal proposal : completion.findProposals(caret, 0)) {
+                        int compiledCaret = parserResult.toCompiledOffset(caret);
+                        java.util.function.IntUnaryOperator toOriginal = parserResult.hasSourceMapping()
+                                ? parserResult::toOriginalOffset : offset -> offset;
+                        for (JCompletionProposal proposal : completion.findProposals(compiledCaret, 0)) {
                             if (proposal == null || proposal.name() == null) {
                                 continue;
                             }
@@ -117,7 +120,7 @@ public class HLnbCodeCompletionHandler implements CodeCompletionHandler {
                                     || !proposal.insertPrefix().startsWith(prefix))) {
                                 continue;
                             }
-                            HLnbCompletionProposalBase wrapped = new HLnbCompletionProposalBase(proposal);
+                            HLnbCompletionProposalBase wrapped = new HLnbCompletionProposalBase(proposal, toOriginal);
                             String nameKey = wrapped.getKind() + "|" + wrapped.getInsertPrefix()
                                     + "|" + wrapped.getName();
                             if (!seenNames.add(nameKey)) {

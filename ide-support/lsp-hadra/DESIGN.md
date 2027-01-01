@@ -12,8 +12,10 @@ stdio and serves:
 2. definition and completion;
 3. references and rename.
 
-The server lives under `hadra-lang/ide-support/lsp-hadra`. It uses the
-`hadra-build-tool` compiler and evolves with it; compiler changes needed for
+The compiler-backed IDE model and its API live in `hadra-lang/ide-support/lsp-core`
+(`hadra-lsp-core`), shared by the server and the NetBeans plugin; the LSP4J server
+lives under `hadra-lang/ide-support/lsp-hadra` and depends on it. Both use the
+`hadra-build-tool` compiler and evolve with it; compiler changes needed for
 LSP compliance (declaration metadata, completion hardening, the `HLSPCompiler`
 snapshot API) belong in `hadra-build-tool` rather than in a parallel parser in
 the plugin.

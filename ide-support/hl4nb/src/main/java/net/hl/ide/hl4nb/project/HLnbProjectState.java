@@ -21,6 +21,7 @@ import net.hl.compiler.index.HIndexedClass;
 import net.hl.compiler.index.HIndexerImpl;
 import net.thevpc.jeep.core.JIndexQuery;
 import net.hl.ide.hl4nb.HadraLanguageSingleton;
+import net.hl.ide.hl4nb.editor.parser.HLnbParser;
 import net.hl.ide.hl4nb.editor.parser.HLnbSilentCompilerLog;
 import net.hl.ide.hl4nb.editor.semantic.LHnbProjectContext;
 import net.thevpc.jeep.DefaultJCompilationUnit;
@@ -168,7 +169,9 @@ public final class HLnbProjectState {
                     LOG.log(Level.FINE, "Unable to read Hadra file " + path, ex);
                     continue;
                 }
-                if (indexText(path, text)) {
+                java.io.File physical = FileUtil.toFile(file);
+                java.nio.file.Path physicalPath = physical == null ? null : physical.toPath();
+                if (indexText(path, text, physicalPath)) {
                     indexedProjectFiles.put(path, new FileStamp(lastModified, size));
                 }
             }
@@ -208,12 +211,13 @@ public final class HLnbProjectState {
         }
     }
 
-    private boolean indexText(String path, String text) {
+    private boolean indexText(String path, String text, java.nio.file.Path physicalPath) {
         try {
+            HLnbParser.PreparedSource prepared = HLnbParser.prepareSource(text, physicalPath);
             JContext context = HadraLanguageSingleton.HADRA_LANGUAGE.newContext();
             context.log(new HLnbSilentCompilerLog());
             JCompilationUnit unit = new DefaultJCompilationUnit(
-                    JTextSourceFactory.fromString(text, path), context);
+                    JTextSourceFactory.fromString(prepared.compiledText, path), context);
             if (unit.getAst() instanceof HNBlock) {
                 indexer.indexSource(unit, null);
                 return true;

@@ -14,10 +14,19 @@ import java.util.List;
  */
 public final class HlSemanticTokensSupport extends LspSemanticTokensSupport {
 
+    /** Every token type advertised by the HadraLang LSP server legend. */
+    private static final List<String> HADRA_TOKEN_TYPES = List.of(
+            "namespace", "type", "class", "enum", "interface", "struct", "typeParameter",
+            "parameter", "variable", "property", "enumMember", "event", "function", "method",
+            "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator",
+            "decorator", "annotation", "separator", "boolean", "null", "heading", "link",
+            "emphasis", "strong", "markup", "tag", "attribute"
+    );
+
     @Override
     public List<String> getTokenTypes() {
         List<String> result = new ArrayList<>(super.getTokenTypes());
-        for (String extra : List.of("boolean", "null", "separator", "annotation", "attribute")) {
+        for (String extra : HADRA_TOKEN_TYPES) {
             if (!result.contains(extra)) {
                 result.add(extra);
             }
@@ -46,9 +55,18 @@ public final class HlSemanticTokensSupport extends LspSemanticTokensSupport {
                     return DefaultLanguageHighlighterColors.OPERATION_SIGN;
                 case "annotation":
                 case "decorator":
+                case "attribute":
                     return DefaultLanguageHighlighterColors.METADATA;
                 case "struct":
                     return DefaultLanguageHighlighterColors.PREDEFINED_SYMBOL;
+                case "tag":
+                    return DefaultLanguageHighlighterColors.KEYWORD;
+                case "heading":
+                case "link":
+                case "emphasis":
+                case "strong":
+                case "markup":
+                    return DefaultLanguageHighlighterColors.STRING;
                 default:
                     break;
             }

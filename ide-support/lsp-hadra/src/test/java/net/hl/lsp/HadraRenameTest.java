@@ -36,9 +36,9 @@ class HadraRenameTest {
     }
 
     private static final String FOO = """
-            package com.ex;
+            def package com.ex;
 
-            type class Foo(Int x, String name) {
+            type Foo(Int x, String name) {
                 Int count = 0;
                 fun Int get() -> x;
                 fun Int get(Int d) -> x + d;
@@ -47,7 +47,7 @@ class HadraRenameTest {
             """;
 
     private static final String USE = """
-            package com.other;
+            def package com.other;
 
             import com.ex.Foo;
 
@@ -120,7 +120,7 @@ class HadraRenameTest {
         WorkspaceEdit fromCtorCall = SUPPORT.rename(p.useDoc, at(USE, "Foo(1"), "Bar");
         for (WorkspaceEdit edit : List.of(fromDecl, fromUse, fromCtorCall)) {
             assertNotNull(edit);
-            assertEquals(FOO.replace("class Foo(", "class Bar("), applied(edit, p.fooDoc));
+            assertEquals(FOO.replace("type Foo(", "type Bar("), applied(edit, p.fooDoc));
             assertEquals(USE.replace("com.ex.Foo", "com.ex.Bar").replace("Foo f = Foo(", "Bar f = Bar("),
                     applied(edit, p.useDoc));
             assertEquals(Map.of(p.fooDoc.uri(), p.foo.getParent().resolve("Bar.hl").toUri().toString()),
@@ -132,7 +132,7 @@ class HadraRenameTest {
     void typeRenameKeepsFileWhenNotNamedAfterType(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
         Path other = p.foo.resolveSibling("Misc.hl");
-        String text = "package com.ex;\n\ntype class Helper() {\n}\n";
+        String text = "def package com.ex;\n\ntype Helper() {\n}\n";
         Files.writeString(other, text);
         TextDocument doc = new TextDocument(other.toUri().toString(), "hl", 1, text);
         WorkspaceEdit edit = SUPPORT.rename(doc, at(text, "Helper"), "Aide");
@@ -144,7 +144,7 @@ class HadraRenameTest {
     @Test
     void typeRenameRefusesClashes(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        Files.writeString(p.foo.resolveSibling("Bar.hl"), "package com.ex;\n\ntype class Bar() {\n}\n");
+        Files.writeString(p.foo.resolveSibling("Bar.hl"), "def package com.ex;\n\ntype Bar() {\n}\n");
         assertRefused("HL-E-RENAME-CLASH", () -> SUPPORT.rename(p.fooDoc, at(FOO, "Foo"), "Bar"));
         assertRefused("HL-E-RENAME-INVALID-NAME", () -> SUPPORT.rename(p.fooDoc, at(FOO, "Foo"), "int"));
     }
@@ -233,10 +233,10 @@ class HadraRenameTest {
     @Test
     void packageRenameUpdatesDeclarationsImportsAndMovesFiles(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        // cursor on "ex" in `package com.ex;`
+        // cursor on "ex" in `def package com.ex;`
         WorkspaceEdit edit = SUPPORT.rename(p.fooDoc, at(FOO, "ex;"), "core");
         assertNotNull(edit);
-        assertEquals(FOO.replace("package com.ex;", "package com.core;"), applied(edit, p.fooDoc));
+        assertEquals(FOO.replace("def package com.ex;", "def package com.core;"), applied(edit, p.fooDoc));
         assertEquals(USE.replace("com.ex.Foo", "com.core.Foo"), applied(edit, p.useDoc));
         assertEquals(Map.of(p.fooDoc.uri(), p.foo.getParent().resolveSibling("core").resolve("Foo.hl")
                 .toUri().toString()), edit.fileRenames());
@@ -247,10 +247,10 @@ class HadraRenameTest {
         PrepareRename prep = SUPPORT.prepareRename(p.useDoc, at(USE, "ex.Foo"));
         assertEquals("ex", prep.placeholder());
         // comments and strings are untouched
-        String commented = "package com.ex;\n// com.ex stays\ntype class Z() { String s = \"com.ex\"; }\n";
+        String commented = "def package com.ex;\n// com.ex stays\ntype Z() { String s = \"com.ex\"; }\n";
         TextDocument z = new TextDocument(p.foo.resolveSibling("Z.hl").toUri().toString(), "hl", 1, commented);
         WorkspaceEdit zEdit = SUPPORT.rename(z, at(commented, "ex;"), "core");
-        assertEquals(commented.replaceFirst("package com.ex;", "package com.core;"), applied(zEdit, z));
+        assertEquals(commented.replaceFirst("def package com.ex;", "def package com.core;"), applied(zEdit, z));
     }
 
     @Test
@@ -258,7 +258,7 @@ class HadraRenameTest {
         Project p = new Project(dir);
         Path clash = p.foo.getParent().resolveSibling("core").resolve("Foo.hl");
         Files.createDirectories(clash.getParent());
-        Files.writeString(clash, "package com.core;\n\ntype class Foo() {\n}\n");
+        Files.writeString(clash, "def package com.core;\n\ntype Foo() {\n}\n");
         assertRefused("HL-E-RENAME-CLASH", () -> SUPPORT.rename(p.fooDoc, at(FOO, "ex;"), "core"));
     }
 
@@ -319,7 +319,7 @@ class HadraRenameTest {
     void namedConstructorArgumentsAndNamedParametersAreRenamed(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
         String use = """
-                package com.other;
+                def package com.other;
 
                 import com.ex.Foo;
 
@@ -349,10 +349,10 @@ class HadraRenameTest {
     @Test
     void methodRenameFollowsOverridesAndImplementations(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String shape = "package com.ex;\n\ntype interface Shape {\n    fun Int area();\n}\n";
-        String square = "package com.ex;\n\ntype class Square(Int s) : Shape {\n    fun Int area() -> s * s;\n}\n";
-        String other = "package com.ex;\n\ntype class Other() {\n    fun Int area() -> 0;\n}\n";
-        String main = "package com.ex;\n\nfun Int total(Shape sh) -> sh.area();\n";
+        String shape = "def package com.ex;\n\n@interface type Shape {\n    fun Int area();\n}\n";
+        String square = "def package com.ex;\n\ntype Square(Int s) : Shape {\n    fun Int area() -> s * s;\n}\n";
+        String other = "def package com.ex;\n\ntype Other() {\n    fun Int area() -> 0;\n}\n";
+        String main = "def package com.ex;\n\nfun Int total(Shape sh) -> sh.area();\n";
         Path shapeF = p.foo.resolveSibling("Shape.hl");
         Path squareF = p.foo.resolveSibling("Square.hl");
         Path otherF = p.foo.resolveSibling("Other.hl");
@@ -383,7 +383,7 @@ class HadraRenameTest {
     @Test
     void methodRenameRefusesToBreakLibraryOverride(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.ex;\n\nimport java.lang.Runnable;\n\ntype class Job() : Runnable {\n"
+        String text = "def package com.ex;\n\nimport java.lang.Runnable;\n\ntype Job() : Runnable {\n"
                 + "    fun Void run() { }\n}\n";
         Path f = p.foo.resolveSibling("Job.hl");
         Files.writeString(f, text);
@@ -395,9 +395,9 @@ class HadraRenameTest {
     void localRenameChecksShadowingAndCaptureButAllowsSequentialScopes(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
         String text = """
-                package com.ex;
+                def package com.ex;
 
-                type class Box(Int total) {
+                type Box(Int total) {
                     fun Int sum(Int a) {
                         Int local = a + total;
                         return local;
@@ -439,11 +439,11 @@ class HadraRenameTest {
     @Test
     void receiverTypesAreFollowedThroughCallsFieldsAndConstructors(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String shape = "package com.ex;\n\ntype interface Shape {\n    fun Int area();\n}\n";
-        String square = "package com.ex;\n\ntype class Square(Int s) : Shape {\n    fun Int area() -> s * s;\n}\n";
-        String other = "package com.ex;\n\ntype class Other() {\n    fun Int area() -> 0;\n}\n";
-        String maker = "package com.ex;\n\ntype class Maker(Shape held, Other o) {\n    fun Shape make() -> Square(2);\n}\n";
-        String main = "package com.ex;\n\nfun Int a(Maker mk) -> mk.make().area();\n"
+        String shape = "def package com.ex;\n\n@interface type Shape {\n    fun Int area();\n}\n";
+        String square = "def package com.ex;\n\ntype Square(Int s) : Shape {\n    fun Int area() -> s * s;\n}\n";
+        String other = "def package com.ex;\n\ntype Other() {\n    fun Int area() -> 0;\n}\n";
+        String maker = "def package com.ex;\n\ntype Maker(Shape held, Other o) {\n    fun Shape make() -> Square(2);\n}\n";
+        String main = "def package com.ex;\n\nfun Int a(Maker mk) -> mk.make().area();\n"
                 + "fun Int b(Maker mk) -> mk.held.area();\n"
                 + "fun Int c(Maker mk) -> mk.o.area();\n"
                 + "fun Int d() -> Square(3).area();\n";
@@ -468,7 +468,7 @@ class HadraRenameTest {
     void localScopeEndsAtItsBlock(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
         String text = """
-                package com.ex;
+                def package com.ex;
 
                 fun Int f(Int p) {
                     Int outer = 1;
@@ -498,9 +498,9 @@ class HadraRenameTest {
     void compilerAttributesCallsToTheReceiversMethodAndOverload(@TempDir Path dir) throws Exception {
         // plain references (no rename heuristics): the compiler front end itself must pick the right symbol
         Project p = new Project(dir);
-        String shape = "package com.ex;\n\ntype interface Shape {\n    fun Int area();\n}\n";
-        String other = "package com.ex;\n\ntype class Other() {\n    fun Int area() -> 0;\n}\n";
-        String main = "package com.ex;\n\nfun Int total(Shape sh) -> sh.area();\n";
+        String shape = "def package com.ex;\n\n@interface type Shape {\n    fun Int area();\n}\n";
+        String other = "def package com.ex;\n\ntype Other() {\n    fun Int area() -> 0;\n}\n";
+        String main = "def package com.ex;\n\nfun Int total(Shape sh) -> sh.area();\n";
         Path shapeF = p.foo.resolveSibling("Shape.hl");
         Files.writeString(shapeF, shape);
         Files.writeString(p.foo.resolveSibling("Other.hl"), other);

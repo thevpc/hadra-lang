@@ -36,11 +36,11 @@ class HadraNavigationTest {
                 "--desktop-launcher=unsupported", "--menu-launcher=unsupported", "--user-launcher=unsupported");
     }
 
-    private static final String SHAPE = "package com.ex;\n\ntype interface Shape {\n    fun Int area();\n}\n";
-    private static final String SQUARE = "package com.ex;\n\ntype class Square(Int s) : Shape {\n    fun Int area() -> s * s;\n}\n";
-    private static final String OTHER = "package com.ex;\n\ntype class Other() {\n    fun Int area() -> 0;\n}\n";
-    private static final String TOTAL = "package com.ex;\n\nfun Int total(Shape sh) -> sh.area();\n\nfun Int twice(Shape sh) -> total(sh) * 2;\n";
-    private static final String USE = "package com.other;\n\nimport com.ex.Square;\n\nfun Void main(String[] args) {\n    Square q = Square(2);\n    println(q.area());\n}\n";
+    private static final String SHAPE = "def package com.ex;\n\n@interface type Shape {\n    fun Int area();\n}\n";
+    private static final String SQUARE = "def package com.ex;\n\ntype Square(Int s) : Shape {\n    fun Int area() -> s * s;\n}\n";
+    private static final String OTHER = "def package com.ex;\n\ntype Other() {\n    fun Int area() -> 0;\n}\n";
+    private static final String TOTAL = "def package com.ex;\n\nfun Int total(Shape sh) -> sh.area();\n\nfun Int twice(Shape sh) -> total(sh) * 2;\n";
+    private static final String USE = "def package com.other;\n\nimport com.ex.Square;\n\nfun Void main(String[] args) {\n    Square q = Square(2);\n    println(q.area());\n}\n";
 
     private static final class Project {
         final Path dir;
@@ -92,7 +92,7 @@ class HadraNavigationTest {
 
     @Test
     void foldingCoversBlocksCommentsAndImportGroups() {
-        String text = "package a;\n\nimport x.A;\nimport x.B;\n\n/* one\n   two */\ntype class C() {\n    fun Void m() {\n        1;\n        2;\n    }\n    fun Void n() { }\n}\n";
+        String text = "def package a;\n\nimport x.A;\nimport x.B;\n\n/* one\n   two */\ntype C() {\n    fun Void m() {\n        1;\n        2;\n    }\n    fun Void n() { }\n}\n";
         TextDocument doc = new TextDocument("file:///x.hl", "hl", 1, text);
         List<FoldingRangeInfo> ranges = SUPPORT.foldingRanges(doc);
         assertTrue(ranges.contains(new FoldingRangeInfo(2, 3, "imports")), ranges.toString());
@@ -157,7 +157,7 @@ class HadraNavigationTest {
         WorkspaceEdit edit = SUPPORT.willRenameFiles(Map.of(old, moved), List.of());
         assertNotNull(edit);
         assertTrue(edit.fileRenames().isEmpty(), "the client moves the file itself");
-        assertEquals(SQUARE.replace("class Square", "class Rect"), applied(edit, d[1]));
+        assertEquals(SQUARE.replace("type Square", "type Rect"), applied(edit, d[1]));
         assertEquals(USE.replace("com.ex.Square", "com.ex.Rect").replace("Square q = Square(2)", "Rect q = Rect(2)"),
                 applied(edit, d[4]));
         // not a valid type name: leave everything alone
@@ -171,7 +171,7 @@ class HadraNavigationTest {
         String old = d[1].uri();
         String moved = old.replace("/com/ex/Square.hl", "/com/core/Square.hl");
         WorkspaceEdit edit = SUPPORT.willRenameFiles(Map.of(old, moved), List.of());
-        assertEquals(SQUARE.replace("package com.ex;", "package com.core;"), applied(edit, d[1]));
+        assertEquals(SQUARE.replace("def package com.ex;", "def package com.core;"), applied(edit, d[1]));
         assertEquals(USE.replace("com.ex.Square", "com.core.Square"), applied(edit, d[4]));
         assertNull(SUPPORT.willRenameFiles(Map.of(old, "file:///elsewhere/Square.hl"), List.of())
                 .changes().get(old), "outside a source root: package unknown");

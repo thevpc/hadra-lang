@@ -37,9 +37,9 @@ class HadraEditingTest {
     }
 
     private static final String FOO = """
-            package com.ex;
+            def package com.ex;
 
-            type class Foo(Int x, String name) {
+            type Foo(Int x, String name) {
                 Int count = 0;
                 fun Int get() -> x;
                 fun Int get(Int d) -> x + d;
@@ -95,7 +95,7 @@ class HadraEditingTest {
     @Test
     void dialectErrorsGetTheirCodeAndTokenRangeAndAQuickFix(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.ex;\n\nfun Void m() {\n    int x = 1;\n}\n";
+        String text = "def package com.ex;\n\nfun Void m() {\n    int x = 1;\n}\n";
         TextDocument doc = p.write("com/ex/A.hl", text);
         List<Diagnostic> diagnostics = SUPPORT.diagnose(doc);
         Diagnostic primitive = diagnostics.stream().filter(d -> "HL-E-PRIMITIVE".equals(d.code())).findFirst()
@@ -109,7 +109,7 @@ class HadraEditingTest {
     @Test
     void cStyleArrayDeclaratorIsMovedToTheType(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.ex;\n\nfun Void m() {\n    Int x[3];\n}\n";
+        String text = "def package com.ex;\n\nfun Void m() {\n    Int x[3];\n}\n";
         TextDocument doc = p.write("com/ex/A.hl", text);
         Diagnostic d = SUPPORT.diagnose(doc).stream().filter(x -> "HL-E-ARRAY-DECLARATOR".equals(x.code()))
                 .findFirst().orElseThrow();
@@ -121,22 +121,22 @@ class HadraEditingTest {
     @Test
     void missingFunKeywordCanBeAdded(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.ex;\n\nVoid m() {\n}\n";
+        String text = "def package com.ex;\n\nVoid m() {\n}\n";
         TextDocument doc = p.write("com/ex/A.hl", text);
         String fixed = apply(doc, titled(actionsAt(doc, Position.of(2, 1)), "Add 'fun'"));
-        assertEquals("package com.ex;\n\nfun Void m() {\n}\n", fixed);
+        assertEquals("def package com.ex;\n\nfun Void m() {\n}\n", fixed);
         assertTrue(SUPPORT.diagnose(p.write("com/ex/A.hl", fixed)).isEmpty());
     }
 
     @Test
     void unresolvedTypeOffersAnImportAndImportsAreInsertedInTheRightPlace(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.other;\n\nfun Void m() {\n    Path p = null;\n}\n";
+        String text = "def package com.other;\n\nfun Void m() {\n    Path p = null;\n}\n";
         TextDocument doc = p.write("com/other/A.hl", text);
-        assertEquals("package com.other;\n\nimport java.nio.file.Path;\n\nfun Void m() {\n    Path p = null;\n}\n",
+        assertEquals("def package com.other;\n\nimport java.nio.file.Path;\n\nfun Void m() {\n    Path p = null;\n}\n",
                 apply(doc, titled(actionsAt(doc, Position.of(3, 5)), "Import java.nio.file.Path")));
 
-        String withImports = "package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n}\n";
+        String withImports = "def package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n}\n";
         TextEdit after = HadraEditing.insertImport(new TextDocument("file:///x", "hl", 1, withImports), "java.util.List");
         assertEquals(Range.of(3, 0, 3, 0), after.range());
         assertEquals("import java.util.List;\n", after.newText());
@@ -148,22 +148,22 @@ class HadraEditingTest {
     @Test
     void organizeImportsRemovesUnusedDuplicatesAndSorts(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.other;\n\nimport java.util.Map;\nimport com.ex.Foo;\nimport java.util.List;\n"
+        String text = "def package com.other;\n\nimport java.util.Map;\nimport com.ex.Foo;\nimport java.util.List;\n"
                 + "import java.util.Map;\nimport java.io.*;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n}\n";
         TextDocument doc = p.write("com/other/A.hl", text);
         CodeActionItem organize = titled(actionsAt(doc, Position.of(0, 0)), "Organize imports");
         assertEquals("source.organizeImports", organize.kind());
-        assertEquals("package com.other;\n\nimport com.ex.Foo;\nimport java.io.*;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n}\n",
+        assertEquals("def package com.other;\n\nimport com.ex.Foo;\nimport java.io.*;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n}\n",
                 apply(doc, organize));
         // already organized: nothing to offer
-        String clean = "package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n}\n";
+        String clean = "def package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n}\n";
         assertNull(HadraEditing.organizeImports(p.write("com/other/B.hl", clean)));
     }
 
     @Test
     void workspaceSymbolsSearchTheWholeProject(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.other;\n\ntype class FooBarBaz() {\n    fun Void run() {}\n}\n";
+        String text = "def package com.other;\n\ntype FooBarBaz() {\n    fun Void run() {}\n}\n";
         TextDocument doc = p.write("com/other/FooBarBaz.hl", text);
         List<WorkspaceSymbolInfo> found = SUPPORT.workspaceSymbols("Foo", List.of(doc));
         assertTrue(found.stream().anyMatch(s -> s.name().equals("Foo") && s.kind() == SymbolKind.CLASS
@@ -178,9 +178,41 @@ class HadraEditingTest {
     }
 
     @Test
+    void workspaceSymbolsWorkFromAModuleDescriptor(@TempDir Path dir) throws Exception {
+        Project p = new Project(dir);
+        String moduleText = "def module \"com.ex:core#1.0\" {\n}\n";
+        Path module = dir.resolve("module.hl");
+        TextDocument moduleDoc = new TextDocument(module.toUri().toString(), "hl", 1, moduleText);
+        List<WorkspaceSymbolInfo> found = SUPPORT.workspaceSymbols("Foo", List.of(moduleDoc));
+        assertTrue(found.stream().anyMatch(s -> s.name().equals("Foo") && s.kind() == SymbolKind.CLASS),
+                found.toString());
+        List<WorkspaceSymbolInfo> methods = SUPPORT.workspaceSymbols("get", List.of(moduleDoc));
+        assertTrue(methods.stream().anyMatch(s -> s.name().equals("get") && "Foo".equals(s.containerName())),
+                methods.toString());
+    }
+
+    @Test
+    void lspWorkspaceSymbolReturnsProjectSymbolsForAnOpenModule(@TempDir Path dir) throws Exception {
+        Project p = new Project(dir);
+        HadraLspServer server = new HadraLspServer("test");
+        String moduleUri = dir.resolve("module.hl").toUri().toString();
+        server.didOpen(new org.eclipse.lsp4j.DidOpenTextDocumentParams(
+                new org.eclipse.lsp4j.TextDocumentItem(moduleUri, "hl", 1,
+                        "def module \"com.ex:core#1.0\" {\n}\n")));
+        org.eclipse.lsp4j.jsonrpc.messages.Either<List<? extends org.eclipse.lsp4j.SymbolInformation>,
+                List<? extends org.eclipse.lsp4j.WorkspaceSymbol>> result = server
+                .symbol(new org.eclipse.lsp4j.WorkspaceSymbolParams("Foo")).get();
+        assertTrue(result.isLeft());
+        assertTrue(result.getLeft().stream().anyMatch(s -> s.getName().equals("Foo")
+                && s.getKind() == org.eclipse.lsp4j.SymbolKind.Class), result.getLeft().toString());
+        assertTrue(result.getLeft().stream().anyMatch(s -> s.getName().equals("Foo")
+                && s.getLocation().getUri().endsWith("/com/ex/Foo.hl")), result.getLeft().toString());
+    }
+
+    @Test
     void signatureHelpListsOverloadsAndConstructorsWithActiveParameter(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n"
+        String text = "def package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n"
                 + "    println(f.get(2));\n}\n";
         TextDocument doc = p.write("com/other/A.hl", text);
         SignatureHelpResult ctor = SUPPORT.signatureHelp(doc, at(text, "\"a\"", 0));
@@ -203,11 +235,45 @@ class HadraEditingTest {
     @Test
     void documentHighlightMarksOccurrencesInTheFileOnly(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n    println(f);\n}\n";
+        String text = "def package com.other;\n\nimport com.ex.Foo;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n    println(f);\n}\n";
         TextDocument doc = p.write("com/other/A.hl", text);
         List<Range> marks = SUPPORT.documentHighlights(doc, at(text, "f = ", 0));
         assertEquals(2, marks.size(), marks.toString());
         assertTrue(marks.stream().allMatch(r -> r.start().line() >= 5));
+    }
+
+    @Test
+    void oldStandardDialectSpellingsGetARewriteQuickFix(@TempDir Path dir) throws Exception {
+        Project p = new Project(dir);
+        String[][] cases = {
+                {"OldClass.hl", "def package com.ex;\n\ntype class OldClass(Int x);\n",
+                        "def package com.ex;\n\ntype OldClass(Int x);\n", "Rewrite 'type class' to 'type'"},
+                {"OldIface.hl", "def package com.ex;\n\ntype interface OldIface { fun Int get(); }\n",
+                        "def package com.ex;\n\n@interface type OldIface { fun Int get(); }\n",
+                        "Rewrite 'type interface' to '@interface type'"},
+                {"OldEnum.hl", "def package com.ex;\n\ntype enum OldEnum { A, B }\n",
+                        "def package com.ex;\n\n@enum type OldEnum { A, B }\n",
+                        "Rewrite 'type enum' to '@enum type'"},
+                {"OldAlias.hl", "def package com.ex;\n\ntype alias OldAlias = Int;\n",
+                        "def package com.ex;\n\ntype OldAlias = Int;\n", "Rewrite 'type alias' to 'type'"},
+                {"OldPackage.hl", "package com.ex;\n\ntype OldPackage(Int x);\n",
+                        "def package com.ex;\n\ntype OldPackage(Int x);\n", "Rewrite 'package' to 'def package'"},
+                {"OldSyntaxUse.hl", "def package com.ex;\n\n@use syntax \"query\";\n",
+                        "def package com.ex;\n\ndef syntax \"query\";\n",
+                        "Rewrite '@use syntax' to 'def syntax'"},
+        };
+        for (String[] c : cases) {
+            String text = c[1];
+            TextDocument doc = p.write("com/ex/" + c[0], text);
+            Diagnostic d = SUPPORT.diagnose(doc).stream().filter(x -> "HL-E-OLD-SYNTAX".equals(x.code()))
+                    .findFirst().orElseThrow(() -> new AssertionError(c[0] + ": " + SUPPORT.diagnose(doc)));
+            CodeActionItem action = titled(actionsAt(doc, d.range().start()), c[3]);
+            assertEquals(c[2], apply(doc, action), c[0]);
+            if (!c[0].equals("OldSyntaxUse.hl")) {
+                assertTrue(SUPPORT.diagnose(p.write("com/ex/" + c[0], c[2])).isEmpty(),
+                        c[0] + " after rewrite: " + SUPPORT.diagnose(p.write("com/ex/" + c[0], c[2])));
+            }
+        }
     }
 
     @Test

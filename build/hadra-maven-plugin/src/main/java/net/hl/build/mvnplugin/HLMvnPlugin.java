@@ -78,7 +78,8 @@ public class HLMvnPlugin extends AbstractMojo {
         if (!getSourceDirectory().isDirectory()) {
             getLog().info("no source under " + getSourceDirectory());
             return;
-        }        List<String> compileClasspathElements = new ArrayList<>();
+        }
+        List<String> compileClasspathElements = new ArrayList<>();
         try {
             compileClasspathElements = project.getCompileClasspathElements();
         } catch (DependencyResolutionRequiredException e) {

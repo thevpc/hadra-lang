@@ -74,6 +74,21 @@ public class HLnbCompletionEngineTest {
     }
 
     @Test
+    public void completesMembersOfStandardDialectV1Types() {
+        HLnbProjectState state = new HLnbProjectState("<test-v1>");
+        String code = "def package com.example.demo;\n\n"
+                + "type Box(Int count) {\n"
+                + "  fun Int value(Int a) -> a + count;\n"
+                + "}\n"
+                + "var Box b = Box(1);\n"
+                + "b.";
+        List<HLnbCompletionItem> items = complete(code, code.length(), state);
+        assertNotNull(find(items, "count", HLnbCompletionItem.Kind.FIELD),
+                items.stream().map(i -> i.name + ":" + i.kind).limit(40).collect(Collectors.toList()).toString());
+        assertNotNull(find(items, "value", HLnbCompletionItem.Kind.METHOD));
+    }
+
+    @Test
     public void completesMembersOfJdkTypes() {
         HLnbProjectState state = new HLnbProjectState("<test>");
         String code = "String s = \"abc\";\ns.";

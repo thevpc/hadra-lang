@@ -36,6 +36,11 @@ public final class HLnbDiagnostics {
     }
 
     public static Error toError(JSourceMessage message, FileObject file, int textLength, int index) {
+        return toError(message, file, textLength, index, offset -> offset);
+    }
+
+    public static Error toError(JSourceMessage message, FileObject file, int textLength, int index,
+            java.util.function.IntUnaryOperator toOriginal) {
         Severity severity = severityFor(message == null ? null : message.getLevel());
         if (severity == null) {
             return null;
@@ -56,6 +61,12 @@ public final class HLnbDiagnostics {
         JTextSourceToken token = message == null ? null : message.getToken();
         long rawStart = token == null ? -1 : token.getStartCharacterNumber();
         long rawEnd = token == null ? -1 : token.getEndCharacterNumber();
+        if (rawStart >= 0 && toOriginal != null) {
+            rawStart = toOriginal.applyAsInt((int) rawStart);
+        }
+        if (rawEnd >= 0 && toOriginal != null) {
+            rawEnd = toOriginal.applyAsInt((int) rawEnd);
+        }
         boolean lineError = rawStart < 0 || rawEnd < 0;
         int start;
         int end;

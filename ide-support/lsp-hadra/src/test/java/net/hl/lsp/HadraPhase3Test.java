@@ -38,9 +38,9 @@ class HadraPhase3Test {
     }
 
     private static final String FOO = """
-            package com.ex;
+            def package com.ex;
 
-            type class Foo(Int x, String name) {
+            type Foo(Int x, String name) {
                 fun Int get() -> x;
                 fun Int get(Int d) -> x + d;
             }
@@ -105,7 +105,7 @@ class HadraPhase3Test {
     @Test
     void inlayHintsNameArgumentsAndShowInferredTypes(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.other;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n    val total = f.get(2);\n"
+        String text = "def package com.other;\n\nfun Void m() {\n    Foo f = Foo(1, \"a\");\n    val total = f.get(2);\n"
                 + "    Int d = 5;\n    println(f.get(d));\n}\n";
         TextDocument doc = p.write("com/other/A.hl", text);
         List<InlayHintInfo> hints = SUPPORT.inlayHints(doc, Range.of(0, 0, 8, 0));
@@ -172,7 +172,7 @@ class HadraPhase3Test {
     @Test
     void changesOutsideTheEditorRefreshOpenDocuments(@TempDir Path dir) throws Exception {
         Project p = new Project(dir);
-        String text = "package com.other;\n\nfun Void m() {\n    Gadget g = Gadget();\n}\n";
+        String text = "def package com.other;\n\nfun Void m() {\n    Gadget g = Gadget();\n}\n";
         TextDocument doc = p.write("com/other/A.hl", text);
 
         List<org.eclipse.lsp4j.PublishDiagnosticsParams> published = new CopyOnWriteArrayList<>();
@@ -210,7 +210,7 @@ class HadraPhase3Test {
         assertFalse(before.getDiagnostics().isEmpty(), "Gadget does not exist yet");
 
         // another tool creates the missing type on disk
-        TextDocument gadget = p.write("com/other/Gadget.hl", "package com.other;\n\ntype class Gadget() {\n}\n");
+        TextDocument gadget = p.write("com/other/Gadget.hl", "def package com.other;\n\ntype Gadget() {\n}\n");
         server.didChangeWatchedFiles(new org.eclipse.lsp4j.DidChangeWatchedFilesParams(List.of(
                 new org.eclipse.lsp4j.FileEvent(gadget.uri(), org.eclipse.lsp4j.FileChangeType.Created))));
         org.eclipse.lsp4j.PublishDiagnosticsParams after = published.get(published.size() - 1);

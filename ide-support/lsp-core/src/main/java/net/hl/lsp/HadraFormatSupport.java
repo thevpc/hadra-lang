@@ -143,7 +143,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
      * diagnostics at descriptor offsets. Module LSP support can be added on
      * top of {@code HModuleBlock} later without changing this boundary.
      */
-    private static boolean isModuleDescriptor(TextDocument document) {
+    static boolean isModuleDescriptor(TextDocument document) {
         if (document == null || document.uri() == null) {
             return false;
         }
@@ -193,12 +193,10 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
             DiagnosticSeverity severity = d.error ? DiagnosticSeverity.ERROR : DiagnosticSeverity.WARNING;
             Range range = range(document, d.start, d.end);
             String code = d.code == null || d.code.isBlank() ? "HL_ERROR" : d.code;
-            Diagnostic built = new Diagnostic(range, severity, code, "hadra-lang", d.message);
-            if ("HL_INTERNAL".equals(code)) {
-                built = HadraEditing.refine(document, built);
-                if (built == null) {
-                    continue;
-                }
+            Diagnostic built = HadraEditing.refine(document,
+                    new Diagnostic(range, severity, code, "hadra-lang", d.message));
+            if (built == null) {
+                continue;
             }
             String key = built.severity() + "|" + built.range() + "|" + built.code() + "|" + built.message();
             if (seen.add(key)) {
@@ -630,9 +628,11 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
     public List<net.hl.lsp.api.WorkspaceSymbolInfo> workspaceSymbols(String query, List<TextDocument> anchors) {
         try {
             List<TextDocument> files = new ArrayList<>();
-            for (TextDocument a : anchors) {
-                if (a != null && !isModuleDescriptor(a)) {
-                    files.add(a);
+            if (anchors != null) {
+                for (TextDocument a : anchors) {
+                    if (a != null) {
+                        files.add(a);
+                    }
                 }
             }
             return HadraEditing.workspaceSymbols(query, files);
@@ -1082,7 +1082,7 @@ public class HadraFormatSupport implements FormatSupport, SymbolSupport, Definit
         return document.range(s, e);
     }
 
-    static boolean isValidIdentifier(String name) {
+    public static boolean isValidIdentifier(String name) {
         if (name == null || name.isEmpty()) {
             return false;
         }

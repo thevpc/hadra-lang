@@ -45,6 +45,18 @@ public class HLnbDiagnosticsTest {
     }
 
     @Test
+    public void diagnosticOffsetsCanBeMappedBackToEditorText() {
+        JToken token = new JToken();
+        token.startCharacterNumber = 8;
+        token.endCharacterNumber = 11;
+        JSourceMessage message = JSourceMessage.error("E2", "group", token, "bad token");
+        Error error = HLnbDiagnostics.toError(message, null, 20, 0, offset -> offset - 2);
+        assertNotNull(error);
+        assertEquals(6, error.getStartPosition());
+        assertEquals(9, error.getEndPosition());
+    }
+
+    @Test
     public void offsetsAreNeverNegative() {
         assertEquals(0, HLnbDiagnostics.clamp(-5, 100));
         assertEquals(0, HLnbDiagnostics.clamp(-5, 0));

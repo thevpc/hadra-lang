@@ -69,7 +69,10 @@ final class HadraEditing {
         int[] span = null;
         Matcher tok = Pattern.compile("`([^`]+)`").matcher(m.group(3));
         String token = tok.find() ? tok.group(1) : null;
-        if ("HL-E-ARRAY-DECLARATOR".equals(code)) {
+        if ("HL-E-OLD-SYNTAX".equals(code)) {
+            int[] oldSpan = oldSyntaxSpan(lineText);
+            span = oldSpan != null ? oldSpan : new int[]{0, Math.max(1, lineText.stripTrailing().length())};
+        } else if ("HL-E-ARRAY-DECLARATOR".equals(code)) {
             Matcher a = ARRAY_DECLARATOR.matcher(lineText);
             if (a.find()) {
                 span = new int[]{a.start(), a.end()};
@@ -95,6 +98,63 @@ final class HadraEditing {
 
     private static final Pattern ARRAY_DECLARATOR =
             Pattern.compile("\\b([A-Z][\\w.<>]*)\\s+([A-Za-z_$][\\w$]*)\\s*\\[([^\\]]*)\\]");
+    private static final Pattern OLD_TYPE_SYNTAX =
+            Pattern.compile("\\btype\\s+(?:class|interface|enum|alias)\\b");
+    private static final Pattern OLD_USE_SYNTAX =
+            Pattern.compile("@use\\s+syntax\\b");
+    private static final Pattern OLD_IMPORT_PACKAGE =
+            Pattern.compile("\\bimport\\s+package\\b");
+    private static final Pattern OLD_PACKAGE =
+            Pattern.compile("(?<![\\w$.])package\\b");
+
+    /** The old Standard Dialect spelling on a line: the range to rewrite and its replacement. */
+    private static int[] oldSyntaxSpan(String line) {
+        Matcher m = OLD_USE_SYNTAX.matcher(line);
+        if (m.find()) {
+            return new int[]{m.start(), m.end()};
+        }
+        m = OLD_TYPE_SYNTAX.matcher(line);
+        if (m.find()) {
+            return new int[]{m.start(), m.end()};
+        }
+        m = OLD_IMPORT_PACKAGE.matcher(line);
+        if (m.find()) {
+            return new int[]{m.start(), m.end()};
+        }
+        m = OLD_PACKAGE.matcher(line);
+        while (m.find()) {
+            String before = line.substring(0, m.start()).stripTrailing();
+            if (before.endsWith("def")) {
+                continue;
+            }
+            return new int[]{m.start(), m.end()};
+        }
+        return null;
+    }
+
+    /** The Standard Dialect v1 spelling of an old diagnostic token, or null when it has no direct rewrite. */
+    private static String oldSyntaxReplacement(String old) {
+        String n = old == null ? "" : old.trim().replaceAll("\\s+", " ");
+        if (n.equals("package")) {
+            return "def package";
+        }
+        if (n.equals("@use syntax")) {
+            return "def syntax";
+        }
+        if (n.equals("type class")) {
+            return "type";
+        }
+        if (n.equals("type interface")) {
+            return "@interface type";
+        }
+        if (n.equals("type enum")) {
+            return "@enum type";
+        }
+        if (n.equals("type alias")) {
+            return "type";
+        }
+        return null;
+    }
 
     // ------------------------------------------------------------------ workspace symbols
 
@@ -106,7 +166,20 @@ final class HadraEditing {
             if (!roots.add(state.rootId())) {
                 continue;
             }
-            HLSPCompiler.Snapshot snapshot = HadraFormatSupport.compile(anchor, state);
+            TextDocument target = anchor;
+            if (HadraFormatSupport.isModuleDescriptor(anchor)) {
+                target = null;
+                for (HadraProjectState.ProjectFile pf : state.projectFiles(anchor)) {
+                    if (!HadraFormatSupport.isModuleDescriptor(pf.document)) {
+                        target = pf.document;
+                        break;
+                    }
+                }
+                if (target == null) {
+                    continue;
+                }
+            }
+            HLSPCompiler.Snapshot snapshot = HadraFormatSupport.compile(target, state);
             Map<String, HLSPCompiler.Symbol> byId = new LinkedHashMap<>();
             for (HLSPCompiler.Symbol s : snapshot.symbols()) {
                 byId.put(s.id, s);
@@ -116,7 +189,7 @@ final class HadraEditing {
                         || !matches(query, s.name)) {
                     continue;
                 }
-                TextDocument doc = HadraFormatSupport.documentFor(anchor, snapshot, s.sourceName);
+                TextDocument doc = HadraFormatSupport.documentFor(target, snapshot, s.sourceName);
                 if (doc == null || s.selectionEnd > doc.length()) {
                     continue;
                 }
@@ -386,6 +459,22 @@ final class HadraEditing {
         String text = document.text();
         String at = text.substring(Math.min(ds, text.length()), Math.min(de, text.length()));
         switch (code) {
+            case "HL-E-OLD-SYNTAX": {
+                String replacement = oldSyntaxReplacement(at);
+                if (replacement != null) {
+                    out.add(fix("Rewrite '" + at + "' to '" + replacement + "'", document, d, ds, de, replacement));
+                } else if (at.replaceAll("\\s+", " ").equals("import package")) {
+                    int eol = document.lineEndOffset(document.positionAt(ds).line());
+                    String line = text.substring(ds, Math.min(eol, text.length())).trim();
+                    Matcher m = Pattern.compile("import\\s+package\\s+([\\w.$:#+\\-]+)\\s*;?").matcher(line);
+                    if (m.matches()) {
+                        String dependency = "def deps \"" + m.group(1) + "\";";
+                        out.add(fix("Rewrite to '" + dependency + "'", document, d, ds,
+                                Math.min(eol, text.length()), dependency));
+                    }
+                }
+                break;
+            }
             case "HL-E-PRIMITIVE": {
                 Matcher m = Pattern.compile("write `([^`]+)`").matcher(d.message());
                 if (m.find()) {

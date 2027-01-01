@@ -74,7 +74,19 @@ public class HLnbSemanticAnalyzer extends SemanticAnalyzer<HLnbParserResult> {
                     }
                 }
             });
-            semanticHighlights = Collections.unmodifiableMap(highlights);
+            Map<OffsetRange, Set<ColoringAttributes>> mapped = highlights;
+            if (result.hasSourceMapping()) {
+                Map<OffsetRange, Set<ColoringAttributes>> remapped = new HashMap<>();
+                for (Map.Entry<OffsetRange, Set<ColoringAttributes>> entry : highlights.entrySet()) {
+                    int start = result.toOriginalOffset(entry.getKey().getStart());
+                    int end = result.toOriginalOffset(entry.getKey().getEnd());
+                    if (end > start) {
+                        remapped.put(new OffsetRange(start, end), entry.getValue());
+                    }
+                }
+                mapped = remapped;
+            }
+            semanticHighlights = Collections.unmodifiableMap(mapped);
         } catch (CancellationException ex) {
             // cancelled by a newer editor event; keep the previous result
         } catch (Throwable ex) {

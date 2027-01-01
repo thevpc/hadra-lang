@@ -74,6 +74,15 @@
         <!-- HadraLang compiler / runtime -->
         <dependency><groupId>net.thevpc.hl</groupId><artifactId>hadra-build-tool</artifactId><version>${hadra-version}</version></dependency>
         <dependency><groupId>net.thevpc.hl</groupId><artifactId>hadra-lang</artifactId><version>${hadra-version}</version></dependency>
+        <!-- compiler-backed rename/reference/symbol model used by NetBeans actions; LSP4J is not needed in-process -->
+        <dependency>
+            <groupId>net.thevpc.hl</groupId>
+            <artifactId>hadra-lsp-core</artifactId>
+            <version>${hadra-version}</version>
+            <exclusions>
+                <exclusion><groupId>org.eclipse.lsp4j</groupId><artifactId>*</artifactId></exclusion>
+            </exclusions>
+        </dependency>
 
         <!-- editor -->
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-lexer</artifactId><version>${nb-version}</version></dependency>
@@ -88,6 +97,7 @@
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-editor</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-core-multiview</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-lsp-client</artifactId><version>${nb-version}</version></dependency>
+        <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-jumpto</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-refactoring-api</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-platform</artifactId><version>${nb-version}</version></dependency>
         <dependency><groupId>org.netbeans.api</groupId><artifactId>org-netbeans-modules-java-project-ui</artifactId><version>${nb-version}</version></dependency>

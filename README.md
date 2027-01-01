@@ -151,7 +151,7 @@ The best way to see what works is to run the unit tests of [`build/hadra-build-t
 | [`build/hadra-build-tool`](build/hadra-build-tool) | The effective tool: core + built-in extensions, and the end-to-end test suite |
 | [`build/hl`](build/hl) | The `hl` command-line tool |
 | [`build/hadra-maven-plugin`](build/hadra-maven-plugin) | Maven integration |
-| [`ide-support`](ide-support) | Standalone HadraLang LSP server (`lsp-hadra`), NetBeans plugin (`hl4nb`), IntelliJ plugin (`hl4idea`) and editor grammars |
+| [`ide-support`](ide-support) | Compiler-backed IDE model (`lsp-core`), standalone HadraLang LSP server (`lsp-hadra`), NetBeans plugin (`hl4nb`), IntelliJ plugin (`hl4idea`) and editor grammars |
 | [`doc`](doc) | Specification, grammar, status, examples and the [open ebook](doc/ebook/hadra-lang-book.md) |
 
 ## Documentation

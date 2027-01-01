@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.logging.Level;
 
+import net.hl.compiler.parser.HDialectV1;
 import net.thevpc.jeep.JCompilationUnit;
 import net.thevpc.jeep.JCompilerLog;
 import net.thevpc.jeep.JContext;
@@ -26,13 +27,26 @@ public class HLnbParserResult extends ParserResult {
     private final JCompilationUnit compilationUnit;
     private final List<Error> errors;
     private final String sourceText;
+    private final HDialectV1.MappedText sourceMapping;
+    private final boolean mapped;
+    private final boolean v1;
 
     public HLnbParserResult(Snapshot snapshot, JContext hcontext, JCompilationUnit compilationUnit,
             JCompilerLog log, Throwable failure, String sourceText) {
+        this(snapshot, hcontext, compilationUnit, log, failure, sourceText, null, false);
+    }
+
+    public HLnbParserResult(Snapshot snapshot, JContext hcontext, JCompilationUnit compilationUnit,
+            JCompilerLog log, Throwable failure, String sourceText, HDialectV1.MappedText sourceMapping,
+            boolean v1) {
         super(snapshot);
         this.hcontext = hcontext;
         this.compilationUnit = compilationUnit;
         this.sourceText = sourceText == null ? "" : sourceText;
+        this.sourceMapping = sourceMapping == null
+                ? HDialectV1.MappedText.identity(this.sourceText) : sourceMapping;
+        this.mapped = sourceMapping != null && !this.sourceMapping.text.equals(this.sourceText);
+        this.v1 = v1;
 
         List<Error> found = new ArrayList<>();
         if (log != null) {
@@ -42,7 +56,7 @@ public class HLnbParserResult extends ParserResult {
                     try {
                         Error error = HLnbDiagnostics.toError(message,
                                 snapshot == null ? null : safeFileObject(snapshot),
-                                this.sourceText.length(), index++);
+                                this.sourceText.length(), index++, this::toOriginalOffset);
                         if (error != null) {
                             found.add(error);
                         }
@@ -108,6 +122,24 @@ public class HLnbParserResult extends ParserResult {
     /** Returns the original snapshot without throwing. */
     public Snapshot snapshot() {
         return getSnapshot();
+    }
+
+    public boolean isV1() {
+        return v1;
+    }
+
+    public boolean hasSourceMapping() {
+        return mapped;
+    }
+
+    /** Maps a compiler-text offset back to the editor text. */
+    public int toOriginalOffset(int compiledOffset) {
+        return sourceMapping.toOriginal(compiledOffset);
+    }
+
+    /** Maps an editor-text offset to the compiler text. */
+    public int toCompiledOffset(int originalOffset) {
+        return sourceMapping.toRewritten(originalOffset);
     }
 
     @Override

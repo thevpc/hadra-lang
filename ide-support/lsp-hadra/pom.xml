@@ -24,6 +24,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>net.thevpc.hl</groupId>
+            <artifactId>hadra-lsp-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.eclipse.lsp4j</groupId>
             <artifactId>org.eclipse.lsp4j</artifactId>
             <version>${lsp4j.version}</version>

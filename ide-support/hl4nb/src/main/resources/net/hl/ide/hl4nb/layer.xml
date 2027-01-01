@@ -55,7 +55,16 @@
                     <attr name="instanceOf" stringvalue="org.netbeans.modules.lsp.client.spi.LanguageServerProvider"/>
                 </file>
                 <folder name="Popup">
-                    <!-- Refactor > Rename: the NetBeans LSP client implements it with textDocument/rename -->
+                    <!-- Go To actions from jumpto; symbol/type search uses the Hadra providers -->
+                    <file name="GoToType.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Edit/org-netbeans-modules-jumpto-type-GoToType.instance"/>
+                        <attr name="position" intvalue="900"/>
+                    </file>
+                    <file name="GoToSymbol.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Edit/org-netbeans-modules-jumpto-symbol-GoToSymbol.instance"/>
+                        <attr name="position" intvalue="910"/>
+                    </file>
+                    <!-- Refactor > Rename / Find Usages -->
                     <file name="RenameAction.shadow">
                         <attr name="originalFile" stringvalue="Actions/Refactoring/org-netbeans-modules-refactoring-api-ui-RenameAction.instance"/>
                         <attr name="position" intvalue="1300"/>
@@ -118,6 +127,18 @@
                             </file>
                         </folder>
                     </folder>
+                </folder>
+            </folder>
+        </folder>
+    </folder>
+    <folder name="Loaders">
+        <folder name="text">
+            <folder name="x-hl">
+                <folder name="Actions">
+                    <file name="WhereUsedAction.shadow">
+                        <attr name="originalFile" stringvalue="Actions/Refactoring/org-netbeans-modules-refactoring-api-ui-WhereUsedAction.instance"/>
+                        <attr name="position" intvalue="1900"/>
+                    </file>
                 </folder>
             </folder>
         </folder>

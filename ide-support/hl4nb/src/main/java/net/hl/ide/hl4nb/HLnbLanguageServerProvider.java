@@ -30,6 +30,14 @@ public class HLnbLanguageServerProvider implements MultiMimeLanguageServerProvid
             List<String> command = HLnbNutsLocator.buildServerCommand();
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+            org.netbeans.api.project.Project project = lookup == null ? null
+                    : lookup.lookup(org.netbeans.api.project.Project.class);
+            if (project != null) {
+                java.io.File dir = org.openide.filesystems.FileUtil.toFile(project.getProjectDirectory());
+                if (dir != null && dir.isDirectory()) {
+                    builder.directory(dir);
+                }
+            }
             Process process = builder.start();
             return LanguageServerDescription.create(
                     process.getInputStream(),

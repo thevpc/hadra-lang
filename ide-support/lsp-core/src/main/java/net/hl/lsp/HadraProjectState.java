@@ -38,16 +38,30 @@ public final class HadraProjectState {
     /** Live text of the documents open in the editor; takes precedence over the file on disk. */
     private static final Map<String, TextDocument> OPEN = new java.util.concurrent.ConcurrentHashMap<>();
 
-    static void documentOpened(TextDocument document) {
+    public static void documentOpened(TextDocument document) {
         if (document != null && document.uri() != null) {
             OPEN.put(document.uri(), document);
         }
     }
 
-    static void documentClosed(String uri) {
+    public static void documentClosed(String uri) {
         if (uri != null) {
             OPEN.remove(uri);
         }
+    }
+
+    /** Replaces the live document set (used by IDE integrations that do not go through LSP didOpen/didChange). */
+    public static void setOpenDocuments(java.util.Collection<TextDocument> documents) {
+        OPEN.clear();
+        if (documents != null) {
+            for (TextDocument document : documents) {
+                documentOpened(document);
+            }
+        }
+    }
+
+    public static java.util.List<TextDocument> openDocuments() {
+        return new ArrayList<>(OPEN.values());
     }
 
     private static final Logger LOG = Logger.getLogger(HadraProjectState.class.getName());
