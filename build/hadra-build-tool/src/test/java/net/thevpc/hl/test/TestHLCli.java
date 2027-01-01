@@ -198,6 +198,33 @@ public class TestHLCli {
     }
 
     @Test
+    public void aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository() throws Exception {
+        Path plugin = java.nio.file.Paths.get(System.getProperty("user.home"),
+                ".m2/repository/net/thevpc/hl/hadra-maven-plugin/1.2.0.0/hadra-maven-plugin-1.2.0.0.jar");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.isRegularFile(plugin), "the local Maven plugin is installed");
+        Path repo = Files.createTempDirectory("hl-pub-repo");
+        Path dir = Files.createTempDirectory("hl-wsnew");
+        Assertions.assertEquals(0, hl(dir, "new", "com.example:suite#1.0", "--workspace").code);
+        Path app = dir.resolve("suite/app");
+        Files.writeString(app.resolve("module.hl"), "def module \"com.example:app#1.0\" {\n"
+                + "  deps { \"org.junit.jupiter:junit-jupiter#5.10.2\" for test; }\n"
+                + "  repositories { @id(\"local-pub\") @publish \"" + repo.toUri() + "\" }\n"
+                + "}\n");
+        Path test = app.resolve("src/test/hl/com/example/app/AppTest.hl");
+        Files.createDirectories(test.getParent());
+        Files.writeString(test, "def package com.example.app;\nimport org.junit.jupiter.api.*;\nimport org.junit.jupiter.api.Assertions.*;\n"
+                + "type AppTest() {\n  @Test fun void adds() { Assertions.assertEquals(4, 2 + 2); }\n}\n");
+        Out testRun = hl(dir.resolve("suite"), "--offline", "test");
+        Assertions.assertEquals(0, testRun.code, testRun.err + testRun.out);
+        Assertions.assertTrue(Files.isRegularFile(app.resolve("target/surefire-reports/com.example.app.AppTest.txt")),
+                "Maven ran the HL test class");
+        Out publish = hl(app, "publish", "--skip-tests");
+        Assertions.assertEquals(0, publish.code, publish.err + publish.out);
+        Assertions.assertTrue(Files.isRegularFile(repo.resolve("com/example/app/1.0/app-1.0.jar")),
+                "the published jar is in the file repository");
+    }
+
+    @Test
     public void anAutoDependencyBringsTheDefaultEnvironmentOfItsModule() throws Exception {
         Path dir = Files.createTempDirectory("hl-auto");
         Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" \"plain\" }\n}\n");

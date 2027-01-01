@@ -558,7 +558,8 @@ public final class HModuleBlock {
                                     next();
                                     StringBuilder sb = new StringBuilder();
                                     while (!is(")")) {
-                                        sb.append(unquote(next().text));
+                                        String raw = next().text;
+                                        sb.append(raw.startsWith("\"") ? unquote(raw) : raw);
                                     }
                                     next();
                                     av = sb.toString();

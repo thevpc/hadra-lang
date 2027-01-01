@@ -65,6 +65,7 @@ public final class HModulePom {
             }
             x.append("  </repositories>\n");
         }
+        writeDistributionManagement(b, x);
         if (!b.versions.isEmpty()) {
             x.append("  <dependencyManagement>\n    <dependencies>\n");
             for (HModuleBlock.Version v : b.versions) {
@@ -154,6 +155,45 @@ public final class HModulePom {
         }
         x.append("</project>\n");
         return x.toString();
+    }
+
+    private static void writeDistributionManagement(HModuleBlock b, StringBuilder x) {
+        HModuleBlock.Repo release = null;
+        HModuleBlock.Repo snapshot = null;
+        int k = 0;
+        for (HModuleBlock.Repo r : b.repositories) {
+            if (r.excluded || r.annotations == null) {
+                continue;
+            }
+            String publish = r.annotations.get("publish");
+            if (publish == null || "false".equals(publish)) {
+                continue;
+            }
+            boolean releases = !"false".equals(r.annotations.get("releases"));
+            boolean snapshots = !"false".equals(r.annotations.get("snapshots"));
+            if (releases && release == null) {
+                release = r;
+            }
+            if (snapshots && snapshot == null) {
+                snapshot = r;
+            }
+        }
+        if (release == null && snapshot == null) {
+            return;
+        }
+        x.append("  <distributionManagement>\n");
+        if (release != null) {
+            repo(x, "repository", release, "publish" + (release.annotations.containsKey("id") ? "" : ""));
+        }
+        if (snapshot != null) {
+            repo(x, "snapshotRepository", snapshot, "");
+        }
+        x.append("  </distributionManagement>\n");
+    }
+
+    private static void repo(StringBuilder x, String tag, HModuleBlock.Repo r, String unused) {
+        String id = r.annotations.containsKey("id") ? r.annotations.get("id") : "publish";
+        x.append("    <").append(tag).append(">\n      <id>").append(esc(id)).append("</id>\n      <url>").append(esc(r.url)).append("</url>\n    </").append(tag).append(">\n");
     }
 
     private static void coordinate(StringBuilder x, HModuleBlock.Coordinate c, String indent, String version) {

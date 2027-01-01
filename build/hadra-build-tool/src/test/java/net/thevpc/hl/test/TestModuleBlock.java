@@ -90,6 +90,21 @@ public class TestModuleBlock {
     }
 
     @Test
+    public void publishRepositoriesBecomeDistributionManagement() {
+        String m = "def module \"com.example:shop#1.0\" {\n"
+                + "  repositories {\n"
+                + "    @id(\"release-repo\") @publish @releases(true) @snapshots(false) \"https://repo.example/releases\"\n"
+                + "    @id(\"snap-repo\") @publish @releases(false) @snapshots(true) \"https://repo.example/snapshots\"\n"
+                + "    @id(\"readonly\") \"https://repo.example/read\"\n"
+                + "  }\n}\n";
+        String pom = HModulePom.generate(HModuleBlock.parseHeader(m), "module.hl");
+        Assertions.assertTrue(pom.contains("<distributionManagement>"), pom);
+        Assertions.assertTrue(pom.contains("<repository>\n      <id>release-repo</id>\n      <url>https://repo.example/releases</url>"), pom);
+        Assertions.assertTrue(pom.contains("<snapshotRepository>\n      <id>snap-repo</id>\n      <url>https://repo.example/snapshots</url>"), pom);
+        Assertions.assertFalse(pom.contains("<id>readonly</id></distributionManagement>"), pom);
+    }
+
+    @Test
     public void aWorkspaceModuleListsItsModules() {
         HModuleBlock b = HModuleBlock.parseHeader("def module \"com.example:shop#1.0\" { modules { \"core\" \"web\" !\"scratch\" } }");
         String pom = HModulePom.generate(b, "module.hl");
