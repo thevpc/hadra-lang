@@ -119,8 +119,11 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - template definitions are packaged in module jars under
     `META-INF/hl/templates/` (covered by `templateDefinitionsArePackagedInTheModuleJar`)
     and loaded from classpath jars/folders in the consuming compilation unit
-    (covered by `templatesFromDependencyModulesExpandInTheConsumer`); template
-    functions/specialisation and package-aware template imports remain
+    (covered by `templatesFromDependencyModulesExpandInTheConsumer`); static
+    specialisation `@specialize` selects the most specific declaration and
+    rejects equally specific ties with `HL-E-TPL-SPECIALIZE` (covered by
+    `dialectV1TemplateSpecializationSelectsMostSpecificDeclaration`); template
+    functions and package-aware template imports remain
   - expression uses and mixed erased/static parameter rules remain
 - [ ] **Annotations and declarations**:
   - `@override`/`@Override` semantic validation — **done** (`HL-E-NOT-OVERRIDE` for
@@ -508,6 +511,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - added lossless token/trivia document with byte-exact round-trip and incremental edits.
 - Conversion resolution batch:
   - direct candidate specificity, ambiguity diagnostics and no-chain checks for implicit conversions.
+- Template specialization batch:
+  - `@specialize` declarations match literal parameters and win over general templates.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

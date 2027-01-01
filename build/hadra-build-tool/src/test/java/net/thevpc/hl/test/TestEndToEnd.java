@@ -1495,6 +1495,27 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TemplateSpecializationSelectsMostSpecificDeclaration() {
+        String general = "@template type Vec<\\T, Int N> {\n"
+                + "  fun String kind() -> \"general \\{T}\";\n"
+                + "  fun Int cap() -> N;\n"
+                + "}\n";
+        String specialized = "@specialize type Vec<Bool, Int N> {\n"
+                + "  fun String special() -> \"bool-\" + N;\n"
+                + "}\n";
+        expect("@dialect prelude;\n" + general + specialized
+                + "var v1 = Vec<Int, 3>();\nvar v2 = Vec<Bool, 4>();\n"
+                + "println(v1.kind() + \" \" + v1.cap());\nprintln(v2.special());\n",
+                "general Integer 3\nbool-4\n");
+        RunHelper.Result ambiguous = RunHelper.run("@dialect prelude;\n"
+                + "@specialize type Vec<Bool, Int N> { fun String a() -> \"a\"; }\n"
+                + "@specialize type Vec<Bool, Int M> { fun String b() -> \"b\"; }\n"
+                + "println(Vec<Bool, 2>().a());\n");
+        Assertions.assertFalse(ambiguous.ok(), ambiguous.toString());
+        Assertions.assertTrue(ambiguous.errors.contains("HL-E-TPL-SPECIALIZE"), ambiguous.errors);
+    }
+
+    @Test
     public void dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation() {
         String head = "@dialect prelude;\n@concept Addable<T> { fun T +(T) }\n"
                 + "type Money(Int c) { def op Money (this + Money o) -> Money(c + o.c); }\n"

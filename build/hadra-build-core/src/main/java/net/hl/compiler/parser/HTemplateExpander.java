@@ -76,6 +76,7 @@ public class HTemplateExpander {
         String defaultExpr;
         String valueType;
         boolean isPack;
+        String literal;
     }
 
     private static class Template {
@@ -83,6 +84,7 @@ public class HTemplateExpander {
         int source;
         int start;
         int end;
+        boolean specialized;
         List<Param> params = new ArrayList<>();
         String header;
         String body;
@@ -328,11 +330,11 @@ public class HTemplateExpander {
     /** `name`/source pairs of the templates a text declares, for packaging under `META-INF/hl/templates/` */
     public static List<String[]> templateDeclarations(String source) {
         List<String[]> out = new ArrayList<>();
-        if (source == null || !source.contains("@template")) {
+        if (source == null || !(source.contains("@template") || source.contains("@specialize"))) {
             return out;
         }
         String masked = mask(source);
-        Matcher mt = Pattern.compile("@template\\s+(?:(?:type|class)\\s+)*([A-Za-z_$][\\w$]*)\\s*<").matcher(masked);
+        Matcher mt = Pattern.compile("@(?:template|specialize)\\s+(?:(?:type|class)\\s+)*([A-Za-z_$][\\w$]*)\\s*<").matcher(masked);
         int from = 0;
         while (from < masked.length() && mt.find(from)) {
             int open = mt.end() - 1;
@@ -367,9 +369,9 @@ public class HTemplateExpander {
         }
         boolean[] anyUsage = {false};
         HTemplateEval eval = new HTemplateEval(sources);
-        Map<String, Template> byName = new LinkedHashMap<>();
+        Map<String, List<Template>> byName = new LinkedHashMap<>();
         for (Template t : templates) {
-            byName.put(t.name, t);
+            byName.computeIfAbsent(t.name, k -> new ArrayList<>()).add(t);
         }
         List<String> masked = new ArrayList<>();
         for (String s : sources) {
@@ -385,8 +387,8 @@ public class HTemplateExpander {
         }
         for (int si = 0; si < sources.size(); si++) {
             String m = masked.get(si);
-            for (Template t : byName.values()) {
-                Matcher mt = Pattern.compile("(?<![\\w$.])" + Pattern.quote(t.name) + "\\s*<").matcher(m);
+            for (Map.Entry<String, List<Template>> group : byName.entrySet()) {
+                Matcher mt = Pattern.compile("(?<![\\w$.])" + Pattern.quote(group.getKey()) + "\\s*<").matcher(m);
                 while (mt.find()) {
                     int open = mt.end() - 1;
                     if (inTemplate(templates, si, open)) {
@@ -396,46 +398,37 @@ public class HTemplateExpander {
                     if (close < 0) {
                         continue;
                     }
-                    List<String> args = splitTop(sources.get(si).substring(open + 1, close));
-                    int packIndex = -1;
-                    for (int k = 0; k < t.params.size(); k++) {
-                        if (t.params.get(k).isPack) {
-                            packIndex = k;
-                            break;
-                        }
-                    }
-                    if (packIndex >= 0 && packIndex != t.params.size() - 1) {
-                        continue;// packs are supported as the final parameter for now
-                    }
-                    int fixed = packIndex < 0 ? t.params.size() : packIndex;
-                    if (packIndex < 0 && args.size() > t.params.size()) {
-                        continue;
-                    }
-                    if (args.size() < fixed) {
-                        // trailing parameters with a default take it (or an empty final pack when everything before it is supplied)
-                        boolean covered = true;
-                        for (int k = args.size(); k < fixed; k++) {
-                            covered &= t.params.get(k).defaultExpr != null;
-                        }
-                        if (!covered) {
+                    List<String> rawArgs = splitTop(sources.get(si).substring(open + 1, close));
+                    Template t = null;
+                    List<String> args = null;
+                    int bestScore = -1;
+                    boolean tied = false;
+                    for (Template cand : group.getValue()) {
+                        List<String> prepared = prepareTemplateArgs(cand, rawArgs, eval);
+                        if (prepared == null) {
                             continue;
                         }
-                        args = new ArrayList<>(args);
-                        Map<String, Object> env = new HashMap<>();
-                        for (int k = 0; k < args.size(); k++) {
-                            env.put(t.params.get(k).name, args.get(k).trim());
-                        }
-                        for (int k = args.size(); k < fixed; k++) {
-                            Param dp = t.params.get(k);
-                            String v;
-                            try {
-                                v = String.valueOf(eval.eval(dp.defaultExpr, env));
-                            } catch (HTemplateEval.Failure f) {
-                                throw new IllegalStateException("template " + t.name + ": default of " + dp.name + ": " + f.getMessage());
+                        int score = (cand.specialized ? 1000 : 0);
+                        for (Param cp : cand.params) {
+                            if (cp.literal != null) {
+                                score += 10;
                             }
-                            env.put(dp.name, v);
-                            args.add(v);
                         }
+                        if (score > bestScore) {
+                            bestScore = score;
+                            t = cand;
+                            args = prepared;
+                            tied = false;
+                        } else if (score == bestScore) {
+                            tied = true;
+                        }
+                    }
+                    if (t == null) {
+                        continue;
+                    }
+                    if (tied) {
+                        throw new IllegalStateException("HL-E-TPL-SPECIALIZE: several equally specific template declarations of " + group.getKey()
+                                + " match <" + join(", ", rawArgs.toArray(new String[0])) + ">");
                     }
                     final List<String> finalArgs = args;
                     final int maxInstances = limit("hl.template.maxInstances", DEFAULT_MAX_INSTANCES);
@@ -443,6 +436,10 @@ public class HTemplateExpander {
                     List<String> genericArgs = new ArrayList<>();
                     for (int k = 0; k < t.params.size(); k++) {
                         Param p = t.params.get(k);
+                        if (p.literal != null) {
+                            staticArgs.add(p.literal);
+                            continue;
+                        }
                         if (p.isPack) {
                             for (int j = k; j < args.size(); j++) {
                                 (p.isStatic ? staticArgs : genericArgs).add(args.get(j).trim());
@@ -516,6 +513,59 @@ public class HTemplateExpander {
         return out;
     }
 
+    /** checks arity/defaults and literal patterns of one candidate template; null when it does not match */
+    private static List<String> prepareTemplateArgs(Template t, List<String> rawArgs, HTemplateEval eval) {
+        List<String> args = new ArrayList<>(rawArgs);
+        int packIndex = -1;
+        for (int k = 0; k < t.params.size(); k++) {
+            if (t.params.get(k).isPack) {
+                packIndex = k;
+                break;
+            }
+        }
+        if (packIndex >= 0 && packIndex != t.params.size() - 1) {
+            return null;// packs are supported as the final parameter for now
+        }
+        int fixed = packIndex < 0 ? t.params.size() : packIndex;
+        if (packIndex < 0 && args.size() > t.params.size()) {
+            return null;
+        }
+        if (args.size() < fixed) {
+            // trailing parameters with a default take it (or an empty final pack when everything before it is supplied)
+            boolean covered = true;
+            for (int k = args.size(); k < fixed; k++) {
+                covered &= t.params.get(k).defaultExpr != null;
+            }
+            if (!covered) {
+                return null;
+            }
+            Map<String, Object> env = new HashMap<>();
+            for (int k = 0; k < args.size(); k++) {
+                env.put(t.params.get(k).name, args.get(k).trim());
+            }
+            for (int k = args.size(); k < fixed; k++) {
+                Param dp = t.params.get(k);
+                String v;
+                try {
+                    v = String.valueOf(eval.eval(dp.defaultExpr, env));
+                } catch (HTemplateEval.Failure f) {
+                    throw new IllegalStateException("template " + t.name + ": default of " + dp.name + ": " + f.getMessage());
+                }
+                env.put(dp.name, v);
+                args.add(v);
+            }
+        }
+        for (int k = 0; k < t.params.size(); k++) {
+            Param p = t.params.get(k);
+            if (p.literal != null) {
+                if (k >= args.size() || !args.get(k).trim().equals(p.literal)) {
+                    return null;
+                }
+            }
+        }
+        return args;
+    }
+
     private static boolean inTemplate(List<Template> templates, int source, int pos) {
         for (Template t : templates) {
             if (t.source == source && pos >= t.start && pos < t.end) {
@@ -531,6 +581,9 @@ public class HTemplateExpander {
         List<String> keptParams = new ArrayList<>();
         for (int k = 0; k < t.params.size(); k++) {
             Param p = t.params.get(k);
+            if (p.literal != null) {
+                continue;
+            }
             if (p.isPack) {
                 List<Object> packValues = new ArrayList<>();
                 List<String> packArgs = new ArrayList<>();
@@ -665,13 +718,27 @@ public class HTemplateExpander {
                     params.add(parseParam(raw.trim()));
                 }
                 // `@template` in front of the class makes every parameter static (no erased generics left)
+                boolean specialized = false;
                 Matcher marker = Pattern.compile("@template\\s+(?:type\\s+)?$").matcher(m.substring(0, mt.start()));
                 if (marker.find()) {
                     for (Param p : params) {
                         p.isStatic = true;
                     }
+                } else {
+                    Matcher spec = Pattern.compile("@specialize\\s+(?:type\\s+)?$").matcher(m.substring(0, mt.start()));
+                    if (spec.find()) {
+                        specialized = true;
+                        for (Param p : params) {
+                            String raw = p.text == null ? "" : p.text.trim();
+                            if (!raw.startsWith("\\") && !raw.startsWith("@static") && !raw.contains("=")
+                                    && !raw.contains(":") && !raw.contains(" ") && !p.isValue && !p.isPack) {
+                                p.literal = raw;
+                                p.isStatic = true;
+                            }
+                        }
+                    }
                 }
-                boolean anyStatic = params.stream().anyMatch(p -> p.isStatic);
+                boolean anyStatic = specialized || params.stream().anyMatch(p -> p.isStatic);
                 int brace = indexOfTop(m, close + 1, '{');
                 if (!anyStatic || brace < 0) {
                     from = close + 1;
@@ -685,15 +752,23 @@ public class HTemplateExpander {
                 Template t = new Template();
                 t.name = mt.group(1);
                 t.source = si;
+                t.specialized = specialized;
                 t.params = params;
                 t.header = text.substring(close + 1, brace);
                 t.body = text.substring(brace + 1, end);
                 t.start = mt.start();
                 t.end = end + 1;
-                // a `@template` marker directly in front belongs to the extent
-                Matcher ann = Pattern.compile("@template\\s+(?:type\\s+)?$").matcher(m.substring(0, t.start));
-                if (ann.find()) {
-                    t.start = ann.start();
+                // a `@template` / `@specialize` marker directly in front belongs to the extent
+                if (specialized) {
+                    Matcher ann = Pattern.compile("@specialize\\s+(?:type\\s+)?$").matcher(m.substring(0, t.start));
+                    if (ann.find()) {
+                        t.start = ann.start();
+                    }
+                } else {
+                    Matcher ann = Pattern.compile("@template\\s+(?:type\\s+)?$").matcher(m.substring(0, t.start));
+                    if (ann.find()) {
+                        t.start = ann.start();
+                    }
                 }
                 out.add(t);
                 from = end + 1;
