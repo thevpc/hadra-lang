@@ -4225,6 +4225,12 @@ public final class HDialectV1 {
             if (fun >= toks.size() || !toks.get(fun).word || !toks.get(fun).text.equals("fun")) {
                 continue;
             }
+            if (fun + 1 < toks.size() && toks.get(fun + 1).word && toks.get(fun + 1).text.equals("this")) {
+                // `@implicit fun this(...) -> this(...)`: a conversion constructor; the parser reads the constructor itself
+                edit(edits, at.start, ann.end, "");
+                i = fun + 1;
+                continue;
+            }
             int nameIdx = -1;
             for (int j = fun + 1; j + 1 < toks.size(); j++) {
                 String x = toks.get(j).text;

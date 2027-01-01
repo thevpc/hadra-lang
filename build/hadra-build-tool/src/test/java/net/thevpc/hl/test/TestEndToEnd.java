@@ -1403,6 +1403,11 @@ public class TestEndToEnd {
                 + "println(Apple(2).size + \" \" + take(Apple(3)));\n", "6 9\n");
         expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nfun void main() { Apple a = 5; println(a); }\n", "Apple(10)\n");
         expect(head + "@implicit fun Apple of(Int size) -> Apple(size * 2);\nfun Int take(Apple a) -> a.size;\nprintln(take(5));\n", "10\n");
+        String ctor = "@dialect prelude;\ntype Apple(Int size) {\n"
+                + "  @implicit fun this(String s) -> this(Integer.parseInt(s));\n"
+                + "  fun String toString() -> \"Apple(\" + size + \")\";\n"
+                + "}\nApple a = \"42\";\nprintln(a);\n";
+        expect(ctor, "Apple(42)\n");
     }
 
     @Test
