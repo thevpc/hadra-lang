@@ -276,8 +276,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   9. standard dialect/stdlib parity matrix
   10. single-file/module/version/reproducibility
   11. fuzz/property tests (round-trip, parser termination, conflict resolution)
-- [ ] Resolve or re-document the remaining disabled tests:
-  - `0019`/`0020` (offline dependency fixture instead of network)
+- [x] Resolve or re-document the remaining disabled tests:
+  - `0019`/`0020` — resolved: resources use offline standard syntax with no remote dependency
   - `0038` — resolved: replaced design-note sample with a valid try/catch compile case
   - `TestGenerateJava 0047` — resolved: removed stale missing-resource case
 - [ ] Full suite stays green after every item: run
@@ -414,7 +414,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - JPMS batch:
   - `hl.jpms = "true"` generates a `module-info.class` exporting non-private packages.
 - Disabled-test cleanup:
-  - enabled/rewrote `0038` and removed stale `0047`.
+  - enabled/rewrote `0038`, removed stale `0047`, and rewrote `0019`/`0020` to offline syntax.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
