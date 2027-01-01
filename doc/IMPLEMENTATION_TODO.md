@@ -275,8 +275,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 ## 4. Compiler architecture and SPEC invariants (SPEC §4, §8, §10, §11, §19, §21)
 
 - [ ] **Lossless CST / round-trip**:
-  - token/trivia preservation and byte-equality round-trip for unknown constructs
-  - incremental edits and opaque future constructs
+  - lossless token/trivia document (`HLosslessCST`) preserves every byte and span,
+    keeps unknown constructs as opaque punctuation tokens, and supports incremental
+    edits (covered by `TestLosslessCST`); AST-node CST attachment and formatter/LSP
+    round-trip integration remain
 - [ ] **Preprocessing layer**:
   - bootstrap control tools isolation/sealing
   - deterministic extension loading/caching and provenance
@@ -499,6 +501,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `Type.of(args)` resolves to the declared `@factory`/`@implicit` factory function.
 - Import-scoped factory batch:
   - factories/implicit conversions honor file/package/import scope.
+- Lossless CST batch:
+  - added lossless token/trivia document with byte-exact round-trip and incremental edits.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
