@@ -483,6 +483,18 @@ public class HStage05CallResolver extends HStageType2 {
     }
 
     private boolean onSwitch(HNSwitch node, HLJCompilerContext compilerContext) {
+        if (!node.getUserObjects().containsKey("switchPatternBindingsChecked")) {
+            node.getUserObjects().put("switchPatternBindingsChecked", Boolean.TRUE);
+            for (HNSwitch.SwitchBranch branch : node.getCases()) {
+                if (branch instanceof HNSwitch.SwitchIs) {
+                    HNSwitch.SwitchIs is = (HNSwitch.SwitchIs) branch;
+                    if (is.getIdentifierToken() != null && is.getWhenTypes().size() > 1) {
+                        compilerContext.getLog().jerror("HL-E-SWITCH-PATTERN", "switch", is.getStartToken(),
+                                "a type pattern variable cannot bind across alternative types; write separate cases");
+                    }
+                }
+            }
+        }
         if (node.isExpressionMode()) {
             JTypePattern t = null;
             for (HNSwitch.SwitchBranch aCase : node.getCases()) {

@@ -1334,6 +1334,15 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void switchTypePatternBindingsMustBeConsistent() {
+        expect("@dialect prelude;\nfun String f(Object o) -> switch (o) { case is Integer | String -> \"value\"; default -> \"other\"; };\n"
+                + "println(f(3) + f(\"a\") + f(1.0));", "valuevalueother\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun String f(Object o) -> switch (o) { case is Integer | String i -> \"value\"; default -> \"other\"; };\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-SWITCH-PATTERN"), r.errors);
+    }
+
+    @Test
     public void enumSwitchSupportsCommaSeparatedLabels() {
         expect("@dialect prelude;\n@enum type Color { RED, GREEN, BLUE }\n"
                 + "fun String label(Color c) -> switch (c) { case Color.RED, Color.BLUE -> \"warm\"; default -> \"green\"; };\n"

@@ -66,7 +66,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - enum multi-label cases `case A, B:` — **done**, covered by
     `enumSwitchSupportsCommaSeparatedLabels`
   - mixed arrow/colon forms rejected (`HL-E-SWITCH-MIXED`, covered by
-    `mixedSwitchClauseFormsAreRejected`); inconsistent pattern bindings still to check
+    `mixedSwitchClauseFormsAreRejected`); inconsistent alternative type-pattern
+    bindings are rejected with `HL-E-SWITCH-PATTERN` (covered by
+    `switchTypePatternBindingsMustBeConsistent`)
   - switch expressions require a default arm (`HL-E-NO-DEFAULT`) unless an enum
     subject covers every constant, and require a value on every arm
     (`HL-E-NO-YIELD`), covered by
@@ -360,5 +362,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - value-returning constructs work nested inside larger expressions.
 - Modifier placement batch:
   - invalid modifiers on locals/fields are reported with `HL-E-MODIFIER`.
+- Switch pattern batch:
+  - alternative type patterns with one inconsistent variable binding are rejected.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
