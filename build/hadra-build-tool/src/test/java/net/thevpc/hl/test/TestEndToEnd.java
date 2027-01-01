@@ -1379,6 +1379,22 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TemplateNameFunctionsBuildIdentifiers() {
+        expect("@dialect prelude;\n@template type Namer<\\T> {\n"
+                + "  fun String \\{lower(T)}() -> \"lower\";\n"
+                + "  fun String \\{upper(T)}() -> \"upper\";\n"
+                + "  fun String \\{capitalize(\"name\")}() -> \"cap\";\n"
+                + "  fun String \\{camel(\"user_profile\")}() -> \"camel\";\n"
+                + "  fun String \\{snake(\"userProfile\")}() -> \"snake\";\n"
+                + "  fun String \\{camel(snake(\"orderItem\"))}() -> \"round\";\n"
+                + "}\n"
+                + "type User();\n"
+                + "var n = Namer<User>();\n"
+                + "println(n.user() + \" \" + n.USER() + \" \" + n.Name() + \" \" + n.userProfile() + \" \" + n.user_profile() + \" \" + n.orderItem());\n",
+                "lower upper cap camel snake round\n");
+    }
+
+    @Test
     public void dialectV1TemplateParameterPacksExpandGeneratedMembers() {
         expect("@dialect prelude;\n@template type Service<T...> {\n"
                 + "  \\for (U : T) { fun U create\\{U}(U u) -> u; }\n"

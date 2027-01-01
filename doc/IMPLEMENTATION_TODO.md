@@ -105,6 +105,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - final static parameter packs `T...` with `\for` expansion — **done**, covered by
     `dialectV1TemplateParameterPacksExpandGeneratedMembers`; packs that are not
     final, pack overload/deduction, and member-filtering reflection remain
+  - compile-time name functions (`capitalize`, `lower`, `upper`, `camel`,
+    `snake`, plural/singular) and string methods — **done**, covered by
+    `dialectV1TemplateNameFunctionsBuildIdentifiers`; `T.mangled`/`T.fullName`
+    and `HL-E-TPL-BAD-NAME` validation remain
   - template functions, `@concept` structural constraints, specialisation and
     distribution metadata remain
   - expression uses and mixed erased/static parameter rules remain
@@ -433,6 +437,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - lock metadata records resolved jar paths and `hl --offline` reuses/verifies locked jars.
 - Template pack batch:
   - final static template parameter packs (`T...`) expand through `\for` into generated members.
+- Template names batch:
+  - compile-time name functions and string methods generate camel/snake/case-spliced identifiers.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

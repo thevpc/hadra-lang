@@ -635,13 +635,29 @@ final class HTemplateEval {
     }
 
     private Object call(String name, List<Object> args) {
+        if (args.isEmpty()) {
+            throw new Failure("template function '" + name + "' expects an argument");
+        }
+        String arg = String.valueOf(args.get(0));
         switch (name) {
             case "plural":
-                return pluralOf(String.valueOf(args.get(0)));
+                return pluralOf(arg);
             case "singular":
-                return singularOf(String.valueOf(args.get(0)));
+                return singularOf(arg);
             case "capitalized":
-                return capitalized(String.valueOf(args.get(0)));
+            case "capitalize":
+                return capitalized(arg);
+            case "uncapitalize":
+            case "uncapitalized":
+                return arg.isEmpty() ? arg : Character.toLowerCase(arg.charAt(0)) + arg.substring(1);
+            case "lower":
+                return arg.toLowerCase(Locale.ROOT);
+            case "upper":
+                return arg.toUpperCase(Locale.ROOT);
+            case "camel":
+                return camel(arg);
+            case "snake":
+                return snake(arg);
             default:
                 throw new Failure("unknown template function '" + name + "'");
         }
@@ -649,6 +665,47 @@ final class HTemplateEval {
 
     private static String capitalized(String s) {
         return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private static String camel(String s) {
+        String[] parts = s.split("[^A-Za-z0-9]+");
+        StringBuilder b = new StringBuilder();
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                continue;
+            }
+            if (b.length() == 0) {
+                b.append(Character.toLowerCase(part.charAt(0))).append(part.substring(1));
+            } else {
+                b.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+            }
+        }
+        return b.length() == 0 ? s : b.toString();
+    }
+
+    private static String snake(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isLetterOrDigit(c)) {
+                if (b.length() > 0 && b.charAt(b.length() - 1) != '_') {
+                    b.append('_');
+                }
+                continue;
+            }
+            if (Character.isUpperCase(c) && b.length() > 0) {
+                char prev = b.charAt(b.length() - 1);
+                boolean nextLower = i + 1 < s.length() && Character.isLowerCase(s.charAt(i + 1));
+                if (prev != '_' && (Character.isLowerCase(prev) || Character.isDigit(prev) || nextLower)) {
+                    b.append('_');
+                }
+            }
+            b.append(Character.toLowerCase(c));
+        }
+        while (b.length() > 0 && b.charAt(b.length() - 1) == '_') {
+            b.setLength(b.length() - 1);
+        }
+        return b.toString();
     }
 
     private Object member(Object v, String name, List<Object> args) {
@@ -686,13 +743,19 @@ final class HTemplateEval {
             if (args != null && args.isEmpty()) {
                 switch (name) {
                     case "capitalized":
+                    case "capitalize":
                         return capitalized(s);
                     case "uncapitalized":
+                    case "uncapitalize":
                         return s.isEmpty() ? s : Character.toLowerCase(s.charAt(0)) + s.substring(1);
                     case "lower":
-                        return s.toLowerCase();
+                        return s.toLowerCase(Locale.ROOT);
                     case "upper":
-                        return s.toUpperCase();
+                        return s.toUpperCase(Locale.ROOT);
+                    case "camel":
+                        return camel(s);
+                    case "snake":
+                        return snake(s);
                     case "plural":
                         return pluralOf(s);
                     case "singular":
