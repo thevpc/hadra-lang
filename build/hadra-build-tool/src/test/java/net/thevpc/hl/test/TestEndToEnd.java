@@ -1035,6 +1035,19 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void valueTypesRejectIdentityOperations() {
+        expect("@dialect prelude;\n@value type Point(Int x, Int y);\nprintln(Point(1, 2).x);", "1\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@value type Point(Int x, Int y);\n"
+                + "var Point p = Point(1, 2);\nprintln(System.identityHashCode(p));\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NO-IDENTITY"), r.errors);
+        r = RunHelper.run("@dialect prelude;\n@value type Point(Int x, Int y);\n"
+                + "var Point p = Point(1, 2);\np.notify();\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NO-IDENTITY"), r.errors);
+    }
+
+    @Test
     public void dialectV1NullSafetyGuardsThisFieldAccesses() {
         String head = "@dialect prelude;\n@nullsafety on;\n";
         expect(head + "type Box(String? value) { fun Int len() { if (this.value != null) { return this.value.length(); } return 0; } }\n"

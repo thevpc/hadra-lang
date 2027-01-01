@@ -95,7 +95,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `@export`/visibility semantics per SPEC §13.6 remain
   - `@value` inheritance rules: value types may extend only value types or
     interfaces, and identity types cannot extend value types (`HL-E-VALUE`) —
-    **done**, covered by `valueTypesMayOnlyExtendValueTypesOrInterfaces`
+    **done**, covered by `valueTypesMayOnlyExtendValueTypesOrInterfaces`;
+    identity-only calls (`System.identityHashCode`, `wait`/`notify`) on value
+    types are rejected with `HL-E-NO-IDENTITY`, covered by
+    `valueTypesRejectIdentityOperations`
   - `@locale` file directive and `hl.locale` module prop select template plural
     rules; `@plural("...")` type annotation overrides them — **done** basic
     English/French tables (`localeDirectiveSelectsTheTemplatePluralRuleTable`);
@@ -324,5 +327,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     types cannot extend a `@value` type (`HL-E-VALUE`).
 - CLI JSON batch:
   - `hl deps --format json` and `hl check-maven --format json` emit structured documents.
+- Value identity batch:
+  - `System.identityHashCode` and `wait`/`notify` on `@value` types are rejected.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

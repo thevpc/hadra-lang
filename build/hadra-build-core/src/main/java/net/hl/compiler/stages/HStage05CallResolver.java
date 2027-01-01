@@ -2901,6 +2901,7 @@ public class HStage05CallResolver extends HStageType2 {
             inferLambdaArguments(ee, compilerContext);
             propagateExpectedTypes(ee, compilerContext);
             inferGenericReturn(ee, compilerContext);
+            checkValueIdentityUse(parentNodeParsPostfix, dotBase, arguments, ee, compilerContext);
             if (ee.getTypePattern() == null) {
                 return false;
             }
@@ -2921,6 +2922,57 @@ public class HStage05CallResolver extends HStageType2 {
             return true;
         }
         return false;
+    }
+
+    private static boolean isValueType(JType t) {
+        if (t == null) {
+            return false;
+        }
+        JType raw = t.getRawType() == null ? t : t.getRawType();
+        for (JAnnotationInstance a : raw.getAnnotations()) {
+            if (a != null && "value".equals(a.getName())) {
+                return true;
+            }
+        }
+        for (JAnnotationInstance a : t.getAnnotations()) {
+            if (a != null && "value".equals(a.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** `@value` types have no identity: `System.identityHashCode`, `wait` and `notify` are rejected with `HL-E-NO-IDENTITY` */
+    private void checkValueIdentityUse(HNParsPostfix call, HNode dotBase, HNode[] arguments, HNElement ee, HLJCompilerContext compilerContext) {
+        if (!(ee instanceof HNElementMethod) || call.getUserObjects().containsKey("identityUseChecked")) {
+            return;
+        }
+        JInvokable inv = ((HNElementMethod) ee).getInvokable();
+        if (!(inv instanceof JMethod)) {
+            return;
+        }
+        JMethod m = (JMethod) inv;
+        String name = m.getName();
+        if ("identityHashCode".equals(name) && m.getDeclaringType() != null
+                && "java.lang.System".equals(m.getDeclaringType().getName())) {
+            if (arguments != null && arguments.length >= 1) {
+                JTypePattern a = compilerContext.getTypePattern(false, arguments[0]);
+                if (a != null && a.isType() && isValueType(a.getType())) {
+                    call.getUserObjects().put("identityUseChecked", Boolean.TRUE);
+                    compilerContext.getLog().jerror("HL-E-NO-IDENTITY", "identity", call.getStartToken(),
+                            "System.identityHashCode cannot be used on @value type `" + a.getType().getName() + "`");
+                }
+            }
+            return;
+        }
+        if (dotBase != null && ("wait".equals(name) || "notify".equals(name) || "notifyAll".equals(name))) {
+            JTypePattern r = compilerContext.getTypePattern(false, dotBase);
+            if (r != null && r.isType() && isValueType(r.getType())) {
+                call.getUserObjects().put("identityUseChecked", Boolean.TRUE);
+                compilerContext.getLog().jerror("HL-E-NO-IDENTITY", "identity", call.getStartToken(),
+                        "`" + name + "` cannot be used on @value type `" + r.getType().getName() + "`");
+            }
+        }
     }
 
     protected boolean onIdentifierWithoutPars(HNIdentifier node, HNode dotBase, HLJCompilerContext compilerContext) {
