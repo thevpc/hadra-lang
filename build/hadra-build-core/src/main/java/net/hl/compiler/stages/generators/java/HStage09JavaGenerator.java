@@ -192,7 +192,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
         if (conv instanceof JMethodInvocationFunction) {
             conv = ((JMethodInvocationFunction) conv).getMethod();
         }
-        if (conv instanceof JMethod && ((JMethod) conv).isStatic()) {
+        if (conv instanceof JMethod) {
             JMethod m = (JMethod) conv;
             return new StringPrec(cuctx.nameWithImports(m.getDeclaringType()) + "." + m.getName() + "(" + value + ")");
         }
@@ -2136,9 +2136,62 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new StringPrec("super");
     }
 
+    private static Object legacyField(Object o, String name) {
+        try {
+            java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(o);
+        } catch (ReflectiveOperationException ex) {
+            return null;
+        }
+    }
+
+    private StringPrec onLegacyConvertedCall(net.thevpc.jeep.impl.functions.ConvertedJMethod cm, HNode[] args,
+                                             HGenCompilationUnitContext cuctx, JNodePath path) {
+        Object otherObj = legacyField(cm, "other");
+        Object convObj = legacyField(cm, "argConverters");
+        Object resultObj = legacyField(cm, "resultConverter");
+        if (!(otherObj instanceof JMethod)) {
+            return new StringPrec(cm.getName() + "(" + joinNodes(args, cuctx, path) + ")");
+        }
+        JMethod other = (JMethod) otherObj;
+        JConverter[] convs = convObj instanceof JConverter[] ? (JConverter[]) convObj : null;
+        StringBuilder sb = new StringBuilder(other.getName()).append("(");
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            StringPrec argText = nodeToString(args[i], cuctx, path);
+            if (convs != null && i < convs.length && convs[i] != null) {
+                argText = Convert_ToString(convs[i], argText, cuctx, path);
+            }
+            sb.append(argText);
+        }
+        sb.append(")");
+        StringPrec out = new StringPrec(sb.toString());
+        if (resultObj instanceof JConverter) {
+            out = Convert_ToString((JConverter) resultObj, out, cuctx, path);
+        }
+        return out;
+    }
+
+    private String joinNodes(HNode[] args, HGenCompilationUnitContext cuctx, JNodePath path) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < args.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(nodeToString(args[i], cuctx, path));
+        }
+        return sb.toString();
+    }
+
     private StringPrec onInvokableCall(HXInvokableCall node, HGenCompilationUnitContext cuctx, JNodePath path) {
         HNode base = node.getBase();
         HNode[] args = node.getArgs();
+        if (base == null && node.getInvokable() instanceof net.thevpc.jeep.impl.functions.ConvertedJMethod) {
+            return onLegacyConvertedCall((net.thevpc.jeep.impl.functions.ConvertedJMethod) node.getInvokable(), args, cuctx, path);
+        }
         if (base == null && node.getInvokable() != null) {
             String expanded = inlineCall(node.getInvokable(), args, cuctx, path);
             if (expanded != null) {
@@ -2203,6 +2256,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
         // (the precedence carried by a string is not reliable for folded literals such as 7/2, so
         // anything that is not a plain name or number is parenthesised: extra parentheses are harmless)
         StringPrec operand = anyResultString.str.matches("[A-Za-z0-9_.$]+") ? anyResultString : new StringPrec("(" + anyResultString + ")");
+        if (converter instanceof net.hl.compiler.core.invokables.HLJCompilerContext.StaticConstructorConverter) {
+            JMethod m = ((net.hl.compiler.core.invokables.HLJCompilerContext.StaticConstructorConverter) converter).getMethod();
+            return new StringPrec(cuctx.nameWithImports(m.getDeclaringType()) + "." + m.getName() + "(" + operand + ")");
+        }
         if (converter instanceof CastJConverter) {
             CastJConverter c = (CastJConverter) converter;
             if (c.targetType().getType().equals(c.originalType().getType().boxed())) {

@@ -1608,6 +1608,20 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             if (isValidTypeName(nameAlternative) && args != null/*constructors should alwaèys have pars*/) {
                 JType t = lookupTypeOrNull(DefaultTypeName.of(nameAlternative));
                 if (t != null) {
+                    // an imported factory wins over a constructor (SPEC §12.8 rule 3)
+                    String factoryName = HSharedUtils.getStaticConstructorName(t);
+                    HNDeclareInvokable enclosingForFactory = lookupEnclosingInvokable();
+                    String implicitFactoryName = implicitFactoryName(factoryName);
+                    if (enclosingForFactory == null || (!factoryName.equals(enclosingForFactory.getName())
+                            && !implicitFactoryName.equals(enclosingForFactory.getName()))) {
+                        JInvokable factory = findFactoryFunction(factoryName, nonNullArgs, location);
+                        if (factory == null) {
+                            factory = findFactoryFunction(implicitFactoryName, nonNullArgs, location);
+                        }
+                        if (factory != null) {
+                            return new JInvokableCost[]{new JInvokableCostImpl(factory, -1.0)};
+                        }
+                    }
                     //we looking for a constructor?
                     failInfo.addAlternative("constructor", t.getRawType().getName() + JTypePattern.signatureString(nonNullArgs));
                     for (JConstructor cons : t.getDeclaredConstructors()) {
@@ -3052,6 +3066,41 @@ public class HLJCompilerContext extends JCompilerContextImpl {
 //        return null;
 //    }
 
+    /** a factory function (`newApple` / `implicitNewApple`), including one declared in the current file's module class */
+    private JInvokable findFactoryFunction(String name, JTypePattern[] args, JToken location) {
+        JInvokable f = lookupFunctionMatch(JOnError.NULL, name, HFunctionType.NORMAL, args, location);
+        if (f != null) {
+            return f;
+        }
+        if (project.getMetaPackageType() != null) {
+            JType metaClass = getContext().types().forNameOrNull(project.getMetaPackageType().getFullName());
+            if (metaClass != null) {
+                Set<JInvokable> acceptable = new LinkedHashSet<>();
+                for (JMethod jm : metaClass.getDeclaredMethods(new String[]{name}, args == null ? 0 : args.length, true)) {
+                    if (isVisible(jm)) {
+                        acceptable.add(jm);
+                    }
+                }
+                if (!acceptable.isEmpty()) {
+                    FindMatchFailInfo fi = new FindMatchFailInfo(name);
+                    fi.setSignatureString(name + JTypePattern.signatureString(args));
+                    fi.setConversions(new ConversionTrace(this));
+                    JInvokableCost[] matches = filterAcceptable(acceptable, args, location, true, new ArrayList<>(), fi);
+                    if (matches.length > 0) {
+                        return matches[0].getInvokable();
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String implicitFactoryName(String staticConstructorName) {
+        return staticConstructorName.startsWith("new")
+                ? "implicitNew" + staticConstructorName.substring(3)
+                : "implicit" + Character.toUpperCase(staticConstructorName.charAt(0)) + staticConstructorName.substring(1);
+    }
+
     public JInvokable createConverter(JOnError jOnError, JType from, JType to, JNode location, FindMatchFailInfo failInfo) {
         if (failInfo == null) {
             failInfo = new FindMatchFailInfo(null);
@@ -3073,8 +3122,13 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             }
         }
 
-        //may be i should include only implicit constructors
-        // (by the way what is implicit constructor?)
+        String implicitName = implicitFactoryName(HSharedUtils.getStaticConstructorName(to));
+        JInvokable implicitFactory = findFactoryFunction(implicitName,
+                new JTypePattern[]{JTypePattern.of(from)}, location.getStartToken());
+        if (implicitFactory != null) {
+            return implicitFactory;
+        }
+        // a one-argument constructor acts as the historical fallback conversion (declared @implicit is checked above)
         return this.findConstructorMatch(jOnError, to, new JTypePattern[]{JTypePattern.of(from)}, location.getStartToken(), failInfo);
     }
 
@@ -3090,6 +3144,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
             failInfo.setConversions(new ConversionTrace(this));
         }
         ConversionTrace conversions = new ConversionTrace(this);
+        String staticConstructorName = HSharedUtils.getStaticConstructorName(baseType);
         JConstructor[] availableConstructors = baseType.getDeclaredConstructors();
         for (JConstructor possibleInvokable : availableConstructors) {
             if (isVisible(possibleInvokable)) {
@@ -3103,8 +3158,6 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         if (cc != null) {
             return cc;
         }
-        String staticConstructorName = HSharedUtils.getStaticConstructorName(baseType);
-
         Set<JInvokable> acceptable = new LinkedHashSet<>();
         fillAcceptableStaticMethodMatches(new String[]{staticConstructorName}, args, acceptable, failInfo);
         JInvokableCost[] t = filterAcceptable(acceptable, args, location, true, finalResultNonBestOnly, failInfo);
@@ -3224,6 +3277,20 @@ public class HLJCompilerContext extends JCompilerContextImpl {
                                     return null;
                                 }).filter(Objects::nonNull)
                                 .collect(Collectors.toList()));
+            }
+        }
+        if (project.getMetaPackageType() != null) {
+            JType metaClass = getContext().types().forNameOrNull(project.getMetaPackageType().getFullName());
+            if (metaClass != null) {
+                for (JMethod x : metaClass.getDeclaredMethods(true)) {
+                    if (isVisible(x) && x.getName().startsWith("implicitNew")
+                            && x.getSignature().argsCount() == 1 && !x.getSignature().isVarArgs()
+                            && !x.getReturnType().getName().equals("void")
+                            && x.getReturnType() != null
+                            && x.getSignature().argType(0).isAssignableFrom(from)) {
+                        all.add(new StaticConstructorConverter(x));
+                    }
+                }
             }
         }
         return all.toArray(new JConverter[0]);
@@ -3854,7 +3921,7 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         }
     }
 
-    private static class StaticConstructorConverter extends AbstractJConverter {
+    public static class StaticConstructorConverter extends AbstractJConverter {
 
         private final JMethod method;
 

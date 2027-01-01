@@ -175,8 +175,13 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   `java.release` / `maven.compiler.release` pass `--release` to javac
   (covered by `moduleCanTargetAConfiguredJavaRelease`).
 - [ ] **Conversion and openness model** (SPEC §13):
+  - `@factory` declarations construct through their factory (`Apple(3)`), and
+    `@implicit` factory declarations convert arguments/assignments with the
+    factory's static method (`Apple(5)`, `take(5)`) — **done** basic behavior,
+    covered by `dialectV1FactoryAndImplicitDeclarationsWork`; import-scoped
+    factory activation, `@implicit fun this` constructors, explicit `Type.of`
+    sugar, specificity/ambiguity diagnostics and no-chain enforcement remain
   - resolution phases, specificity, ambiguity diagnostics, no chains
-  - `@implicit` factories/constructors and explicit cast precedence
   - openness declarations, adaptation cost classes and compiler report
   - import activation (`def import`, `def syntax`, package/module environments)
 - [ ] **Factories, context and IoC** (SPEC §14):
@@ -461,6 +466,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `@concept` declarations constrain template instantiations structurally with `HL-E-TPL-CONCEPT`.
 - Template type-splice batch:
   - type splices use simple names and expose `mangled`/`fullName`/`simpleName`.
+- Factory/conversion batch:
+  - `@factory` and `@implicit` declarations lower to static constructor functions;
+    construction prefers factories and implicit conversions apply in declarations
+    and call arguments.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

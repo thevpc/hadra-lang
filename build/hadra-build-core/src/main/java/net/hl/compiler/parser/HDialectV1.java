@@ -636,6 +636,7 @@ public final class HDialectV1 {
         immutabilityAnnotations(toks, headerEnd, edits);
         swapStatements(toks, headerEnd, text, edits);
         newExpressions(toks, headerEnd, text, edits);
+        factories(toks, headerEnd, text, edits);
         genericConstruction(toks, headerEnd, text, edits);
         rangeModifiers(toks, headerEnd, edits);
         indexPlaceholders(toks, headerEnd, text, edits);
@@ -4185,6 +4186,58 @@ public final class HDialectV1 {
     }
 
     /** `@private def package p;`: keep a marker comment and a normal package declaration for the parser */
+    /**
+     * `@factory fun Apple of(Int n) -> ...` / `@implicit fun Apple of(Int n) -> ...` declares a construction factory: it becomes the
+     * static constructor function `fun Apple newApple(Int n)` the resolver already looks for when constructing `Apple(...)` and when
+     * converting implicitly (`@implicit`).
+     */
+    private static void factories(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            Tok at = toks.get(i);
+            Tok ann = toks.get(i + 1);
+            if (at.start < headerEnd || !at.text.equals("@") || !ann.word || !(ann.text.equals("factory") || ann.text.equals("implicit"))) {
+                continue;
+            }
+            int fun = i + 2;
+            if (fun >= toks.size() || !toks.get(fun).word || !toks.get(fun).text.equals("fun")) {
+                continue;
+            }
+            int nameIdx = -1;
+            for (int j = fun + 1; j + 1 < toks.size(); j++) {
+                String x = toks.get(j).text;
+                if (x.equals(";") || x.equals("{")) {
+                    break;
+                }
+                if (toks.get(j).word && x.equals("of") && toks.get(j + 1).text.equals("(")) {
+                    nameIdx = j;
+                    break;
+                }
+            }
+            if (nameIdx < 0) {
+                continue;
+            }
+            String typeName = null;
+            int angle = 0;
+            for (int j = fun + 1; j < nameIdx; j++) {
+                Tok t = toks.get(j);
+                if (t.text.equals("<")) {
+                    angle++;
+                } else if (t.text.equals(">")) {
+                    angle--;
+                } else if (angle == 0 && t.word) {
+                    typeName = t.text;
+                }
+            }
+            if (typeName == null || typeName.isEmpty()) {
+                continue;
+            }
+            edit(edits, at.start, ann.end, "");
+            edit(edits, toks.get(nameIdx).start, toks.get(nameIdx).end,
+                    (ann.text.equals("implicit") ? "implicitNew" : "new") + typeName);
+            i = nameIdx;
+        }
+    }
+
     private static void privatePackageDirectives(List<Tok> toks, int headerEnd, List<String[]> edits) {
         for (int i = 0; i + 2 < toks.size(); i++) {
             Tok at = toks.get(i);

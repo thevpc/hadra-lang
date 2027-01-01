@@ -105,6 +105,10 @@ public class HStage08JavaTransform extends AbstractHStage {
     }
 
     private static HNode Convert_ToString(JConverter converter, HNode anyResultString, HLJCompilerContext2 compilerContext) {
+        if (converter instanceof net.hl.compiler.core.invokables.HLJCompilerContext.StaticConstructorConverter) {
+            JMethod m = ((net.hl.compiler.core.invokables.HLJCompilerContext.StaticConstructorConverter) converter).getMethod();
+            return HJavaGenUtils.call(m, HNodeUtils.createTypeToken(m.getDeclaringType()), new HNode[]{anyResultString});
+        }
         if (converter instanceof CastJConverter) {
             CastJConverter c = (CastJConverter) converter;
             if (c.targetType().getType().equals(c.originalType().getType().boxed())) {
