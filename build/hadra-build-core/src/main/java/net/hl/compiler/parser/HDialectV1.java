@@ -645,6 +645,20 @@ public final class HDialectV1 {
         receiverLambdas(toks, headerEnd, text, edits);
         quantifierGlyphs(toks, headerEnd, edits);
         forExpressionLastExpression(toks, headerEnd, edits);
+        String projectLocale = PROJECT_LOCALE.get();
+        if (projectLocale != null && !projectLocale.trim().isEmpty()) {
+            boolean hasLocaleDirective = false;
+            for (int q = 0; q + 2 < toks.size(); q++) {
+                if (toks.get(q).text.equals("@") && toks.get(q + 1).text.equals("locale")) {
+                    hasLocaleDirective = true;
+                    break;
+                }
+            }
+            if (!hasLocaleDirective) {
+                // appended at the end so no source offsets move; template evaluation reads the marker from the comment
+                edit(edits, text.length(), text.length(), "\n/*@locale " + projectLocale.trim() + "*/");
+            }
+        }
         for (int i = 0; i < toks.size(); i++) {
             Tok t = toks.get(i);
             Tok prev = i > 0 ? toks.get(i - 1) : null;
@@ -718,6 +732,16 @@ public final class HDialectV1 {
                         }
                         if (next.text.equals("locale") && close + 1 < toks.size() && toks.get(close + 1).text.equals(";")) {
                             end = close + 1;
+                        }
+                        if (next.text.equals("locale") && close > j + 1) {
+                            String tag = text.substring(toks.get(j + 1).start, toks.get(close - 1).end).trim();
+                            if (tag.length() >= 2 && tag.startsWith("\"") && tag.endsWith("\"")) {
+                                tag = tag.substring(1, tag.length() - 1);
+                            }
+                            // template evaluation reads the locale from this marker; the parser ignores comments
+                            edit(edits, t.start, toks.get(end).end, "/*@locale " + tag + "*/");
+                            i = end;
+                            continue;
                         }
                         edit(edits, t.start, toks.get(end).end, "");
                         i = end;
@@ -3845,6 +3869,9 @@ public final class HDialectV1 {
     private static final ThreadLocal<Map<String, String>> PROJECT_ALIASES = new ThreadLocal<>();
     /** the generic classes declared in the files of the project (`class Repo<T>`) */
     private static final ThreadLocal<Set<String>> GENERICS = new ThreadLocal<>();
+    /** module-wide `hl.nullsafety` default from `def module { props { … } }` (file `@nullsafety` wins) */
+    private static final ThreadLocal<String> PROJECT_NULLSAFETY = new ThreadLocal<>();
+    private static final ThreadLocal<String> PROJECT_LOCALE = new ThreadLocal<>();
 
     private static Map<String, String> collectAliases(List<String> rawTexts) {
         Map<String, String> out = new HashMap<>();
@@ -3884,6 +3911,18 @@ public final class HDialectV1 {
         }
         PROJECT_HAS_IDENTITY.set(anyIdentity);
         PROJECT_ALIASES.set(collectAliases(rawTexts));
+        String projectNullsafety = null;
+        String projectLocale = null;
+        for (HModuleBlock b : blocks) {
+            if (b != null && b.props.containsKey("hl.nullsafety")) {
+                projectNullsafety = b.props.get("hl.nullsafety");
+            }
+            if (b != null && b.props.containsKey("hl.locale")) {
+                projectLocale = b.props.get("hl.locale");
+            }
+        }
+        PROJECT_NULLSAFETY.set(projectNullsafety);
+        PROJECT_LOCALE.set(projectLocale);
         Map<String, List<String>> packageImports = new LinkedHashMap<>();
         for (String raw : rawTexts) {
             if (raw == null || !raw.contains(IMPORT_MARK)) {
@@ -4112,6 +4151,7 @@ public final class HDialectV1 {
         PROJECT_ALIASES.remove();
         PACKAGE_IMPORTS.remove();
         GENERICS.remove();
+        PROJECT_LOCALE.remove();
     }
 
     /** `n!` is `n.postfixBang()`, `|x|` is `(x).aroundBars()`, for the operators the project declares */

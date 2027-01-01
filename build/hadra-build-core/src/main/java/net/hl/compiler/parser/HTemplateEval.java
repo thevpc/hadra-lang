@@ -66,7 +66,9 @@ final class HTemplateEval {
     }
 
     final Map<String, String> plural = new HashMap<>();
+    final Map<String, String> pluralByType = new HashMap<>();
     final Map<String, Map<String, String>> lexicons = new HashMap<>();
+    String locale = "en";
     private final List<String> sources;
     private final List<String> masked;
 
@@ -88,6 +90,14 @@ final class HTemplateEval {
                     }
                 }
             }
+            Matcher lm = Pattern.compile("/\\*@locale ([^*]+)\\*/").matcher(s);
+            while (lm.find()) {
+                locale = lm.group(1).trim();
+            }
+            Matcher pa = Pattern.compile("@plural\\s*\\(\\s*\"([^\"]+)\"\\s*\\)\\s*(?:@[A-Za-z_$][\\w$]*(?:\\s*\\([^)]*\\))?\\s*)*(?:type\\s+)?(?:class\\s+|enum\\s+|interface\\s+)?([A-Za-z_$][\\w$]*)").matcher(s);
+            while (pa.find()) {
+                pluralByType.put(pa.group(2), pa.group(1));
+            }
         }
         plural.putAll(lexicons.getOrDefault("plural", Collections.<String, String>emptyMap()));
     }
@@ -95,9 +105,17 @@ final class HTemplateEval {
     // ---------------------------------------------------------------------------------------- names
 
     String pluralOf(String word) {
+        String annotated = pluralByType.get(word);
+        if (annotated != null) {
+            return annotated;
+        }
         String known = plural.get(word);
         if (known != null) {
             return known;
+        }
+        if (locale != null && (locale.equals("fr") || locale.startsWith("fr-"))) {
+            // French rule table: words ending in s/x/z are invariant, the rest take a final s
+            return word.endsWith("s") || word.endsWith("x") || word.endsWith("z") ? word : word + "s";
         }
         if (word.endsWith("s") || word.endsWith("x") || word.endsWith("z") || word.endsWith("ch") || word.endsWith("sh")) {
             return word + "es";
@@ -109,10 +127,18 @@ final class HTemplateEval {
     }
 
     String singularOf(String word) {
+        for (Map.Entry<String, String> e : pluralByType.entrySet()) {
+            if (e.getValue().equals(word)) {
+                return e.getKey();
+            }
+        }
         for (Map.Entry<String, String> e : plural.entrySet()) {
             if (e.getValue().equals(word)) {
                 return e.getKey();
             }
+        }
+        if (locale != null && (locale.equals("fr") || locale.startsWith("fr-"))) {
+            return word.endsWith("s") && word.length() > 1 ? word.substring(0, word.length() - 1) : word;
         }
         if (word.endsWith("ies") && word.length() > 3) {
             return word.substring(0, word.length() - 3) + "y";

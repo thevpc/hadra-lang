@@ -1146,6 +1146,17 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void localeDirectiveSelectsTheTemplatePluralRuleTable() {
+        String head = "@dialect prelude;\n@template type Sac<\\G> { fun String label() -> \"sac de \\{plural(G)}\"; }\n";
+        expect(head + "type Personne();\nprintln(Sac<Personne>().label());", "sac de Personnes\n");
+        expect("@dialect prelude;\n@locale(\"en\");\n@template type Sac<\\G> { fun String label() -> \"bag of \\{plural(G)}\"; }\ntype Box();\nprintln(Sac<Box>().label());", "bag of Boxes\n");
+        expectSources("sac de Personnes\n",
+                "def module \"g:m#1\" {\n  props { hl.locale = \"fr\" }\n}\n",
+                "@dialect prelude;\n@template type Sac<\\G> { fun String label() -> \"sac de \\{plural(G)}\"; }\ntype Personne();\nprintln(Sac<Personne>().label());\n");
+        expect("@dialect prelude;\n@plural(\"Gens\") type Personne();\n@template type Sac<\\G> { fun String label() -> \"sac de \\{plural(G)}\"; }\nprintln(Sac<Personne>().label());", "sac de Gens\n");
+    }
+
+    @Test
     public void dialectV1TemplateBoundIsChecked() {
         String head = "@dialect prelude;\n@abstract type Entity(@final String id);\ntype Cust(String id) : Entity(id);\ntype Plain(String id);\n"
                 + "@template type Repo<\\E : Entity> { fun String kind() -> \"repo of \\{E}\"; }\n";
