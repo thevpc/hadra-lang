@@ -389,6 +389,14 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void forExpressionDistinguishesFlatAndNestedBinders() {
+        expect("@dialect prelude;\nvar List<Int> a = [1, 2];\nvar List<Int> b = [10, 20];\n"
+                + "println(for (x : a, y : b) -> x * y);\n"
+                + "println(for (x : a) -> for (y : b) -> x * y);",
+                "[10,20,20,40]\n[[10,20],[20,40]]\n");
+    }
+
+    @Test
     public void forExpressionSupportsSeveralIterableBinders() {
         expect("@dialect prelude;\nimport java.util.*;\nvar List<Int> xs = [1, 2];\nvar List<Int> ys = [10, 20];\n"
                 + "var zs = for (x : xs, y : ys; x + y > 12) -> x * y;\nprintln(zs);",

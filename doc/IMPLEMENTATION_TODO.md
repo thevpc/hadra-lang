@@ -35,7 +35,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `forExpressionBlockCanEndWithItsLastExpression`)
   - several iterable binders in a value `for` — **done** as nested loops with a
     shared filter, covered by `forExpressionSupportsSeveralIterableBinders`;
-    explicit flat-vs-nested result semantics from TODO §2 remain to confirm
+    flat `for (x : a, y : b)` versus nested `for (x : a) -> for (y : b)` result
+    semantics are covered by `forExpressionDistinguishesFlatAndNestedBinders`
   - `for` expression nested in a larger expression (not only whole initializer) —
     **done** via an immediately invoked supplier wrapping the loop statements;
     covered by `forExpressionWorksInsideLargerExpressions`
@@ -341,5 +342,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - module jar entries are sorted and timestamps fixed for byte-reproducible builds.
 - Module environment batch:
   - jar index `imports`/`syntax` arrays supply the default environment when no `env.hl` exists.
+- For-expression semantics batch:
+  - flat multi-binder `for` and nested value `for` results are explicitly covered.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
