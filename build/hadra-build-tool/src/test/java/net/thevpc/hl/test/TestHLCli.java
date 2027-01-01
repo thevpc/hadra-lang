@@ -294,6 +294,30 @@ public class TestHLCli {
     }
 
     @Test
+    public void moduleMetadataCarriesDeterministicCompileCacheKeys() throws Exception {
+        Path dir = Files.createTempDirectory("hl-cachekey");
+        Files.writeString(dir.resolve("module.hl"), "def module \"com.example:ck#1.0\" { }\n");
+        Path src = dir.resolve("src/main/hl/app/Main.hl");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "@dialect prelude;\ndef package app;\nfun void main(String[] args) { println(1); }\n");
+        Assertions.assertEquals(0, hl(dir, "build").code);
+        String lock1 = Files.readString(dir.resolve("target/hl/lock.tson"));
+        String mod1 = Files.readString(dir.resolve("target/hl/classes/META-INF/hl/module.tson"));
+        String key1 = lock1.replaceAll("(?s).*\"cacheKey\": \"([0-9a-f]+)\".*", "$1");
+        Assertions.assertEquals(64, key1.length(), key1);
+        Assertions.assertTrue(mod1.contains("\"cacheKey\": \"" + key1 + "\""), mod1);
+        Assertions.assertEquals(0, hl(dir, "clean").code);
+        Assertions.assertEquals(0, hl(dir, "build").code);
+        String lock2 = Files.readString(dir.resolve("target/hl/lock.tson"));
+        Assertions.assertTrue(lock2.contains("\"cacheKey\": \"" + key1 + "\""), lock2);
+        Files.writeString(src, "@dialect prelude;\ndef package app;\nfun void main(String[] args) { println(2); }\n");
+        Assertions.assertEquals(0, hl(dir, "build").code);
+        String lock3 = Files.readString(dir.resolve("target/hl/lock.tson"));
+        String key3 = lock3.replaceAll("(?s).*\"cacheKey\": \"([0-9a-f]+)\".*", "$1");
+        Assertions.assertNotEquals(key1, key3, "source changes change the cache key");
+    }
+
+    @Test
     public void repeatedBuildsProduceTheSameJarBytes() throws Exception {
         Path dir = Files.createTempDirectory("hl-repro");
         Assertions.assertEquals(0, hl(dir, "new", "com.example:repro#1.0").code);

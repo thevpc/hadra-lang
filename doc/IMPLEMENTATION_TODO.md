@@ -298,7 +298,11 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     context/factory requirements and costs
   - LSP parity for provenance/cost queries
 - [ ] **Compile-time safety/reproducibility** (SPEC §21):
-  - deterministic resolution/cache key
+  - deterministic resolution/cache key — **done** for module/lock metadata: a
+    SHA-256 key covers identity, deps, props and raw source content and is
+    written to `module.tson`/`lock.tson` (covered by
+    `moduleMetadataCarriesDeterministicCompileCacheKeys`); extension/grammar-set
+    version keys remain
   - lockfile/offline mode: module lock consumption/verification is implemented;
     extension package validation remains
   - resource/size limits for compile-time execution — **done** for template expansion:
@@ -513,6 +517,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - direct candidate specificity, ambiguity diagnostics and no-chain checks for implicit conversions.
 - Template specialization batch:
   - `@specialize` declarations match literal parameters and win over general templates.
+- Compile cache key batch:
+  - module and lock metadata carry deterministic SHA-256 compile cache keys.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

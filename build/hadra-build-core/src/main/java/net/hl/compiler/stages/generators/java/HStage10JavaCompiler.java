@@ -159,11 +159,13 @@ public class HStage10JavaCompiler extends AbstractHStage {
             versions.addAll(b.versions);
         }
         String id = identity.group + ":" + identity.artifact + "#" + identity.version;
+        String cacheKey = compileCacheKey(project, identity, deps, props, files);
         StringBuilder j = new StringBuilder();
         j.append("{\n");
         j.append("  \"identity\": {\"group\": \"").append(json(identity.group)).append("\", \"artifact\": \"")
                 .append(json(identity.artifact)).append("\", \"version\": \"").append(json(identity.version)).append("\"},\n");
         j.append("  \"id\": \"").append(json(id)).append("\",\n");
+        j.append("  \"cacheKey\": \"").append(json(cacheKey)).append("\",\n");
         j.append("  \"props\": {");
         boolean first = true;
         for (java.util.Map.Entry<String, String> e : props.entrySet()) {
@@ -290,7 +292,8 @@ public class HStage10JavaCompiler extends AbstractHStage {
                 Files.createDirectories(lock.getParent());
                 StringBuilder l = new StringBuilder();
                 l.append("{\n  \"version\": 1,\n  \"reproducible\": true,\n");
-                l.append("  \"module\": \"").append(json(id)).append("\",\n  \"dependencies\": [");
+                l.append("  \"module\": \"").append(json(id)).append("\",\n  \"cacheKey\": \"").append(json(cacheKey))
+                        .append("\",\n  \"dependencies\": [");
                 boolean firstLock = true;
                 for (net.hl.compiler.module.HModuleBlock.Merged m : deps) {
                     net.hl.compiler.module.HModuleBlock.Coordinate c = m.dep.coordinate;
@@ -340,6 +343,45 @@ public class HStage10JavaCompiler extends AbstractHStage {
             }
         } catch (IOException ex) {
             project.log().jwarn("X000", null, null, "cannot write module metadata: " + ex);
+        }
+    }
+
+    /** deterministic compile cache key: identity, merged dependencies, props and raw source/module header contents (SPEC §18) */
+    private static String compileCacheKey(HProject project, net.hl.compiler.module.HModuleBlock.Coordinate identity,
+                                          List<net.hl.compiler.module.HModuleBlock.Merged> deps,
+                                          java.util.Map<String, String> props, List<String> files) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            StringBuilder b = new StringBuilder();
+            b.append("hl-cache-v1\n").append(identity.group).append(':').append(identity.artifact).append('#').append(identity.version).append('\n');
+            List<net.hl.compiler.module.HModuleBlock.Merged> sortedDeps = new ArrayList<>(deps);
+            sortedDeps.sort((a, c) -> a.dep.coordinate.toString().compareTo(c.dep.coordinate.toString()));
+            for (net.hl.compiler.module.HModuleBlock.Merged m : sortedDeps) {
+                b.append(m.dep.coordinate).append('|').append(m.dep.scope).append('|').append(m.dep.optional).append('|').append(m.dep.auto).append('|');
+                List<String> without = new ArrayList<>(m.dep.without);
+                without.sort(null);
+                b.append(String.join(",", without)).append('\n');
+            }
+            for (java.util.Map.Entry<String, String> e : new java.util.TreeMap<>(props).entrySet()) {
+                b.append("prop:").append(e.getKey()).append('=').append(e.getValue()).append('\n');
+            }
+            Object rawTexts = project.getUserProperties().get("hl.module.rawTexts");
+            if (rawTexts instanceof List) {
+                for (int k = 0; k < ((List<?>) rawTexts).size(); k++) {
+                    Object raw = ((List<?>) rawTexts).get(k);
+                    String name = k < files.size() ? files.get(k) : String.valueOf(k);
+                    b.append("source:").append(name).append(':').append(raw == null ? "" : String.valueOf(raw)).append('\n');
+                }
+            }
+            md.update(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            byte[] d = md.digest();
+            StringBuilder hex = new StringBuilder(d.length * 2);
+            for (byte x : d) {
+                hex.append(String.format("%02x", x & 0xff));
+            }
+            return hex.toString();
+        } catch (Exception ex) {
+            return "";
         }
     }
 
