@@ -453,6 +453,16 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void quantifierOptionsPassExtraArguments() {
+        String q = "@dialect prelude;\nimport java.util.function.*;\n"
+                + "@quantifier fun Int sum(Iterable<Int> d, Function<Int,Int> f, Int scale) { Int s=0; for(x : d){ s=s+f.apply(x); } return s*scale; }\n"
+                + "@quantifier fun Int sum(Iterable<Int> d, Function<Int,Int> f) { Int s=0; for(x : d){ s=s+f.apply(x); } return s; }\n";
+        expect(q + "println(sum(i : 1..3; scale = 10) -> i);\n"
+                + "println(sum(i : 1..2, j : 1..2; scale = 5) -> i * j);",
+                "60\n45\n");
+    }
+
+    @Test
     public void quantifierLaterBindersSeeEarlierOnes() {
         expect(SUM + "println(sum(i : 1..3, j : 1..i) -> i * j);\n"
                 + "println(sum(i : 1..4, j : 1..4 if j <= i) -> i * j);", "25\n65\n");

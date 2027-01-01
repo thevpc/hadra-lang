@@ -1388,6 +1388,7 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             List<HNDeclareIdentifier> binders = new ArrayList<>();
             List<HNode> domains = new ArrayList<>();
             List<HNode> conds = new ArrayList<>();
+            List<HNode> options = new ArrayList<>();
             JMessageList err = errorList();
             while (true) {
                 JToken[] bl = peek(2);
@@ -1422,6 +1423,36 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                 binders.add(b);
                 domains.add(domain);
                 conds.add(cond);
+                if (peek().isImage(";")) {
+                    next();
+                    while (true) {
+                        if (peek().id() == HTokenId.RIGHT_PARENTHESIS) {
+                            break;
+                        }
+                        if (!peek().isIdentifier() && peek().id() != HTokenId.IDENTIFIER) {
+                            snapshot.rollback();
+                            return null;
+                        }
+                        next();// option name
+                        if (!peek().isImage("=")) {
+                            snapshot.rollback();
+                            return null;
+                        }
+                        next();
+                        HNode optionValue = parseExpression();
+                        if (optionValue == null) {
+                            snapshot.rollback();
+                            return null;
+                        }
+                        options.add(optionValue);
+                        if (peek().isImage(",")) {
+                            next();
+                            continue;
+                        }
+                        break;
+                    }
+                    break;
+                }
                 if (peek().isImage(",")) {
                     next();
                     continue;
@@ -1463,6 +1494,9 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                     args.add(filter);
                 }
                 args.add(fun);
+                if (i == 0) {
+                    args.addAll(options);
+                }
                 JToken calleeToken = nameToken.copy();
                 calleeToken.image = fn;
                 calleeToken.sval = fn;

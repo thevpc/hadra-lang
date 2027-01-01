@@ -54,7 +54,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     type (`quantifierTypedBindersUseTheDomainElementType`); a declared binder type
     incompatible with the domain element type is rejected with
     `HL-E-QUANTIFIER-BINDER-TYPE` (`quantifierDeclaredBinderTypeMustAcceptTheDomainElement`)
-  - options after `;`
+  - options after `;` — **done**, named option values are passed as extra
+    quantifier arguments (covered by `quantifierOptionsPassExtraArguments`)
   - earlier binder visible in later domain/condition — **done**, covered by
     `quantifierLaterBindersSeeEarlierOnes`
   - empty-domain identities and `max` empty-domain error
@@ -349,5 +350,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - generated poms configure Maven GPG signing, skipped by default and enabled by `hl publish --sign`.
 - Contracts JSON batch:
   - `hl check --contracts --format json` reports roles, contracts, classes and edges as JSON.
+- Quantifier options batch:
+  - `sum(binder : domain; option = value) -> body` passes option values to the quantifier call.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
