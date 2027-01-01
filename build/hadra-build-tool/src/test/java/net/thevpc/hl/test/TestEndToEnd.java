@@ -1195,6 +1195,16 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void finalMethodCannotBeOverridden() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\ntype Base() { @final fun Int f(Int x) -> x; }\n"
+                + "type Child() : Base() { fun Int f(Int x) -> x + 1; }\nprintln(Child().f(1));\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-FINAL-OVERRIDE"), r.errors);
+        expect("@dialect prelude;\ntype Base() { @final fun Int f(Int x) -> x; }\n"
+                + "type Child() : Base() { @final fun Int g(Int x) -> x + 1; }\nprintln(Child().g(1));\n", "2\n");
+    }
+
+    @Test
     public void dialectV1SwitchExpressionRequiresADefaultArm() {
         RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun Int f(Int k) { return switch (k) { case 1 -> 10; case 2 -> 20; }; }\nprintln(f(1));\n");
         Assertions.assertFalse(r.ok(), r.toString());
@@ -1211,6 +1221,33 @@ public class TestEndToEnd {
         expect("@dialect prelude;\nimport net.hl.lang.*;\n@demo type D(Int a, Int b);\nprintln(D(1, 2).demo());\n", "demo of D with 2 fields\n");
         RunHelper.Result r = RunHelper.run("@dialect prelude;\n@demo type D(Int a, Int b);\nprintln(D(1, 2).demo());\n");
         Assertions.assertFalse(r.ok(), "without the import the annotation does nothing: " + r);
+    }
+
+    @Test
+    public void overrideMustNameAnInheritedMethodAndIsCheckedInBothDialects() {
+        expect("@dialect prelude;\ntype Base() { fun Int f(Int x) -> x; }\ntype Child() : Base() { @override fun Int f(Int x) -> x + 1; }\nprintln(Child().f(1));", "2\n");
+        expect("@dialect prelude;\n@interface type Named { fun String name(); }\ntype P() : Named { @override fun String name() -> \"p\"; }\nprintln(P().name());", "p\n");
+        expect("@dialect prelude;\ntype T() { @override fun String toString() -> \"T!\"; }\nprintln(T());", "T!\n");
+        expect("class A { fun int f(int x) -> x; }\nclass B : A { @override fun int f(int x) -> x + 2; }\nprintln(B().f(1));", "3\n");
+
+        RunHelper.Result missing = RunHelper.run("@dialect prelude;\ntype Base() { fun Int f(Int x) -> x; }\n"
+                + "type Child() : Base() { @override fun Int g(Int x) -> x; }\nprintln(Child().g(1));\n");
+        Assertions.assertFalse(missing.ok(), missing.toString());
+        Assertions.assertTrue(missing.errors.contains("HL-E-NOT-OVERRIDE"), missing.errors);
+
+        RunHelper.Result wrong = RunHelper.run("@dialect prelude;\ntype Base() { fun Int f(Int x) -> x; }\n"
+                + "type Child() : Base() { @override fun Int f(String x) -> 0; }\nprintln(Child().f(\"x\"));\n");
+        Assertions.assertFalse(wrong.ok(), wrong.toString());
+        Assertions.assertTrue(wrong.errors.contains("HL-E-NOT-OVERRIDE"), wrong.errors);
+
+        RunHelper.Result ctor = RunHelper.run("@dialect prelude;\ntype Bad() { @override fun this() { } }\n");
+        Assertions.assertFalse(ctor.ok(), ctor.toString());
+        Assertions.assertTrue(ctor.errors.contains("HL-E-NOT-OVERRIDE"), ctor.errors);
+
+        RunHelper.Result javaStyle = RunHelper.run("@dialect prelude;\ntype Base() { fun Int f() -> 1; }\n"
+                + "type Child() : Base() { @Override fun Int g() -> 2; }\nprintln(Child().g());\n");
+        Assertions.assertFalse(javaStyle.ok(), javaStyle.toString());
+        Assertions.assertTrue(javaStyle.errors.contains("HL-E-NOT-OVERRIDE"), javaStyle.errors);
     }
 
     @Test

@@ -534,6 +534,7 @@ public class HNodeUtils {
         }
         String n = ((HNTypeToken) call.getName()).getTypenameOrVar().name();
         return "inline".equals(n) || "construct".equals(n) || "quantifier".equals(n) || "enumconstant".equals(n) || "enumsynthetic".equals(n)
+                || "override".equals(n) || "plural".equals(n)
                 // dialect v1 annotations that only constrain (checked later) or describe: they must not reach the Java
                 || "value".equals(n) || "const".equals(n) || "readonly".equals(n) || "immutable".equals(n) || "open".equals(n) || "export".equals(n) || "ctorparam".equals(n) || "template".equals(n)
                 || net.hl.compiler.ext.engine.HExtensions.isMarker(n);

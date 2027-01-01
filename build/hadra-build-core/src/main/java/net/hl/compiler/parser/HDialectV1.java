@@ -682,11 +682,6 @@ public final class HDialectV1 {
                 edit(edits, t.start, t.end, "");
                 continue;
             }
-            if (t.text.equals("@") && next != null && next.text.equals("override") && !(i + 2 < toks.size() && toks.get(i + 2).text.equals("("))) {
-                edit(edits, t.start, next.end, "");// optional in v1: the backend does not check it
-                i++;
-                continue;
-            }
             if (t.text.equals("@") && next != null && next.text.equals("(")) {
                 int close = matching(toks, i + 1);
                 boolean allModifiers = close > i + 2;

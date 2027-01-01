@@ -2577,7 +2577,186 @@ public class HStage05CallResolver extends HStageType2 {
             }
 //            compilerContext.log().error("S000", "type inference failed with unresolvable function/method result", node.startToken());
         }
+        checkFinalOverride(node, compilerContext);
+        checkOverrideAnnotation(node, compilerContext);
         return true;
+    }
+
+    private JType declaringTypeOfMethod(HNDeclareInvokable node, JMethod method, HLJCompilerContext compilerContext) {
+        JType owner = method.getDeclaringType();
+        if (owner == null) {
+            HNDeclareType tn = compilerContext.lookupEnclosingDeclareTypeImmediate(node);
+            if (tn != null) {
+                owner = compilerContext.getOrCreateType(tn);
+            }
+        }
+        return owner;
+    }
+
+    private static JMethod findInheritedMethod(JType owner, JMethod method) {
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        java.util.ArrayDeque<JType> queue = new java.util.ArrayDeque<>();
+        for (JType p : owner.getParents()) {
+            if (p != null) {
+                queue.add(p);
+            }
+        }
+        if (owner.getSuperType() != null) {
+            queue.add(owner.getSuperType());
+        }
+        for (JType i : owner.getInterfaces()) {
+            if (i != null) {
+                queue.add(i);
+            }
+        }
+        while (!queue.isEmpty()) {
+            JType parent = queue.removeFirst();
+            if (parent == null || parent == owner) {
+                continue;
+            }
+            String key = parent.getName();
+            if (!visited.add(key)) {
+                continue;
+            }
+            for (JMethod candidate : parent.getDeclaredMethods()) {
+                if (sameOverrideSignature(method, candidate)) {
+                    return candidate;
+                }
+            }
+            for (JType p : parent.getParents()) {
+                if (p != null) {
+                    queue.addLast(p);
+                }
+            }
+            for (JType i : parent.getInterfaces()) {
+                if (i != null) {
+                    queue.addLast(i);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isFinalMethod(JMethod method) {
+        for (net.thevpc.jeep.JAnnotationInstance annotation : method.getAnnotations()) {
+            if ("final".equals(annotation.getName())) {
+                return true;
+            }
+        }
+        for (net.thevpc.jeep.JModifier modifier : method.getModifiers()) {
+            if ("final".equals(modifier.name())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** `@final` on an inherited method forbids overriding it, with or without an `@override` marker on the child */
+    private void checkFinalOverride(HNDeclareInvokable node, HLJCompilerContext compilerContext) {
+        if (node.isConstructor()) {
+            return;
+        }
+        JInvokable invokable = node.getInvokable();
+        if (!(invokable instanceof JMethod)) {
+            return;
+        }
+        JMethod method = (JMethod) invokable;
+        JType owner = declaringTypeOfMethod(node, method, compilerContext);
+        if (owner == null) {
+            return;
+        }
+        JMethod inherited = findInheritedMethod(owner, method);
+        if (inherited != null && isFinalMethod(inherited)) {
+            compilerContext.getLog().jerror("HL-E-FINAL-OVERRIDE", "override", node.getStartToken(),
+                    "`" + method.getName() + "` is @final in a supertype and cannot be overridden");
+        }
+    }
+
+    /**
+     * `@override` is normative in the dialect (SPEC/decisions): it must name a method inherited from a superclass or interface.
+     * The dialect front end keeps the marker and the generator skips it as a language marker; the check is done here while the
+     * declaring type and its parents are resolved.
+     */
+    private void checkOverrideAnnotation(HNDeclareInvokable node, HLJCompilerContext compilerContext) {
+        if (!hasOverrideAnnotation(node)) {
+            return;
+        }
+        if (node.isConstructor()) {
+            compilerContext.getLog().jerror("HL-E-NOT-OVERRIDE", "override", node.getStartToken(),
+                    "@override is not allowed on a constructor");
+            return;
+        }
+        JInvokable invokable = node.getInvokable();
+        if (!(invokable instanceof JMethod)) {
+            return;
+        }
+        JMethod method = (JMethod) invokable;
+        JType owner = declaringTypeOfMethod(node, method, compilerContext);
+        if (owner == null) {
+            return;
+        }
+        if (findInheritedMethod(owner, method) != null) {
+            return;
+        }
+        compilerContext.getLog().jerror("HL-E-NOT-OVERRIDE", "override", node.getStartToken(),
+                "`" + method.getName() + "` is marked @override but no supertype declares a method with the same signature");
+    }
+
+    /** `@override` (the dialect marker) and Java's `@Override` are the same annotation (DECISIONS 10.4) */
+    private static boolean hasOverrideAnnotation(HNDeclareInvokable node) {
+        if (HNAnnotationList.isModifier("override", node.getAnnotations())) {
+            return true;
+        }
+        for (HNAnnotationCall call : node.getAnnotations()) {
+            if (call.getName() instanceof HNTypeToken) {
+                String n = ((HNTypeToken) call.getName()).getTypenameOrVar().name();
+                if ("Override".equals(n) || "java.lang.Override".equals(n)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean sameOverrideSignature(JMethod a, JMethod b) {
+        if (!a.getName().equals(b.getName())) {
+            return false;
+        }
+        JType[] aa = a.getArgTypes();
+        JType[] ba = b.getArgTypes();
+        if (aa.length != ba.length) {
+            return false;
+        }
+        for (int i = 0; i < aa.length; i++) {
+            if (!sameOverrideType(aa[i], ba[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean sameOverrideType(JType a, JType b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        if (a == b || a.equals(b)) {
+            return true;
+        }
+        if (a.isArray() && b.isArray()) {
+            return sameOverrideType(a.componentType(), b.componentType());
+        }
+        if (a.isArray() != b.isArray()) {
+            return false;
+        }
+        if (a.isVar() || b.isVar()) {
+            return a.isVar() && b.isVar();
+        }
+        JType ar = a.getRawType();
+        JType br = b.getRawType();
+        if (ar != null && br != null) {
+            return ar.getName().equals(br.getName());
+        }
+        return a.getName().equals(b.getName());
     }
 
     private boolean onOpBinaryCall(HNOpBinaryCall node, HLJCompilerContext compilerContext) {
