@@ -56,6 +56,7 @@ public class HStage01Parser extends AbstractHStage {
                     items.add(inputItem);
                 }
             }
+            storeModuleBlocks(items, project);
             items = expandTemplates(items, project);
             List<String> allTexts = new ArrayList<>();
             for (JTextSource item : items) {
@@ -170,6 +171,28 @@ public class HStage01Parser extends AbstractHStage {
         } finally {
             net.hl.compiler.parser.HDialectV1.endProject();
         }
+    }
+
+    /** module headers are read from the raw source texts before the dialect front end rewrites them; the jar metadata uses them later */
+    private static void storeModuleBlocks(List<JTextSource> items, HProject project) {
+        List<net.hl.compiler.module.HModuleBlock> blocks = new ArrayList<>();
+        List<String> files = new ArrayList<>();
+        List<String> rawTexts = new ArrayList<>();
+        for (JTextSource item : items) {
+            String text = item.text();
+            rawTexts.add(text == null ? "" : text);
+            net.hl.compiler.module.HModuleBlock b = null;
+            try {
+                b = net.hl.compiler.module.HModuleBlock.parseHeader(text == null ? "" : text);
+            } catch (RuntimeException ex) {
+                // the compiler reports the module-block error when it parses the header
+            }
+            blocks.add(b);
+            files.add(item.name());
+        }
+        project.getUserProperties().put("hl.module.blocks", blocks);
+        project.getUserProperties().put("hl.module.files", files);
+        project.getUserProperties().put("hl.module.rawTexts", rawTexts);
     }
 
     /** templates (`class Vec<T, \\G, int N>`) are expanded on the text, before parsing: see {@link HTemplateExpander} */

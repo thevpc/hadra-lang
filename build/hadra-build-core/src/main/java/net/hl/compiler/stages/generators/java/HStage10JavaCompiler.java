@@ -94,6 +94,373 @@ public class HStage10JavaCompiler extends AbstractHStage {
         }
     }
 
+    /**
+     * `META-INF/hl/module.tson` and `target/sbom.json` (HL-MODULES-DESIGN §7): identity, resolved props, merged
+     * dependencies and selected versions. Derived from the raw module headers captured before rewriting.
+     */
+    @SuppressWarnings("unchecked")
+    private static void writeModuleMetadata(HProject project, File classesFolder, HOptions options) {
+        Object rawBlocks = project.getUserProperties().get("hl.module.blocks");
+        Object rawFiles = project.getUserProperties().get("hl.module.files");
+        if (!(rawBlocks instanceof List) || !(rawFiles instanceof List)) {
+            return;
+        }
+        List<net.hl.compiler.module.HModuleBlock> blocks = (List<net.hl.compiler.module.HModuleBlock>) rawBlocks;
+        List<String> files = (List<String>) rawFiles;
+        net.hl.compiler.module.HModuleBlock.Coordinate identity = null;
+        for (net.hl.compiler.module.HModuleBlock b : blocks) {
+            if (b != null && b.identity != null) {
+                identity = b.identity;
+                break;
+            }
+        }
+        if (identity == null) {
+            return;
+        }
+        List<net.hl.compiler.module.HModuleBlock.Merged> deps;
+        try {
+            deps = net.hl.compiler.module.HModuleBlock.merge(files, blocks);
+        } catch (RuntimeException ex) {
+            return;// the compiler already reports the conflicting header
+        }
+        java.util.Map<String, String> props = new java.util.LinkedHashMap<>();
+        java.util.List<net.hl.compiler.module.HModuleBlock.Version> versions = new ArrayList<>();
+        for (net.hl.compiler.module.HModuleBlock b : blocks) {
+            if (b == null) {
+                continue;
+            }
+            for (net.hl.compiler.module.HModuleBlock.PropEntry e : b.propEntries) {
+                if (e.defaultOnly && props.containsKey(e.name)) {
+                    continue;
+                }
+                props.put(e.name, e.value);
+            }
+            versions.addAll(b.versions);
+        }
+        String id = identity.group + ":" + identity.artifact + "#" + identity.version;
+        StringBuilder j = new StringBuilder();
+        j.append("{\n");
+        j.append("  \"identity\": {\"group\": \"").append(json(identity.group)).append("\", \"artifact\": \"")
+                .append(json(identity.artifact)).append("\", \"version\": \"").append(json(identity.version)).append("\"},\n");
+        j.append("  \"id\": \"").append(json(id)).append("\",\n");
+        j.append("  \"props\": {");
+        boolean first = true;
+        for (java.util.Map.Entry<String, String> e : props.entrySet()) {
+            if (!first) {
+                j.append(", ");
+            }
+            first = false;
+            j.append("\"").append(json(e.getKey())).append("\": \"").append(json(e.getValue())).append("\"");
+        }
+        j.append("},\n");
+        j.append("  \"versions\": [");
+        first = true;
+        for (net.hl.compiler.module.HModuleBlock.Version v : versions) {
+            if (!first) {
+                j.append(", ");
+            }
+            first = false;
+            j.append("{\"coordinate\": \"").append(json(v.key)).append("\"");
+            if (v.value != null) {
+                j.append(", \"version\": \"").append(json(v.value)).append("\"");
+            }
+            j.append("}");
+        }
+        j.append("],\n");
+        j.append("  \"dependencies\": [");
+        first = true;
+        for (net.hl.compiler.module.HModuleBlock.Merged m : deps) {
+            net.hl.compiler.module.HModuleBlock.Coordinate c = m.dep.coordinate;
+            if (!first) {
+                j.append(", ");
+            }
+            first = false;
+            j.append("{\"group\": \"").append(json(c.group)).append("\", \"artifact\": \"").append(json(c.artifact)).append("\"");
+            if (c.version != null) {
+                j.append(", \"version\": \"").append(json(c.version)).append("\"");
+            }
+            if (c.classifier != null) {
+                j.append(", \"classifier\": \"").append(json(c.classifier)).append("\"");
+            }
+            if (c.packaging != null) {
+                j.append(", \"packaging\": \"").append(json(c.packaging)).append("\"");
+            }
+            j.append(", \"scope\": \"").append(json(m.dep.scope)).append("\"");
+            if (m.dep.optional) {
+                j.append(", \"optional\": true");
+            }
+            if (m.dep.auto) {
+                j.append(", \"auto\": true");
+            }
+            if (!m.dep.without.isEmpty()) {
+                j.append(", \"exclusions\": [");
+                for (int k = 0; k < m.dep.without.size(); k++) {
+                    if (k > 0) {
+                        j.append(", ");
+                    }
+                    j.append("\"").append(json(m.dep.without.get(k))).append("\"");
+                }
+                j.append("]");
+            }
+            if (m.file != null) {
+                j.append(", \"declaredIn\": \"").append(json(m.file)).append("\"");
+            }
+            j.append("}");
+        }
+        j.append("]\n}\n");
+        try {
+            File moduleFile = new File(classesFolder, "META-INF/hl/module.tson");
+            moduleFile.getParentFile().mkdirs();
+            Files.write(moduleFile.toPath(), j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String targetFolder = options.getTargetFolder();
+            if (targetFolder != null && !targetFolder.trim().isEmpty()) {
+                java.nio.file.Path sbom = java.nio.file.Paths.get(targetFolder).resolve("sbom.json");
+                Files.createDirectories(sbom.getParent());
+                StringBuilder x = new StringBuilder();
+                x.append("{\n  \"bomFormat\": \"CycloneDX\",\n  \"specVersion\": \"1.5\",\n  \"version\": 1,\n");
+                x.append("  \"metadata\": {\"component\": {\"type\": \"library\", \"group\": \"").append(json(identity.group))
+                        .append("\", \"name\": \"").append(json(identity.artifact)).append("\", \"version\": \"").append(json(identity.version)).append("\"}},\n");
+                x.append("  \"components\": [");
+                first = true;
+                for (net.hl.compiler.module.HModuleBlock.Merged m : deps) {
+                    net.hl.compiler.module.HModuleBlock.Coordinate c = m.dep.coordinate;
+                    if (!first) {
+                        x.append(", ");
+                    }
+                    first = false;
+                    x.append("{\"type\": \"library\", \"group\": \"").append(json(c.group)).append("\", \"name\": \"").append(json(c.artifact)).append("\"");
+                    if (c.version != null) {
+                        x.append(", \"version\": \"").append(json(c.version)).append("\"");
+                    }
+                    if (c.version != null) {
+                        x.append(", \"purl\": \"pkg:maven/").append(json(c.group)).append("/").append(json(c.artifact)).append("@").append(json(c.version)).append("\"");
+                    }
+                    x.append(", \"scope\": \"").append(m.dep.optional ? "optional" : ("test".equals(m.dep.scope) ? "excluded" : "required")).append("\"");
+                    String resolvedJar = resolveDependencyJar(options, c);
+                    if (resolvedJar != null) {
+                        String hash = sha256(resolvedJar);
+                        if (hash != null) {
+                            x.append(", \"hashes\": [{\"alg\": \"SHA-256\", \"content\": \"").append(hash).append("\"}]");
+                        }
+                    }
+                    String versionSource = c.version == null ? "managed" : versionIsManaged(blocks, c) ? "managed" : "declared";
+                    x.append(", \"properties\": [{\"name\": \"hl:scope\", \"value\": \"").append(json(m.dep.scope)).append("\"");
+                    if (m.file != null) {
+                        x.append("}, {\"name\": \"hl:declaredIn\", \"value\": \"").append(json(m.file)).append("\"");
+                    }
+                    x.append("}, {\"name\": \"hl:origin\", \"value\": \"").append(resolvedJar != null ? "resolved" : "declared").append("\"");
+                    x.append("}, {\"name\": \"hl:versionSource\", \"value\": \"").append(versionSource).append("\"}]}");
+                }
+                x.append("]\n}\n");
+                Files.write(sbom, x.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (IOException ex) {
+            project.log().jwarn("X000", null, null, "cannot write module metadata: " + ex);
+        }
+    }
+
+    private static String resolveDependencyJar(HOptions<?> options, net.hl.compiler.module.HModuleBlock.Coordinate c) {
+        if (options == null || options.getClassPath() == null) {
+            return null;
+        }
+        String prefix = c.artifact + "-";
+        for (String item : options.getClassPath()) {
+            if (item == null || !item.endsWith(".jar")) {
+                continue;
+            }
+            java.nio.file.Path p = java.nio.file.Paths.get(item);
+            String name = p.getFileName() == null ? null : p.getFileName().toString();
+            if (name != null && name.startsWith(prefix)
+                    && (c.version == null || name.equals(c.artifact + "-" + c.version + ".jar") || name.startsWith(c.artifact + "-" + c.version + "-"))
+                    && Files.isRegularFile(p)) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    private static boolean versionIsManaged(List<net.hl.compiler.module.HModuleBlock> blocks, net.hl.compiler.module.HModuleBlock.Coordinate c) {
+        for (net.hl.compiler.module.HModuleBlock b : blocks) {
+            if (b == null) {
+                continue;
+            }
+            for (net.hl.compiler.module.HModuleBlock.Version v : b.versions) {
+                if (v.key.equals(c.group + ":" + c.artifact) && java.util.Objects.equals(v.value, c.version)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String sha256(String file) {
+        try (java.io.InputStream in = new java.io.BufferedInputStream(new java.io.FileInputStream(file))) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                md.update(buf, 0, n);
+            }
+            byte[] d = md.digest();
+            StringBuilder sb = new StringBuilder(d.length * 2);
+            for (byte b : d) {
+                sb.append(String.format("%02x", b & 0xff));
+            }
+            return sb.toString();
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /** `META-INF/hl/index.tson`: packages, project types and the default environment (`def import`/`def syntax`) */
+    @SuppressWarnings("unchecked")
+    private static void writeIndexMetadata(HProject project, File classesFolder) {
+        Object rawBlocks = project.getUserProperties().get("hl.module.blocks");
+        Object rawFiles = project.getUserProperties().get("hl.module.files");
+        Object rawTexts = project.getUserProperties().get("hl.module.rawTexts");
+        if (!(rawBlocks instanceof List) || !(rawFiles instanceof List)) {
+            return;
+        }
+        List<net.hl.compiler.module.HModuleBlock> blocks = (List<net.hl.compiler.module.HModuleBlock>) rawBlocks;
+        boolean hasIdentity = false;
+        for (net.hl.compiler.module.HModuleBlock b : blocks) {
+            if (b != null && b.identity != null) {
+                hasIdentity = true;
+                break;
+            }
+        }
+        if (!hasIdentity) {
+            return;
+        }
+        java.util.Set<String> projectSources = new java.util.HashSet<>();
+        for (net.thevpc.jeep.JCompilationUnit cu : project.getCompilationUnits()) {
+            if (cu.getSource() != null && cu.getSource().name() != null) {
+                projectSources.add(cu.getSource().name());
+            }
+        }
+        if (rawFiles instanceof List) {
+            projectSources.addAll((List<String>) rawFiles);
+        }
+        java.util.List<net.hl.compiler.index.HIndexedClass> types = new ArrayList<>();
+        try {
+            for (net.hl.compiler.index.HIndexedClass c : project.indexer().searchTypes()) {
+                String source = c.getSource();
+                if (source != null && (projectSources.contains(source) || projectSources.stream().anyMatch(s -> s != null && (s.equals(source) || s.endsWith("/" + source) || source.endsWith("/" + s))))) {
+                    types.add(c);
+                }
+            }
+        } catch (RuntimeException ex) {
+            // the index is best-effort metadata; the classes themselves are authoritative
+        }
+        types.sort(java.util.Comparator.comparing(net.hl.compiler.index.HIndexedClass::getFullName));
+        java.util.Map<String, java.util.List<net.hl.compiler.index.HIndexedClass>> byPackage = new java.util.TreeMap<>();
+        for (net.hl.compiler.index.HIndexedClass c : types) {
+            byPackage.computeIfAbsent(c.getPackageName() == null ? "" : c.getPackageName(), k -> new ArrayList<>()).add(c);
+        }
+        java.util.List<String> env = new ArrayList<>();
+        if (rawTexts instanceof List) {
+            for (String text : (List<String>) rawTexts) {
+                if (text != null) {
+                    try {
+                        env.addAll(net.hl.compiler.parser.HDialectV1.environmentLines(text));
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+        }
+        StringBuilder j = new StringBuilder();
+        j.append("{\n  \"packages\": [");
+        boolean firstPkg = true;
+        for (java.util.Map.Entry<String, java.util.List<net.hl.compiler.index.HIndexedClass>> e : byPackage.entrySet()) {
+            if (!firstPkg) {
+                j.append(", ");
+            }
+            firstPkg = false;
+            j.append("{\"name\": \"").append(json(e.getKey())).append("\", \"types\": [");
+            boolean firstType = true;
+            for (net.hl.compiler.index.HIndexedClass c : e.getValue()) {
+                if (!firstType) {
+                    j.append(", ");
+                }
+                firstType = false;
+                j.append("\"").append(json(c.getFullName())).append("\"");
+            }
+            j.append("]}");
+        }
+        j.append("],\n  \"types\": [");
+        boolean firstType = true;
+        for (net.hl.compiler.index.HIndexedClass c : types) {
+            if (!firstType) {
+                j.append(", ");
+            }
+            firstType = false;
+            j.append("{\"name\": \"").append(json(c.getFullName())).append("\", \"simpleName\": \"").append(json(c.getSimpleName()))
+                    .append("\", \"package\": \"").append(json(c.getPackageName() == null ? "" : c.getPackageName()))
+                    .append("\", \"kind\": \"").append(json(typeKind(c))).append("\"");
+            if (c.getSource() != null) {
+                j.append(", \"source\": \"").append(json(c.getSource())).append("\"");
+            }
+            j.append("}");
+        }
+        j.append("],\n  \"environment\": [");
+        for (int i = 0; i < env.size(); i++) {
+            if (i > 0) {
+                j.append(", ");
+            }
+            j.append("\"").append(json(env.get(i))).append("\"");
+        }
+        j.append("]\n}\n");
+        try {
+            File file = new File(classesFolder, "META-INF/hl/index.tson");
+            file.getParentFile().mkdirs();
+            Files.write(file.toPath(), j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            project.log().jwarn("X000", null, null, "cannot write META-INF/hl/index.tson: " + ex);
+        }
+    }
+
+    private static String typeKind(net.hl.compiler.index.HIndexedClass c) {
+        for (net.hl.compiler.index.AnnInfo a : c.getAnnotations()) {
+            String n = a.getName();
+            if (n == null) {
+                continue;
+            }
+            int dot = n.lastIndexOf('.');
+            String s = dot >= 0 ? n.substring(dot + 1) : n;
+            if (s.equals("interface") || s.equals("enum") || s.equals("annotation")) {
+                return s;
+            }
+            if (s.equals("value") || s.equals("record") || s.equals("data")) {
+                return s;
+            }
+        }
+        return "class";
+    }
+
+    private static String json(String s) {
+        if (s == null) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"': b.append("\\\""); break;
+                case '\\': b.append("\\\\"); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                case '\t': b.append("\\t"); break;
+                default:
+                    if (c < 0x20) {
+                        b.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        b.append(c);
+                    }
+            }
+        }
+        return b.toString();
+    }
+
     @Override
     public void processProject(HProject project, HOptions options) {
         HJavaContextHelper jn = HJavaContextHelper.of(project);
@@ -184,6 +551,8 @@ public class HStage10JavaCompiler extends AbstractHStage {
             NDescriptorWriter.of()
                     .print(desc, new File(classesFolder, "META-INF/" + NConstants.Files.DESCRIPTOR_FILE_NAME));
             writeEnvironment(project, classesFolder);
+            writeModuleMetadata(project, classesFolder, options);
+            writeIndexMetadata(project, classesFolder);
             jarFolder.mkdirs();
             File jarPath = new File(jarFolder, jarName);
             generateJar(project, jarPath, classesFolder);

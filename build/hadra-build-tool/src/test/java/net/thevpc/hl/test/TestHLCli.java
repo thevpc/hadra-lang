@@ -85,6 +85,28 @@ public class TestHLCli {
         Out build = hl(m, "build");
         Assertions.assertEquals(0, build.code, build.err);
         Assertions.assertTrue(Files.isDirectory(m.resolve("target")), "the build output is in target/");
+        Path jar;
+        try (java.util.stream.Stream<Path> found = Files.walk(m.resolve("target"))) {
+            jar = found.filter(p -> p.toString().endsWith(".jar")).findFirst().orElse(null);
+        }
+        Assertions.assertNotNull(jar, "the module jar");
+        try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar.toFile())) {
+            java.util.jar.JarEntry meta = jf.getJarEntry("META-INF/hl/module.tson");
+            Assertions.assertNotNull(meta, "META-INF/hl/module.tson is in the jar");
+            String json = new String(jf.getInputStream(meta).readAllBytes(), StandardCharsets.UTF_8);
+            Assertions.assertTrue(json.contains("\"artifact\": \"hello\""), json);
+            Assertions.assertTrue(json.contains("com.example:hello#1.0"), json);
+            java.util.jar.JarEntry index = jf.getJarEntry("META-INF/hl/index.tson");
+            Assertions.assertNotNull(index, "META-INF/hl/index.tson is in the jar");
+            String indexJson = new String(jf.getInputStream(index).readAllBytes(), StandardCharsets.UTF_8);
+            Assertions.assertTrue(indexJson.contains("\"packages\""), indexJson);
+            Assertions.assertTrue(indexJson.contains("\"types\""), indexJson);
+        }
+        Path sbom = m.resolve("target/sbom.json");
+        Assertions.assertTrue(Files.isRegularFile(sbom), "target/sbom.json");
+        String bom = Files.readString(sbom);
+        Assertions.assertTrue(bom.contains("CycloneDX"), bom);
+        Assertions.assertTrue(bom.contains("\"name\": \"hello\""), bom);
         Out run = hl(m, "run", "--", "x", "y");
         Assertions.assertEquals(0, run.code, run.err);
         Assertions.assertTrue(run.out.contains("Hello from hello"), run.out);
