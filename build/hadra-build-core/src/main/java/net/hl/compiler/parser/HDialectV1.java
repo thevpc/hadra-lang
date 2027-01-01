@@ -4860,7 +4860,7 @@ public final class HDialectV1 {
                 }
                 Tok pv = toks.get(q - 1);
                 Tok nx = toks.get(q + 1);
-                if (nx.text.equals(".") && !pv.text.equals(".") && !toks.get(q + 2).text.equals(".") && t.start >= headerEnd) {
+                if (nx.text.equals(".") && (!pv.text.equals(".") || isThisMember(toks, q)) && !toks.get(q + 2).text.equals(".") && t.start >= headerEnd) {
                     boolean guarded = false;
                     for (int[] g : guards) {
                         if (q >= g[0] && q <= g[1] && !assignedBetween(toks, e.getKey(), g[0], q)) {
@@ -4961,7 +4961,7 @@ public final class HDialectV1 {
                 } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
                     depth--;
                 } else if (depth == 0 && toks.get(q).word && toks.get(q).text.equals(name)
-                        && (q == open + 1 || !toks.get(q - 1).text.equals("."))) {
+                        && (q == open + 1 || !toks.get(q - 1).text.equals(".") || isThisMember(toks, q))) {
                     if (q + 1 < close && toks.get(q + 1).word && toks.get(q + 1).text.equals("is")) {
                         polarity = 1;
                         testEnd = q + 1;
@@ -5106,6 +5106,11 @@ public final class HDialectV1 {
         return ranges;
     }
 
+    /** the token is `this.name`, a member access on the current instance */
+    private static boolean isThisMember(List<Tok> toks, int idx) {
+        return idx >= 2 && toks.get(idx - 1).text.equals(".") && toks.get(idx - 2).word && toks.get(idx - 2).text.equals("this");
+    }
+
     /** +1 for `name != null ? …`, -1 for `name == null ? …` (either order of operands), 0 otherwise */
     private static int ternaryConditionPolarity(List<Tok> toks, String name, int question) {
         java.util.List<String> t = new java.util.ArrayList<>();
@@ -5248,7 +5253,7 @@ public final class HDialectV1 {
     private static boolean assignedBetween(List<Tok> toks, String name, int from, int to) {
         for (int k = from; k + 1 <= to && k + 1 < toks.size(); k++) {
             Tok t = toks.get(k);
-            if (t.word && t.text.equals(name) && !(k > 0 && toks.get(k - 1).text.equals("."))) {
+            if (t.word && t.text.equals(name) && (!(k > 0 && toks.get(k - 1).text.equals(".")) || isThisMember(toks, k))) {
                 Tok nx = toks.get(k + 1);
                 if (nx.text.equals("=") && !(k + 2 < toks.size() && toks.get(k + 2).text.equals("="))) {
                     return true;

@@ -107,12 +107,13 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `hl.nullsafety` module prop and file `@nullsafety off|warn|on` override — **done**;
     default is `warn` (`HL-W-NULL`), `on` errors (`HL-E-NULL`), `off` disables;
     covered by null-safety tests
-  - ternary guards `s != null ? s.length() : 0` / `s == null ? 0 : s.length()`
-    and `while (s != null) { … }` body guards work without leaking past the
-    branch/loop or across assignments — **done**, covered by
-    `dialectV1NullSafetyGuardsTernaryBranches` and
-    `dialectV1NullSafetyGuardsWhileLoopBodies`; smart casts for
-    field/parameter/generic flow and Java interop platform types remain
+  - ternary guards `s != null ? s.length() : 0` / `s == null ? 0 : s.length()`,
+    `while (s != null) { … }` body guards, and `this.field` guards work without
+    leaking past the branch/loop or across assignments — **done**, covered by
+    `dialectV1NullSafetyGuardsTernaryBranches`,
+    `dialectV1NullSafetyGuardsWhileLoopBodies` and
+    `dialectV1NullSafetyGuardsThisFieldAccesses`; generic flow and Java interop
+    platform types remain
 - [ ] **Immutability** (SPEC §12.8, D7.2):
   - `@const` rejects mutable project-declared types; `@immutable` fields reject
     mutable project types across files — **done**, covered by
@@ -307,5 +308,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `do { ... } while condition;` accepts a parenthesis-free trailing condition.
 - CLI batch:
   - `hl completion bash|zsh|fish` prints completion scripts for commands and options.
+- Null-safety field batch:
+  - `this.field` null tests guard member accesses and assignments invalidate the guard.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

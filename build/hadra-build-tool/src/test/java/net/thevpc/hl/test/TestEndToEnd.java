@@ -1013,6 +1013,19 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1NullSafetyGuardsThisFieldAccesses() {
+        String head = "@dialect prelude;\n@nullsafety on;\n";
+        expect(head + "type Box(String? value) { fun Int len() { if (this.value != null) { return this.value.length(); } return 0; } }\n"
+                + "println(Box(\"abc\").len());\nprintln(Box(null).len());", "3\n0\n");
+        RunHelper.Result r = RunHelper.run(head + "type Box(String? value) { fun Int len() -> this.value.length(); }\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NULL"), r.errors);
+        r = RunHelper.run(head + "type Box(String? value) { fun Int len() { if (this.value != null) { this.value = null; return this.value.length(); } return 0; } }\n");
+        Assertions.assertFalse(r.ok(), "assignment invalidates the this-field guard: " + r);
+        Assertions.assertTrue(r.errors.contains("HL-E-NULL"), r.errors);
+    }
+
+    @Test
     public void dialectV1NullSafetyGuardsWhileLoopBodies() {
         String head = "@dialect prelude;\n@nullsafety on;\n";
         expect(head + "fun Int f(String? s) { var Int n = 0; while (s != null) { n += s.length(); s = null; } return n; }\nprintln(f(\"abc\"));",
