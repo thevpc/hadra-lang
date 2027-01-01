@@ -1,0 +1,285 @@
+# Hadra Lang — implementation TODO (SPEC completion)
+
+This is the working checklist for bringing the compiler, runtime and tooling from
+"implemented subset" to the normative requirements in `doc/spec/HL-SPEC.md`.
+`doc/spec/TODO.md` remains the design/backlog document; this file tracks concrete
+implementation and verification work.  A box is checked only when the feature is
+implemented **and** covered by a passing test (or explicitly documented as
+`PROPOSED`/open in the SPEC).
+
+Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 errors,
+7 intentionally disabled tests (see §6).
+
+## 1. Language surface and grammar (`HL-GRAMMAR.md`, `HL-DIALECT-V1-DECISIONS.md`)
+
+- [x] **C-style and parenthesised-optional `for`** (GRAMMAR §5.5, §8.1):
+  - `for j = 0; j < n; j++ { ... }` and `for x : xs { ... }` (and single-statement body)
+  - existing `for ( ... )` and `for (...) -> ...` forms preserved
+  - covered by `forAcceptsNoParenthesesInCStyleAndIterableHeads`
+- [x] **Multiple iterable binders** `for (i : a, j : b; cond)` (GRAMMAR §8.1,
+  TODO §2): compiles and runs, including the filter; covered by
+  `multipleIterableBindersSupportAFilter`.
+- [x] **Tuple loop targets** `for ((x, y) : tupleOfIterables)` (GRAMMAR §8.1
+  `ForTarget`): preserved through Java transform, cast each `valueAt(i)` to its
+  component type, nested loops; covered by
+  `tupleForTargetIteratesEachComponentOfATupleOfIterables`.
+- [x] **Tuple targets from a collection of tuples** `for ((x, y) : List<Tuple<…>>)`:
+  the resolver takes the collection component tuple type and the generator loops
+  the collection, destructuring each element with typed `valueAt(i)` casts; covered
+  by `tupleForTargetIteratesACollectionOfTuples`. Generic array literals of
+  parameterized element types (`[p(...), ...]`) now emit a raw array plus cast
+  so they compile.
+- [ ] **`for` expression completeness** (SPEC §9.7, TODO §2):
+  - last-expression block body — **done** (`for (x : xs) -> { x * 2 }` and a
+    multi-statement block ending in an expression; covered by
+    `forExpressionBlockCanEndWithItsLastExpression`)
+  - several iterable binders in a value `for` — **done** as nested loops with a
+    shared filter, covered by `forExpressionSupportsSeveralIterableBinders`;
+    explicit flat-vs-nested result semantics from TODO §2 remain to confirm
+  - `for` expression nested in a larger expression (not only whole initializer) —
+    **done** via an immediately invoked supplier wrapping the loop statements;
+    covered by `forExpressionWorksInsideLargerExpressions`
+  - no-parentheses `for x : xs -> ...` value form — **done**, covered by
+    `forExpressionWithoutParenthesesWorks`
+  - custom `for` emitter hook for value-producing `for`
+  - `yield *` collection/array/string/range/stream (already present, keep covered)
+- [ ] **Quantifiers** (SPEC §9.7, TODO §3):
+  - glyph aliases `∑ ∏ ∫ ∀ ∃` — **done** (`quantifierGlyphsUseTheirAsciiAliases`; front end maps
+    them to `sum/prod/integral/forall/exists`; ASCII aliases already worked)
+  - typed binders including generic types — **done** for `sum(Int i : 1..4)`:
+    the synthetic lambda carries the binder name and gets the boxed domain element
+    type (`quantifierTypedBindersUseTheDomainElementType`); a declared binder type
+    incompatible with the domain element type is rejected with
+    `HL-E-QUANTIFIER-BINDER-TYPE` (`quantifierDeclaredBinderTypeMustAcceptTheDomainElement`)
+  - options after `;`
+  - earlier binder visible in later domain/condition
+  - empty-domain identities and `max` empty-domain error
+  - expression-tree body request (SPEC TODO §3)
+- [ ] **Switch grammar** (GRAMMAR §8.2):
+  - subjectless/guard clauses and parenthesis-optional subjects (verify existing)
+  - type patterns, range/regex/tuple patterns in statements and expressions
+  - enum multi-label cases `case A, B:` — **done**, covered by
+    `enumSwitchSupportsCommaSeparatedLabels`
+  - mixed arrow/colon forms rejected (`HL-E-SWITCH-MIXED`, covered by
+    `mixedSwitchClauseFormsAreRejected`); inconsistent pattern bindings still to check
+  - switch expressions require a default arm (`HL-E-NO-DEFAULT`) unless an enum
+    subject covers every constant, and require a value on every arm
+    (`HL-E-NO-YIELD`), covered by
+    `dialectV1SwitchExpressionRequiresADefaultArm` and
+    `dialectV1SwitchExpressionArmWithoutValueIsRejected`
+- [ ] **Control-construct overrides** (SPEC §9.6, TODO §1):
+  - redefinable `if`/`while`/`for`/`switch`/`try` resource/catch protocol
+  - inline lowering for value `if` and `for` expression emitter
+  - lexical scoping/import of overrides (not project-global)
+  - user-declared clauses and hygienic expansion
+  - `do ... while` override / trailing condition without parentheses
+- [ ] **Constructs and syntax forms** (SPEC §8, §9, OD-22):
+  - value constructs nested in expressions
+  - clause words beyond plain tokens, user constructs from imported libraries
+  - syntax-pack grammar deltas add/overload/replace/undefine and conflict diagnostics
+  - exact source mapping inside expansions back to captured source
+- [ ] **Templates** (SPEC §8, DECISIONS §8):
+  - template functions and members, `@concept`, parameter packs
+  - static bounds and defaults actually checked/computed
+  - expression uses and mixed erased/static parameter rules
+- [ ] **Annotations and declarations**:
+  - `@override`/`@Override` semantic validation — **done** (`HL-E-NOT-OVERRIDE` for
+    missing/wrong signature and constructors, both legacy and v1; Java `@Override`
+    checked too; covered by `overrideMustNameAnInheritedMethodAndIsCheckedInBothDialects`)
+  - `@final` prevents overriding (`HL-E-FINAL-OVERRIDE`, covered by
+    `finalMethodCannotBeOverridden`); modifier placement validation remains
+  - `@export`/visibility semantics per SPEC §13.6
+  - `@locale` file directive and `hl.locale` module prop select template plural
+    rules; `@plural("...")` type annotation overrides them — **done** basic
+    English/French tables (`localeDirectiveSelectsTheTemplatePluralRuleTable`);
+    full rule-table formats and more locales remain; annotation argument indexing
+    (`AnnInfo`) fixed so annotation arguments no longer crash the indexer
+  - verify `@static`/`@abstract`/visibility combinations
+
+## 2. Type system, safety and conversions (SPEC §12–§15)
+
+- [ ] **Null safety** (SPEC §12.6, DECISIONS D7.4):
+  - branch-scoped flow guards — **done** for `if (x != null) {…}`, `else` of
+    `if (x == null)`, `x != null && x.m(…)`, `if (x == null) return/throw/…`
+    and `null != x`; assignment invalidation is basic; covered by null-safety tests
+  - `hl.nullsafety` module prop and file `@nullsafety off|warn|on` override — **done**;
+    default is `warn` (`HL-W-NULL`), `on` errors (`HL-E-NULL`), `off` disables;
+    covered by null-safety tests
+  - smart casts beyond simple `if` tests, ternary/loops, field/parameter/generic
+    flow, Java interop platform types remain
+- [ ] **Immutability** (SPEC §12.8, D7.2):
+  - `@const` rejects mutable project-declared types; `@immutable` fields reject
+    mutable project types across files — **done**, covered by
+    `constAndImmutableRejectMutableUserDeclaredTypes`
+  - deep checks through user type fields/generic arguments, aliases and inferred
+    locals — **done** for type aliases (`Alias -> Mutable`) and `@const var x = Mutable(…)`;
+    Java records/extension `@value` and deeper recursive field graphs remain
+- [ ] **Conversion and openness model** (SPEC §13):
+  - resolution phases, specificity, ambiguity diagnostics, no chains
+  - `@implicit` factories/constructors and explicit cast precedence
+  - openness declarations, adaptation cost classes and compiler report
+  - import activation (`def import`, `def syntax`, package/module environments)
+- [ ] **Factories, context and IoC** (SPEC §14):
+  - declaration-site `param p();` and contextual parameters
+  - static/thread-local/runtime context precedence, providers and lifecycle
+  - missing/ambiguous provider diagnostics
+- [ ] **Generic inference gaps**:
+  - `List.of(1,2,3)` / varargs primitive inference
+  - method reference without explicit target type (`Type::method` chains)
+  - common-supertype edge cases and raw type diagnostics
+- [ ] **Reified type parameters** (TODO §7, PROPOSED): do not start until the
+  open points in TODO §7.8 are confirmed; track design/tests separately.
+
+## 3. Runtime, modules, CLI and Maven (SPEC §18, HL-MODULES-DESIGN, HL-CLI)
+
+- [ ] **Module build outputs** (MODULES §7):
+  - `META-INF/hl/module.tson` metadata in the jar — **done** for merged identity,
+    props, versions and dependencies (tested in `TestHLCli`)
+  - `META-INF/hl/index.tson` packages/types + environment (`def import`/`def syntax`)
+    — **done** basic metadata; imports/syntax classes and resolution-changing
+    declarations from the jar index remain
+  - `target/sbom.json` CycloneDX SBOM — **done** metadata/components, scopes,
+    declaring file, purl, SHA-256 hash of resolved jars, `hl:origin` and
+    `hl:versionSource`; an aggregator build also writes a merged workspace SBOM
+    to `target/sbom.json` (covered in `TestHLCli`)
+  - reproducibility/lock/offline cache metadata — pending
+- [ ] **Jar packaging**:
+  - `Main-Class` manifest entry for a single `main(String[])` — **done** and covered
+    in `TestHLCli`; runtime inclusion / self-contained runnable jar remains
+  - sources/javadoc jars for publish remain
+- [ ] **CLI completeness**:
+  - `hl publish` to a local `file://` `@publish` repository — **done**
+    (integration test in `TestHLCli`); signing behaviour remains
+  - `hl new --workspace` followed by `hl test` of its module and `hl publish` —
+    **done** in `aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository`
+  - shell completion verified for commands/options — pending
+  - dynamic dependency coordinate (`${prop}`) expansion — **done** in module
+    blocks and the compiler dependency header, covered by
+    `propsExpandInDependencyVersions` and
+    `theBackendHeaderCarriesTheMergedDependencies`
+  - `hl check --contracts` and `hl deps` edge cases — pending
+- [ ] **Maven integration**:
+  - `hadra-maven-plugin` goals parity with `hl build`/`hl test`
+  - POM sync for repos, versions/BOM, info, maven block; drift diagnostics
+  - `@publish` repositories mapped to `<distributionManagement>` (release and
+    snapshot targets) — **done**; parser fixed for non-string annotation values
+    (`@releases(true)`, `@snapshots(false)`) and covered in `TestModuleBlock`
+  - dependency resolution without network when repository cache is present
+- [ ] **Third-party dependency tests**: remove `@Disabled` from 0019/0020
+  once an offline local-repository fixture is provided (no network).
+
+## 4. Compiler architecture and SPEC invariants (SPEC §4, §8, §10, §11, §19, §21)
+
+- [ ] **Lossless CST / round-trip**:
+  - token/trivia preservation and byte-equality round-trip for unknown constructs
+  - incremental edits and opaque future constructs
+- [ ] **Preprocessing layer**:
+  - bootstrap control tools isolation/sealing
+  - deterministic extension loading/caching and provenance
+  - grammar delta algebra and conflict/scoping diagnostics
+- [ ] **Binding/IR separation**:
+  - separate kernel, preprocessor, target and IR layers (currently monolithic stages)
+  - IR semantic primitives and lowering reports
+- [ ] **Diagnostics/tooling**:
+  - stable code taxonomy and related origins (expansion/config/dependency)
+  - tooling inquiry APIs for construct lowering/expansion provenance,
+    context/factory requirements and costs
+  - LSP parity for provenance/cost queries
+- [ ] **Compile-time safety/reproducibility** (SPEC §21):
+  - deterministic resolution/cache key
+  - lockfile/offline mode and extension package validation
+  - resource/size limits for compile-time execution
+
+## 5. Performance contracts (SPEC §15)
+
+- [ ] Declared performance contract syntax/semantics
+- [ ] Verification through lowering/cost classification and diagnostics
+- [ ] Tests for verified/directive/hint contracts and violations
+
+## 6. Conformance and verification (SPEC §20)
+
+- [ ] Build a checked-in conformance suite organised by the 11 SPEC §20 areas:
+  1. kernel/CST tokenization, roles, spans, round-trip, trivia, incremental edits
+  2. preprocessing, extension loading, grammar deltas, diagnostics, determinism
+  3. constructs: clauses, scoping, overloading, lowering, origin, hygiene
+  4. types/dynamic: static verification, casts/calls, inference, diagnostics
+  5. conversions/openness: precedence, ambiguity, cost, restrictions
+  6. factories/context: implicits, scoping, lifecycle, diagnostics
+  7. performance contracts
+  8. Java interop: bidirectional calls, generics, varargs, annotations, reflection
+  9. standard dialect/stdlib parity matrix
+  10. single-file/module/version/reproducibility
+  11. fuzz/property tests (round-trip, parser termination, conflict resolution)
+- [ ] Resolve or re-document the 7 currently disabled tests:
+  - `0019`/`0020` (offline dependency fixture instead of network)
+  - `0038` (replace invalid design-note sample or mark as non-conformance)
+  - `TestGenerateJava 0047` (restore fixture or remove stale test)
+- [ ] Full suite stays green after every item: run
+  `mvn -o -q -Djacoco.skip=true test` in the Hadra repository.
+
+## Current working log
+
+- Baseline (measured 2027-01-01): full reactor 548 tests pass, 7 disabled.
+- Implemented in this iteration:
+  - `@override`/`@Override` semantic check (`HL-E-NOT-OVERRIDE`) in both dialects,
+    marker kept out of generated Java.
+  - Optional-parentheses / C-style `for` heads (`for i=0; ...`, `for x : xs ...`).
+  - Project-wide immutable type tracking for `@const` / `@immutable`; cross-file
+    mutable user types rejected.
+  - Quantifier glyph aliases `∑ ∏ ∫ ∀ ∃`.
+  - Branch-scoped null-safety guards and `hl.nullsafety` module property for `on`.
+  - Mixed switch clause form rejection (`HL-E-SWITCH-MIXED`).
+  - Added tests for multiple iterable binders with filter, override validation,
+    `@const`/`@immutable` user types, glyph aliases, loop forms, null-flow branches,
+    and switch mixing.
+- Next blockers found while implementing:
+  - typed quantifier binders (`sum(Int i : 1..4)`) hit an NPE in
+    `JTypeUtils.getAssignationCost`; must be fixed with resolver tests.
+  - tuple `for` targets need tuple type/declaration support.
+  - full `warn` mode for null safety and warnings plumbing.
+- Follow-up batch implemented:
+  - typed quantifier binders no longer crash (lambda type inference from the domain);
+  - tuple-of-iterables loop targets (`for ((x, y) : tupleOfIterables)`) including
+    the Java transform preservation and missing temp declaration/semicolon fixes;
+  - `for` expression block last-expression yield rewrite;
+  - module jar `META-INF/hl/module.tson` and `target/sbom.json` metadata.
+  - Added `quantifierTypedBindersUseTheDomainElementType`,
+    `tupleForTargetIteratesEachComponentOfATupleOfIterables`,
+    `forExpressionBlockCanEndWithItsLastExpression`, and metadata assertions in
+    `TestHLCli`.
+- Next follow-up batch:
+  - collection-of-tuples loop targets and generic array literal code generation;
+  - no-parentheses value-form `for x : xs -> ...`;
+  - basic `META-INF/hl/index.tson` (packages/types/environment) in module jars.
+- Additional batch:
+  - jar manifest `Main-Class` for a single main class;
+  - `@publish` repositories become Maven `<distributionManagement>` release/snapshot
+    repositories; fixed `HModuleBlock` non-string annotation values;
+  - `@locale` directive now reaches template evaluation and selects basic French
+    plural rules (English remains default).
+- Latest batch:
+  - default null safety is `warn` with `HL-W-NULL` diagnostics; `on`/`off` and module
+    `hl.nullsafety` work;
+  - module SBOMs carry purls, resolved SHA-256 hashes and origin/version-source
+    properties, and workspace aggregator builds write a merged `target/sbom.json`;
+  - switch expressions without a default arm are rejected with `HL-E-NO-DEFAULT`;
+  - `hl.locale` module prop and `@plural("...")` template type annotations;
+  - indexer `AnnInfo` now indexes annotation arguments instead of throwing `FIX ME`.
+- CLI/Maven batch:
+  - verified and covered `hl new --workspace` + offline `hl test` of the generated
+    app module + `hl publish` to a local `file://` Maven repository using an
+    `@publish` repository (guarded by local plugin availability assumption).
+- Type-check batch:
+  - `@const`/`@immutable` now follow type aliases and `@const var` inferred
+    constructors, rejecting mutable targets with `HL-E-CONST`/`HL-E-IMMUTABLE`.
+- Loop batch:
+  - value `for` expressions now support multiple iterable binders and filters,
+    generating nested loops into the result list, and nested expression use via
+    an immediately invoked supplier.
+- Type/declaration batch:
+  - quantifier declared binder types are checked against the domain element type;
+  - `@final` inherited methods reject overriding (`HL-E-FINAL-OVERRIDE`);
+  - switch expressions require a default arm (`HL-E-NO-DEFAULT`) unless an enum
+    switch covers every constant; enum switch comma labels are covered by tests.
+- Verification after this batch: compiler module test suite run before hand-off;
+  full reactor re-run pending if concurrent IDE-module refactors are still in flight.
