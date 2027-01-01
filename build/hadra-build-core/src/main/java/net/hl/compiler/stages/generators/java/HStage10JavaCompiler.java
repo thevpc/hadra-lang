@@ -1,6 +1,7 @@
 package net.hl.compiler.stages.generators.java;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import net.hl.compiler.core.HOptions;
 import net.hl.compiler.core.HProject;
 
@@ -668,12 +669,21 @@ public class HStage10JavaCompiler extends AbstractHStage {
                 manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, mainClass);
             }
         }
-        try (JarOutputStream target = new JarOutputStream(new FileOutputStream(jarFile), manifest)) {
-            for (File classesAndResourcesFolder : classesAndResourcesFolders) {
-                if (classesAndResourcesFolder.isDirectory()) {
-                    addToJar(classesAndResourcesFolder, classesAndResourcesFolder, target);
-                } else {
-                    addToJar(classesAndResourcesFolder.getParentFile(), classesAndResourcesFolder, target);
+        try {
+            ByteArrayOutputStream manifestBytes = new ByteArrayOutputStream();
+            manifest.write(manifestBytes);
+            try (JarOutputStream target = new JarOutputStream(new FileOutputStream(jarFile))) {
+                JarEntry manifestEntry = new JarEntry("META-INF/MANIFEST.MF");
+                manifestEntry.setTime(0L);
+                target.putNextEntry(manifestEntry);
+                target.write(manifestBytes.toByteArray());
+                target.closeEntry();
+                for (File classesAndResourcesFolder : classesAndResourcesFolders) {
+                    if (classesAndResourcesFolder.isDirectory()) {
+                        addToJar(classesAndResourcesFolder, classesAndResourcesFolder, target);
+                    } else {
+                        addToJar(classesAndResourcesFolder.getParentFile(), classesAndResourcesFolder, target);
+                    }
                 }
             }
         } catch (IOException ex) {
@@ -755,12 +765,16 @@ public class HStage10JavaCompiler extends AbstractHStage {
                         name = name.substring(1);
                     }
                     JarEntry entry = new JarEntry(name);
-                    entry.setTime(source.lastModified());
+                    entry.setTime(0L);
                     target.putNextEntry(entry);
                     target.closeEntry();
                 }
-                for (File nestedFile : source.listFiles()) {
-                    addToJar(sourceRoot, nestedFile, target);
+                File[] nested = source.listFiles();
+                if (nested != null) {
+                    Arrays.sort(nested, java.util.Comparator.comparing(File::getName));
+                    for (File nestedFile : nested) {
+                        addToJar(sourceRoot, nestedFile, target);
+                    }
                 }
                 return;
             }
@@ -770,7 +784,7 @@ public class HStage10JavaCompiler extends AbstractHStage {
                 name = name.substring(1);
             }
             JarEntry entry = new JarEntry(name);
-            entry.setTime(source.lastModified());
+            entry.setTime(0L);
             target.putNextEntry(entry);
             in = new BufferedInputStream(new FileInputStream(source));
 

@@ -159,7 +159,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     declaring file, purl, SHA-256 hash of resolved jars, `hl:origin` and
     `hl:versionSource`; an aggregator build also writes a merged workspace SBOM
     to `target/sbom.json` (covered in `TestHLCli`)
-  - reproducibility/lock/offline cache metadata — pending
+  - reproducible module jars: sorted entries and fixed timestamps produce
+    byte-identical archives across rebuilds — **done**, covered by
+    `repeatedBuildsProduceTheSameJarBytes`; lock/offline cache metadata remains
 - [ ] **Jar packaging**:
   - `Main-Class` manifest entry for a single `main(String[])` — **done** and covered
     in `TestHLCli`; default `Automatic-Module-Name` from coordinates is also
@@ -333,5 +335,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `System.identityHashCode` and `wait`/`notify` on `@value` types are rejected.
 - Publish packaging batch:
   - generated poms attach source and javadoc jars on `hl publish`.
+- Reproducibility batch:
+  - module jar entries are sorted and timestamps fixed for byte-reproducible builds.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

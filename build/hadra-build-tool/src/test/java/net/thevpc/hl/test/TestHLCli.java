@@ -160,6 +160,24 @@ public class TestHLCli {
     }
 
     @Test
+    public void repeatedBuildsProduceTheSameJarBytes() throws Exception {
+        Path dir = Files.createTempDirectory("hl-repro");
+        Assertions.assertEquals(0, hl(dir, "new", "com.example:repro#1.0").code);
+        Path m = dir.resolve("repro");
+        Assertions.assertEquals(0, hl(m, "build").code);
+        Path jar;
+        try (java.util.stream.Stream<Path> found = Files.walk(m.resolve("target"))) {
+            jar = found.filter(p -> p.toString().endsWith(".jar")).findFirst().orElse(null);
+        }
+        Assertions.assertNotNull(jar, "the module jar");
+        byte[] first = Files.readAllBytes(jar);
+        Assertions.assertEquals(0, hl(m, "clean").code);
+        Assertions.assertEquals(0, hl(m, "build").code);
+        byte[] second = Files.readAllBytes(jar);
+        Assertions.assertArrayEquals(first, second, "repeated builds produce identical jar bytes");
+    }
+
+    @Test
     public void completionPrintsScriptsForCommandsAndOptions() throws Exception {
         Path dir = Files.createTempDirectory("hl-completion");
         Out bash = hl(dir, "completion", "bash");
