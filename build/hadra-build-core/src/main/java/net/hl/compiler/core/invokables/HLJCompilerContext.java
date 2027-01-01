@@ -3761,6 +3761,9 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         if (HNodeUtils.isModifierAnnotation(type.getAnnotations(), "value")) {
             jt.getAnnotations().add(net.hl.compiler.core.types.HType.VALUE);
         }
+        if (HNodeUtils.isModifierAnnotation(type.getAnnotations(), "open")) {
+            jt.getAnnotations().add(net.hl.compiler.core.types.HType.OPEN);
+        }
         for (HNExtends extend : type.getExtends()) {
             JType tt = lookupType(extend.getFullName());
             if (extend.getTypeArguments() != null) {

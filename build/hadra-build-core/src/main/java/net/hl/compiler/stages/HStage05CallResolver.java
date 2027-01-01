@@ -611,7 +611,8 @@ public class HStage05CallResolver extends HStageType2 {
                 return false;
             }
             JType subject = st.getType();
-            if (subject == null || !compilerContext.types().forName("java.lang.Enum").isAssignableFrom(subject)) {
+            if (subject == null || !compilerContext.types().forName("java.lang.Enum").isAssignableFrom(subject)
+                    || isOpenEnumType(subject)) {
                 return false;
             }
             java.util.Set<String> constants = new java.util.LinkedHashSet<>();
@@ -2936,6 +2937,19 @@ public class HStage05CallResolver extends HStageType2 {
         return false;
     }
 
+    private static boolean isOpenEnumType(JType t) {
+        if (t == null) {
+            return false;
+        }
+        JType raw = t.getRawType() == null ? t : t.getRawType();
+        for (JAnnotationInstance a : raw.getAnnotations()) {
+            if (a != null && "open".equals(a.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isValueType(JType t) {
         return isValueType(t, 0);
     }
@@ -2980,6 +2994,14 @@ public class HStage05CallResolver extends HStageType2 {
         }
         JMethod m = (JMethod) inv;
         String name = m.getName();
+        if ("ordinal".equals(name) && dotBase != null && !call.getUserObjects().containsKey("openEnumOrdinalChecked")) {
+            JTypePattern r = compilerContext.getTypePattern(false, dotBase);
+            if (r != null && r.isType() && isOpenEnumType(r.getType())) {
+                call.getUserObjects().put("openEnumOrdinalChecked", Boolean.TRUE);
+                compilerContext.getLog().jerror("HL-E-OPEN-ENUM", "open enum", call.getStartToken(),
+                        "ordinal() is not available on an open enum; compare or persist constants by name");
+            }
+        }
         if ("identityHashCode".equals(name) && m.getDeclaringType() != null
                 && "java.lang.System".equals(m.getDeclaringType().getName())) {
             if (arguments != null && arguments.length >= 1) {

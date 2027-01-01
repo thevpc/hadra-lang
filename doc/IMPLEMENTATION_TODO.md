@@ -73,8 +73,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `mixedSwitchClauseFormsAreRejected`); inconsistent alternative type-pattern
     bindings are rejected with `HL-E-SWITCH-PATTERN` (covered by
     `switchTypePatternBindingsMustBeConsistent`)
-  - switch expressions require a default arm (`HL-E-NO-DEFAULT`) unless an enum
-    subject covers every constant, and require a value on every arm
+  - switch expressions require a default arm (`HL-E-NO-DEFAULT`) unless a closed
+    enum subject covers every constant (open enums always need `default`), and
+    require a value on every arm
     (`HL-E-NO-YIELD`), covered by
     `dialectV1SwitchExpressionRequiresADefaultArm` and
     `dialectV1SwitchExpressionArmWithoutValueIsRejected`
@@ -107,6 +108,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `HL-E-MODIFIER` (covered by `modifierPlacementIsValidated` and
     `modifierCombinationsAreValidated`)
   - `@export`/visibility semantics per SPEC §13.6 remain
+  - open enums reject `ordinal()` with `HL-E-OPEN-ENUM` and always require a
+    switch-expression default (covered by `openEnumsRejectOrdinalAndNeedSwitchDefault`)
   - `@value` inheritance rules: value types may extend only value types or
     interfaces, and identity types cannot extend value types (`HL-E-VALUE`) —
     **done**, covered by `valueTypesMayOnlyExtendValueTypesOrInterfaces`;
@@ -377,5 +380,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - parenthesis-optional subjects and nested value switch expressions are covered explicitly.
 - Custom for-expression batch:
   - value `for` over a custom domain uses the user `forEach` hook to fill the result list.
+- Open-enum batch:
+  - open enums reject `ordinal()` and always require an explicit switch default.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

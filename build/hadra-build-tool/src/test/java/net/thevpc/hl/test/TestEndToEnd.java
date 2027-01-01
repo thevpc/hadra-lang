@@ -835,6 +835,17 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void openEnumsRejectOrdinalAndNeedSwitchDefault() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\n@open @enum type St(String label) { A(\"a\"), B(\"b\"); }\nprintln(St.A.ordinal());\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-OPEN-ENUM"), r.errors);
+        r = RunHelper.run("@dialect prelude;\n@open @enum type St(String label) { A(\"a\"), B(\"b\"); fun Int f() -> switch (this) { case A -> 1; case B -> 2; }; }\nprintln(St.A.f());\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-NO-DEFAULT"), r.errors);
+        expect("@dialect prelude;\n@open @enum type St(String label) { A(\"a\"), B(\"b\"); fun Int f() -> switch (this) { case A -> 1; case B -> 2; default -> 0; }; }\nprintln(St.A.f());", "1\n");
+    }
+
+    @Test
     public void dialectV1ClosedEnumCannotBeExtended() {
         RunHelper.Result r = RunHelper.runSources(
                 "@dialect prelude;\n@enum type St(String label) {\n    A(\"a\");\n}\n",
