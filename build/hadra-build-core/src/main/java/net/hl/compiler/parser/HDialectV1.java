@@ -3104,8 +3104,9 @@ public final class HDialectV1 {
     }
 
     /**
-     * `do body while (c);` is `{ boolean __doN = true; while (__doN || (c)) { __doN = false; body } }`: the first pass skips the test, and `continue`
-     * still reaches it. The condition is copied as written, so a rewrite that applies inside it (`Int`, `?.`…) is not applied there.
+     * `do body while (c);` and `do body while c;` are `{ boolean __doN = true; while (__doN || (c)) { __doN = false; body } }`: the first pass skips
+     * the test, and `continue` still reaches it. The condition is copied as written, so a rewrite that applies inside it (`Int`, `?.`…) is not
+     * applied there.
      */
     private static void doWhileLoops(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
         int counter = 0;
@@ -3133,24 +3134,53 @@ public final class HDialectV1 {
                     bodyEnd++;
                 }
             }
-            if (bodyEnd < 0 || bodyEnd + 3 >= toks.size() || !toks.get(bodyEnd + 1).text.equals("while") || !toks.get(bodyEnd + 2).text.equals("(")) {
-                throw new IllegalStateException("HL-E-DO-WHILE: `do` needs a body followed by `while (condition);`");
+            if (bodyEnd < 0 || bodyEnd + 2 >= toks.size() || !toks.get(bodyEnd + 1).text.equals("while")) {
+                throw new IllegalStateException("HL-E-DO-WHILE: `do` needs a body followed by `while condition;`");
             }
-            int condClose = matching(toks, bodyEnd + 2);
-            if (condClose < 0 || condClose + 1 >= toks.size() || !toks.get(condClose + 1).text.equals(";")) {
-                throw new IllegalStateException("HL-E-DO-WHILE: `do … while (condition)` must end with `;`");
+            int condStart = bodyEnd + 2;
+            int condClose;
+            int endSemi;
+            String cond;
+            if (toks.get(condStart).text.equals("(")) {
+                condClose = matching(toks, condStart);
+                if (condClose < 0 || condClose + 1 >= toks.size() || !toks.get(condClose + 1).text.equals(";")) {
+                    throw new IllegalStateException("HL-E-DO-WHILE: `do … while (condition)` must end with `;`");
+                }
+                cond = text.substring(toks.get(condStart).end, toks.get(condClose).start);
+                endSemi = condClose + 1;
+            } else {
+                int depth = 0;
+                condClose = -1;
+                for (int k = condStart; k < toks.size(); k++) {
+                    String x = toks.get(k).text;
+                    if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                        depth++;
+                    } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                        if (depth == 0) {
+                            break;
+                        }
+                        depth--;
+                    } else if (x.equals(";") && depth == 0) {
+                        condClose = k - 1;
+                        break;
+                    }
+                }
+                if (condClose < condStart - 1) {
+                    throw new IllegalStateException("HL-E-DO-WHILE: `do … while condition` must end with `;`");
+                }
+                if (condClose < condStart) {
+                    throw new IllegalStateException("HL-E-DO-WHILE: `do … while condition` needs a condition");
+                }
+                cond = text.substring(toks.get(condStart).start, toks.get(condClose).end);
+                endSemi = condClose + 1;
             }
             String flag = "__do" + (counter++);
-            String cond = text.substring(toks.get(bodyEnd + 2).end, toks.get(condClose).start);
             edit(edits, d.start, d.end, "{ boolean " + flag + " = true; while (" + flag + " || (" + cond + ")) " + (braces ? "" : "{ " + flag + " = false; "));
             if (braces) {
                 edit(edits, toks.get(i + 1).end, toks.get(i + 1).end, " " + flag + " = false;");
             }
-            edit(edits, toks.get(bodyEnd + 1).start, toks.get(condClose + 1).end, braces ? "}" : "} }");
-            if (!braces) {
-                // the single-statement body ends at its own `;`, which stays
-            }
-            i = condClose + 1;
+            edit(edits, toks.get(bodyEnd + 1).start, toks.get(endSemi).end, braces ? "}" : "} }");
+            i = endSemi;
         }
     }
 

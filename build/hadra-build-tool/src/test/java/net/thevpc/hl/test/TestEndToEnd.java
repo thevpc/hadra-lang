@@ -1006,6 +1006,13 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void doWhileConditionCanOmitParentheses() {
+        expect("@dialect prelude;\nvar Int n = 0;\ndo { n += 2; } while n < 7;\nprintln(n);\n"
+                + "var Int m = 0;\ndo m++; while m < 3;\nprintln(m);",
+                "8\n3\n");
+    }
+
+    @Test
     public void dialectV1NullSafetyGuardsWhileLoopBodies() {
         String head = "@dialect prelude;\n@nullsafety on;\n";
         expect(head + "fun Int f(String? s) { var Int n = 0; while (s != null) { n += s.length(); s = null; } return n; }\nprintln(f(\"abc\"));",

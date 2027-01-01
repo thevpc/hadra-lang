@@ -73,7 +73,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - inline lowering for value `if` and `for` expression emitter
   - lexical scoping/import of overrides (not project-global)
   - user-declared clauses and hygienic expansion
-  - `do ... while` override / trailing condition without parentheses
+  - `do ... while` trailing condition without parentheses — **done**, covered by
+    `doWhileConditionCanOmitParentheses`; overriding `do`/`while` remains
 - [ ] **Constructs and syntax forms** (SPEC §8, §9, OD-22):
   - value constructs nested in expressions
   - clause words beyond plain tokens, user constructs from imported libraries
@@ -300,5 +301,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - regression coverage confirms later binders/conditions see earlier binders.
 - Jar manifest batch:
   - module jars carry `Automatic-Module-Name` derived from group/artifact.
+- Syntax batch:
+  - `do { ... } while condition;` accepts a parenthesis-free trailing condition.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
