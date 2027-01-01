@@ -612,6 +612,7 @@ public final class HDialectV1 {
                 i = semi;
             }
         }
+        importSelectors(toks, headerEnd, edits);
         implicitImports(toks, headerEnd, edits);
         valueClasses(toks, headerEnd, text, edits);
         emptyBodies(toks, headerEnd, edits);
@@ -1118,6 +1119,28 @@ public final class HDialectV1 {
             end = Math.max(end, toks.get(pkgEnd).end);
         }
         return end;
+    }
+
+    /** `import a.b.@(types);` / `import a.b.@(factory implicit);` narrows a package import; the backend reads it as the package wildcard */
+    private static void importSelectors(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 0; i < toks.size(); i++) {
+            Tok t = toks.get(i);
+            if (!(t.word && t.text.equals("import")) || (i > 0 && toks.get(i - 1).word)) {
+                continue;
+            }
+            int j = i + 1;
+            while (j < toks.size() && !toks.get(j).text.equals(";") && !toks.get(j).text.equals("{")) {
+                if (toks.get(j).text.equals("@") && j + 1 < toks.size() && toks.get(j + 1).text.equals("(")) {
+                    int close = matching(toks, j + 1);
+                    if (close > j) {
+                        edit(edits, toks.get(j).start, toks.get(close).end, "*");
+                        j = close;
+                    }
+                }
+                j++;
+            }
+            i = j;
+        }
     }
 
     /**

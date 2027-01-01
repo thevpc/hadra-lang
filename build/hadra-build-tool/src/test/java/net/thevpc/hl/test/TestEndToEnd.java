@@ -1379,6 +1379,14 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void importSelectorsActivateTheSelectedPackage() {
+        expectSources("ok\n",
+                "@dialect prelude;\ndef package lib;\ntype Thing(Int n) { fun String show() -> \"ok\"; }\n",
+                "@dialect prelude;\ndef package app;\nimport lib.@(types);\n"
+                        + "import java.util.@(types);\nvar xs = ArrayList<String>();\nxs.add(Thing(1).show());\nprintln(xs.get(0));\n");
+    }
+
+    @Test
     public void dialectV1TemplateSplicesMustProduceValidIdentifiers() {
         RunHelper.Result r = RunHelper.run("@dialect prelude;\n@template type Bad<\\T> { fun String \\{lower(\"bad name\")}() -> \"x\"; }\n"
                 + "type X();\nprintln(Bad<X>().hashCode());\n");

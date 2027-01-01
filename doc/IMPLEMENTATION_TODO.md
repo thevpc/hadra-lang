@@ -185,6 +185,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - resolution phases, specificity, ambiguity diagnostics, no chains
   - openness declarations, adaptation cost classes and compiler report
   - import activation (`def import`, `def syntax`, package/module environments)
+    and basic `import a.b.@(kinds);` selectors are covered; selector filtering by
+    declaration kind and `package.hl` selector semantics remain
 - [ ] **Factories, context and IoC** (SPEC §14):
   - declaration-site `param p();` and contextual parameters
   - static/thread-local/runtime context precedence, providers and lifecycle
@@ -476,6 +478,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `hl check --format json` reports module validation results and block conflicts.
 - Template name validation batch:
   - invalid name splices are rejected with `HL-E-TPL-BAD-NAME`.
+- Import selector batch:
+  - `import p.@(types)` selector syntax lowers to package activation for HL and Java packages.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
