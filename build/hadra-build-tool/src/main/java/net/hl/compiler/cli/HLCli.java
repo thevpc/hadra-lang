@@ -1008,13 +1008,84 @@ public final class HLCli {
     }
 
     private int doDeps() throws IOException {
+        if (format.equals("json")) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\n  \"modules\": [");
+            boolean firstModule = true;
+            for (String d : moduleDirsForMaven()) {
+                Path dir = java.nio.file.Paths.get(d);
+                List<HModuleBlock.Merged> entries;
+                try {
+                    entries = HSyncMaven.depsEntries(dir);
+                } catch (IllegalStateException ex) {
+                    err.println(ex.getMessage());
+                    return FAILURE;
+                }
+                if (!firstModule) {
+                    sb.append(", ");
+                }
+                firstModule = false;
+                sb.append("{\"path\": \"").append(jsonText(displayPath(dir))).append("\", \"dependencies\": [");
+                for (int i = 0; i < entries.size(); i++) {
+                    HModuleBlock.Merged m = entries.get(i);
+                    if (i > 0) {
+                        sb.append(", ");
+                    }
+                    sb.append("{\"coordinate\": \"").append(jsonText(m.dep.coordinate.toString()))
+                            .append("\", \"scope\": \"").append(jsonText(m.dep.scope))
+                            .append("\", \"optional\": ").append(m.dep.optional)
+                            .append(", \"file\": \"").append(jsonText(m.file)).append("\"}");
+                }
+                sb.append("]}");
+            }
+            sb.append("]\n}");
+            out.println(sb);
+            return OK;
+        }
         List<String> a = new ArrayList<>();
         a.add("deps");
         a.addAll(moduleDirsForMaven());
         return HSyncMaven.run(a.toArray(new String[0])) == 0 ? OK : FAILURE;
     }
 
+    private String displayPath(Path p) {
+        try {
+            return p.toAbsolutePath().normalize().startsWith(cwd) ? cwd.relativize(p.toAbsolutePath().normalize()).toString() : p.toString();
+        } catch (RuntimeException ex) {
+            return p.toString();
+        }
+    }
+
     private int doSyncMaven(String mode) throws IOException {
+        if (mode.equals("check") && format.equals("json")) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\n  \"modules\": [");
+            boolean firstModule = true;
+            boolean allInSync = true;
+            for (String d : moduleDirsForMaven()) {
+                Path dir = java.nio.file.Paths.get(d);
+                List<Path> drift = HSyncMaven.drift(dir);
+                if (!drift.isEmpty()) {
+                    allInSync = false;
+                }
+                if (!firstModule) {
+                    sb.append(", ");
+                }
+                firstModule = false;
+                sb.append("{\"path\": \"").append(jsonText(displayPath(dir))).append("\", \"inSync\": ").append(drift.isEmpty())
+                        .append(", \"drift\": [");
+                for (int i = 0; i < drift.size(); i++) {
+                    if (i > 0) {
+                        sb.append(", ");
+                    }
+                    sb.append("\"").append(jsonText(displayPath(drift.get(i)))).append("\"");
+                }
+                sb.append("]}");
+            }
+            sb.append("], \"inSync\": ").append(allInSync).append("\n}");
+            out.println(sb);
+            return allInSync ? OK : DRIFT;
+        }
         List<String> a = new ArrayList<>();
         a.add(mode);
         a.addAll(moduleDirsForMaven());

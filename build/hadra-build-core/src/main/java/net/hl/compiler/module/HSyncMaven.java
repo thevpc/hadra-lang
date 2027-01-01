@@ -74,8 +74,8 @@ public final class HSyncMaven {
         return out;
     }
 
-    /** the merged dependencies of the `.hl` files directly in {@code dir} (one module = one directory tree of one project), one line per entry */
-    public static String deps(Path dir) throws IOException {
+    /** the merged dependency entries of the `.hl` files directly in {@code dir} (one module = one directory tree of one project) */
+    public static List<HModuleBlock.Merged> depsEntries(Path dir) throws IOException {
         List<String> files = new ArrayList<>();
         List<HModuleBlock> blocks = new ArrayList<>();
         try (java.util.stream.Stream<Path> s = Files.walk(dir)) {
@@ -95,13 +95,18 @@ public final class HSyncMaven {
                 }
             }
         }
-        StringBuilder sb = new StringBuilder();
         try {
-            for (HModuleBlock.Merged m : HModuleBlock.merge(files, blocks)) {
-                sb.append(String.format("%-60s %-9s %s%n", m.dep.coordinate, m.dep.scope + (m.dep.optional ? "?" : ""), m.file));
-            }
+            return HModuleBlock.merge(files, blocks);
         } catch (IllegalStateException e) {
             throw new IllegalStateException(e.getMessage());
+        }
+    }
+
+    /** the merged dependencies of the `.hl` files directly in {@code dir} (one module = one directory tree of one project), one line per entry */
+    public static String deps(Path dir) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        for (HModuleBlock.Merged m : depsEntries(dir)) {
+            sb.append(String.format("%-60s %-9s %s%n", m.dep.coordinate, m.dep.scope + (m.dep.optional ? "?" : ""), m.file));
         }
         return sb.toString();
     }

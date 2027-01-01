@@ -205,10 +205,20 @@ public class TestHLCli {
         Out deps = hl(dir, "deps");
         Assertions.assertEquals(0, deps.code, deps.err);
         Assertions.assertTrue(deps.out.contains("org.example:util"), deps.out);
+        Out depsJson = hl(dir, "deps", "--format", "json");
+        Assertions.assertEquals(0, depsJson.code, depsJson.err);
+        Assertions.assertTrue(depsJson.out.contains("\"coordinate\": \"org.example:util#2.0\""), depsJson.out);
+        Assertions.assertTrue(depsJson.out.contains("\"scope\": \"compile\"") && depsJson.out.contains("\"file\": \"module.hl\""), depsJson.out);
+        Out driftJson = hl(dir, "check-maven", "--format", "json");
+        Assertions.assertEquals(3, driftJson.code);
+        Assertions.assertTrue(driftJson.out.contains("\"inSync\": false") && driftJson.out.contains("pom.xml"), driftJson.out);
         Assertions.assertEquals(3, hl(dir, "check-maven").code, "no pom yet: drift");
         Assertions.assertEquals(0, hl(dir, "sync-maven").code);
         Assertions.assertTrue(Files.isRegularFile(dir.resolve("pom.xml")));
         Assertions.assertEquals(0, hl(dir, "check-maven").code, "the pom is in sync");
+        Out syncJson = hl(dir, "check-maven", "--format", "json");
+        Assertions.assertEquals(0, syncJson.code, syncJson.err);
+        Assertions.assertTrue(syncJson.out.contains("\"inSync\": true"), syncJson.out);
     }
 
     @Test

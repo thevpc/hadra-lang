@@ -175,7 +175,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     blocks and the compiler dependency header, covered by
     `propsExpandInDependencyVersions` and
     `theBackendHeaderCarriesTheMergedDependencies`
-  - `hl check --contracts` and `hl deps` edge cases — pending
+  - `--format json` output for `hl deps` and `hl check-maven` — **done**,
+    covered in `depsAndTheMavenSyncOfAModule`; `hl check --contracts` structural
+    edge cases remain
 - [ ] **Maven integration**:
   - `hadra-maven-plugin` goals parity with `hl build`/`hl test`
   - POM sync for repos, versions/BOM, info, maven block; drift diagnostics
@@ -320,5 +322,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Value-type batch:
   - `@value` inheritance is restricted to value types/interfaces and identity
     types cannot extend a `@value` type (`HL-E-VALUE`).
+- CLI JSON batch:
+  - `hl deps --format json` and `hl check-maven --format json` emit structured documents.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
