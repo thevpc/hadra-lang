@@ -473,6 +473,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
     }
 
     private boolean onDeclareType(HNDeclareType node, HLJCompilerContext compilerContext) {
+        checkModifierCombinations(node, compilerContext);
         node.setElement(new HNElementNonExpr());
 //        HNDeclareType typeDec = (HNDeclareType) node.parentNode();
         HNDeclareType typeDec = node;
@@ -550,6 +551,37 @@ public class HStage04DefinitionResolver extends HStageType2 {
         return true;
     }
 
+    private static void checkModifierCombinations(HNode node, HLJCompilerContext compilerContext) {
+        int visibility = 0;
+        boolean isAbstract = false;
+        boolean isStatic = false;
+        boolean isFinal = false;
+        for (HNAnnotationCall a : node.getAnnotations()) {
+            String m = HNodeUtils.getModifierAnnotation(a);
+            if ("public".equals(m) || "private".equals(m) || "protected".equals(m)) {
+                visibility++;
+            } else if ("abstract".equals(m)) {
+                isAbstract = true;
+            } else if ("static".equals(m)) {
+                isStatic = true;
+            } else if ("final".equals(m)) {
+                isFinal = true;
+            }
+        }
+        if (visibility > 1) {
+            compilerContext.getLog().jerror("HL-E-MODIFIER", "modifier", node.getStartToken(),
+                    "conflicting visibility modifiers on one declaration");
+        }
+        if (isAbstract && isFinal) {
+            compilerContext.getLog().jerror("HL-E-MODIFIER", "modifier", node.getStartToken(),
+                    "@abstract and @final cannot be combined");
+        }
+        if (isAbstract && isStatic) {
+            compilerContext.getLog().jerror("HL-E-MODIFIER", "modifier", node.getStartToken(),
+                    "@abstract and @static cannot be combined");
+        }
+    }
+
     private boolean onDeclareTokenIdentifier(HNDeclareTokenIdentifier node, HLJCompilerContext compilerContext) {
         node.setElement(new HNElementLocalVar(node.getName(), node, node.getToken()));
 //        HNode p = HNodeUtils.declaringStatement(node);
@@ -562,6 +594,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
 
     private boolean onDeclareIdentifier(HNDeclareIdentifier identifier, HLJCompilerContext compilerContext) {
         HNode idec = compilerContext.lookupEnclosingDeclarationOrMetaPackage(identifier);
+        checkModifierCombinations(identifier, compilerContext);
         identifier.setElement(new HNElementStatement(compilerContext.types()));
         String source = HSharedUtils.getSourceName(identifier);
         if (idec instanceof HNDeclareType) {
@@ -648,6 +681,7 @@ public class HStage04DefinitionResolver extends HStageType2 {
     }
 
     private boolean onDeclareInvokable(HNDeclareInvokable method, HLJCompilerContext compilerContext) {
+        checkModifierCombinations(method, compilerContext);
         if (method.getInvokableType() == HLInvokableType.CLASS_INIT) {
             // `static { … }`: a block that runs when the class loads, not a method: there is nothing to declare
             method.setElement(new HNElementStatement(compilerContext.types()));

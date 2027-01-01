@@ -100,8 +100,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     checked too; covered by `overrideMustNameAnInheritedMethodAndIsCheckedInBothDialects`)
   - `@final` prevents overriding (`HL-E-FINAL-OVERRIDE`, covered by
     `finalMethodCannotBeOverridden`); modifier placement validation rejects
-    visibility/static/abstract modifiers on locals and `@abstract` on fields
-    with `HL-E-MODIFIER` (covered by `modifierPlacementIsValidated`)
+    visibility/static/abstract modifiers on locals and `@abstract` on fields,
+    and conflicting visibility/abstract/static/final combinations, with
+    `HL-E-MODIFIER` (covered by `modifierPlacementIsValidated` and
+    `modifierCombinationsAreValidated`)
   - `@export`/visibility semantics per SPEC §13.6 remain
   - `@value` inheritance rules: value types may extend only value types or
     interfaces, and identity types cannot extend value types (`HL-E-VALUE`) —
@@ -363,7 +365,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Construct expression batch:
   - value-returning constructs work nested inside larger expressions.
 - Modifier placement batch:
-  - invalid modifiers on locals/fields are reported with `HL-E-MODIFIER`.
+  - invalid modifiers on locals/fields are reported with `HL-E-MODIFIER`;
+  - conflicting visibility/abstract/final/static combinations are rejected.
 - Switch pattern batch:
   - alternative type patterns with one inconsistent variable binding are rejected.
 - Custom for-expression batch:

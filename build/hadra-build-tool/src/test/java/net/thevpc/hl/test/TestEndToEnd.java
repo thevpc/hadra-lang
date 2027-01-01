@@ -1080,6 +1080,20 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void modifierCombinationsAreValidated() {
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\ntype T() { @private @public var Int x = 1; }\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-MODIFIER"), r.errors);
+        r = RunHelper.run("@dialect prelude;\ntype T() { @abstract @final fun Int f(); }\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-MODIFIER"), r.errors);
+        r = RunHelper.run("@dialect prelude;\n@abstract type T() { @static @abstract fun Int f(); }\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-MODIFIER"), r.errors);
+        expect("@dialect prelude;\n@abstract type T() { @abstract fun Int f(); }\ntype C() : T() { fun Int f() -> 2; }\nprintln(C().f());", "2\n");
+    }
+
+    @Test
     public void modifierPlacementIsValidated() {
         RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun void f() { @public var Int x = 1; }\n");
         Assertions.assertFalse(r.ok(), r.toString());
