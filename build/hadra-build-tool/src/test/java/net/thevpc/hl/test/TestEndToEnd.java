@@ -373,6 +373,12 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void tryExpressionWorksNestedInLargerExpressions() {
+        expect("@dialect prelude;\nprintln(1 + (try Integer.parseInt(\"12\") catch 0));\n"
+                + "println(try Integer.parseInt(\"zz\") catch 5);", "13\n5\n");
+    }
+
+    @Test
     public void userConstructWithAValueCanBeAssigned() {
         expect("import java.util.function.*;\n" + FIRST_OR + "int r=0;\nr = firstOr 9 { 3 };\nprintln(r);", "3\n");
     }

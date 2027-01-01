@@ -93,7 +93,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - [ ] **Constructs and syntax forms** (SPEC §8, §9, OD-22):
   - value constructs nested in expressions — **done** for value-returning
     constructs used as expression operands, covered by
-    `userConstructWithAValueWorksInsideAnExpression`
+    `userConstructWithAValueWorksInsideAnExpression`; value `try` expressions
+    nested in larger expressions are covered by
+    `tryExpressionWorksNestedInLargerExpressions`
   - clause words beyond plain tokens, user constructs from imported libraries
   - syntax-pack grammar deltas add/overload/replace/undefine and conflict diagnostics
   - exact source mapping inside expansions back to captured source
@@ -398,6 +400,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - module builds write deterministic `target/hl/lock.tson` metadata.
 - For-yield batch:
   - a block cannot mix `yield` statements with a trailing expression.
+- Nested value-try batch:
+  - value `try` expressions work inside larger expressions.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

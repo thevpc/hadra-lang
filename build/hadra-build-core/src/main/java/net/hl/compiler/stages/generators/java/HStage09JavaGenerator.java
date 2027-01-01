@@ -388,6 +388,13 @@ public class HStage09JavaGenerator extends AbstractHStage {
     }
 
     private StringPrec onTryCatch(HNTryCatch node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        if (node.isExpressionMode() && node.getElement() != null && node.getElement().getType() != null
+                && !JTypeUtils.isVoid(node.getElement().getType())) {
+            String declType = cuctx.nameWithImports(node.getElement().getType().boxed());
+            String[] expansion = tryExpansion(node, declType, cuctx, path);
+            return new StringPrec("((java.util.function.Supplier<" + declType + ">)(() -> {\n"
+                    + expansion[0] + "return " + expansion[1] + ";\n})).get()");
+        }
         StringBuilder sb = new StringBuilder();
         sb.append("try");
         if (node.getResourceHook() != null) {
@@ -1161,7 +1168,7 @@ public class HStage09JavaGenerator extends AbstractHStage {
     private StringPrec onSwitch(HNSwitch node, HGenCompilationUnitContext cuctx, JNodePath path) {
         if (node.isExpressionMode() && node.getCaseHooks() == null && node.getElement() != null
                 && node.getElement().getType() != null && !JTypeUtils.isVoid(node.getElement().getType())) {
-            String declType = cuctx.nameWithImports(node.getElement().getType());
+            String declType = cuctx.nameWithImports(node.getElement().getType().boxed());
             String[] expansion = switchValue(node, declType, cuctx, path);
             return new StringPrec("((java.util.function.Supplier<" + declType + ">)(() -> {\n"
                     + expansion[0] + "return " + expansion[1] + ";\n})).get()");
