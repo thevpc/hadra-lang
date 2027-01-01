@@ -14,6 +14,7 @@ public final class HModulePom {
     public static final String SUREFIRE_VERSION = "3.2.5";
     public static final String SOURCE_PLUGIN_VERSION = "3.2.1";
     public static final String JAVADOC_PLUGIN_VERSION = "3.2.0";
+    public static final String GPG_PLUGIN_VERSION = "3.2.8";
 
     private HModulePom() {
     }
@@ -44,6 +45,9 @@ public final class HModulePom {
         }
         x.append("  <properties>\n");
         x.append("    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n");
+        if (!b.props.containsKey("gpg.skip")) {
+            x.append("    <gpg.skip>true</gpg.skip>\n");
+        }
         for (Map.Entry<String, String> p : b.props.entrySet()) {
             x.append("    <").append(p.getKey()).append(">").append(esc(p.getValue())).append("</").append(p.getKey()).append(">\n");
         }
@@ -152,6 +156,12 @@ public final class HModulePom {
                 x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-javadoc-plugin</artifactId>\n");
                 x.append("        <version>").append(JAVADOC_PLUGIN_VERSION).append("</version>\n");
                 x.append("        <executions>\n          <execution>\n            <id>attach-javadocs</id>\n            <goals><goal>jar</goal></goals>\n          </execution>\n        </executions>\n      </plugin>\n");
+            }
+            if (!extraPlugins.contains("maven-gpg-plugin")) {
+                x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-gpg-plugin</artifactId>\n");
+                x.append("        <version>").append(GPG_PLUGIN_VERSION).append("</version>\n");
+                x.append("        <executions>\n          <execution>\n            <id>sign-artifacts</id>\n            <phase>verify</phase>\n            <goals><goal>sign</goal></goals>\n          </execution>\n        </executions>\n");
+                x.append("        <configuration><skip>${gpg.skip}</skip></configuration>\n      </plugin>\n");
             }
         }
         if (!extraPlugins.trim().isEmpty()) {

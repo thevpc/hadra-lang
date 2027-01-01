@@ -1277,7 +1277,7 @@ public final class HLCli {
                 cmd.add("-DskipTests");
             }
             if (sign) {
-                cmd.add("-Dgpg.sign=true");
+                cmd.add("-Dgpg.skip=false");
             }
             if (offline) {
                 cmd.add(1, "-o");

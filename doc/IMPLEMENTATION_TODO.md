@@ -175,7 +175,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository`
 - [ ] **CLI completeness**:
   - `hl publish` to a local `file://` `@publish` repository — **done**
-    (integration test in `TestHLCli`); signing behaviour remains
+    (integration test in `TestHLCli`); `--sign` enables the generated Maven GPG
+    signing execution (`gpg.skip` defaults to `true`, `--sign` sets it false)
   - `hl new --workspace` followed by `hl test` of its module and `hl publish` —
     **done** in `aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository`
   - shell completion script generation — **done** for bash/zsh/fish
@@ -344,5 +345,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - jar index `imports`/`syntax` arrays supply the default environment when no `env.hl` exists.
 - For-expression semantics batch:
   - flat multi-binder `for` and nested value `for` results are explicitly covered.
+- Signing batch:
+  - generated poms configure Maven GPG signing, skipped by default and enabled by `hl publish --sign`.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
