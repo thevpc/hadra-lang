@@ -319,6 +319,10 @@ public class HStage09JavaGenerator extends AbstractHStage {
             if (yieldTargets.isEmpty()) {
                 throw new JShouldNeverHappenException("yield outside a for expression");
             }
+            if (node.isSplice()) {
+                return new StringPrec("net.hl.lang.HDefaults.appendAll(" + yieldTargets.peek() + ", "
+                        + nodeToString(node.getExceptionInstance(), cuctx, path) + ")");
+            }
             return new StringPrec(yieldTargets.peek() + ".add(" + nodeToString(node.getExceptionInstance(), cuctx, path) + ")");
         }
         return new StringPrec(
@@ -849,20 +853,22 @@ public class HStage09JavaGenerator extends AbstractHStage {
         return new String[]{sb.toString(), resultVar};
     }
 
-    /** `for(x : xs) -> e` used as a value: a list filled by the loop (the filter, when there is one, selects). */
+    /** `for(x : xs) -> e` used as a value: a list filled by the loop(s) (the filter, when there is one, selects). */
     private String[] forExpansion(HNFor f, String targetJavaType, HGenCompilationUnitContext cuctx, JNodePath path) {
-        if (f.getInitExprs().size() != 1 || !(f.getInitExprs().get(0) instanceof HNDeclareIdentifier)
-                || !(((HNDeclareIdentifier) f.getInitExprs().get(0)).getIdentifierToken() instanceof HNDeclareTokenIdentifier)) {
+        if (f.getInitExprs().isEmpty()) {
             return null;
         }
-        HNDeclareIdentifier init = (HNDeclareIdentifier) f.getInitExprs().get(0);
+        for (HNode initExpr : f.getInitExprs()) {
+            if (!(initExpr instanceof HNDeclareIdentifier)
+                    || !(((HNDeclareIdentifier) initExpr).getIdentifierToken() instanceof HNDeclareTokenIdentifier)
+                    || !(((HNDeclareIdentifier) initExpr).getInitValue() instanceof HNode)) {
+                return null;
+            }
+        }
         String resultVar = "$r" + (++inlineCounter);
         String elementType = cuctx.nameWithImports(f.getElement().getType().getActualTypeArguments()[0]);
         StringBuilder sb = new StringBuilder();
         sb.append("java.util.List<").append(elementType).append("> ").append(resultVar).append(" = new java.util.ArrayList<>();\n");
-        sb.append("for(").append(cuctx.nameWithImports(init.getIdentifierType())).append(" ")
-                .append(inlName(((HNDeclareTokenIdentifier) init.getIdentifierToken()).getName())).append(" : ")
-                .append(nodeToString((HNode) init.getInitValue(), cuctx, path)).append("){\n");
         String add;
         if (f.getBody() instanceof HNBlock) {
             yieldTargets.push(resultVar);
@@ -874,9 +880,27 @@ public class HStage09JavaGenerator extends AbstractHStage {
         } else {
             add = resultVar + ".add(" + nodeToString(f.getBody(), cuctx, path) + ");";
         }
-        sb.append(f.getFilter() == null ? add : "if(" + nodeToString(f.getFilter(), cuctx, path) + "){ " + add + " }");
-        sb.append("\n}\n");
+        String filter = f.getFilter() == null ? null : nodeToString(f.getFilter(), cuctx, path).toString();
+        appendForValueLoops(sb, f.getInitExprs(), 0, add, filter, cuctx, path);
         return new String[]{sb.toString(), resultVar};
+    }
+
+    private void appendForValueLoops(StringBuilder sb, List<HNode> inits, int index, String add, String filter,
+                                     HGenCompilationUnitContext cuctx, JNodePath path) {
+        if (index >= inits.size()) {
+            if (filter == null) {
+                sb.append(add).append("\n");
+            } else {
+                sb.append("if(").append(filter).append("){ ").append(add).append(" }\n");
+            }
+            return;
+        }
+        HNDeclareIdentifier init = (HNDeclareIdentifier) inits.get(index);
+        sb.append("for(").append(cuctx.nameWithImports(init.getIdentifierType())).append(" ")
+                .append(inlName(((HNDeclareTokenIdentifier) init.getIdentifierToken()).getName())).append(" : ")
+                .append(nodeToString((HNode) init.getInitValue(), cuctx, path)).append("){\n");
+        appendForValueLoops(sb, inits, index + 1, add, filter, cuctx, path);
+        sb.append("}\n");
     }
 
     private static boolean isLocalStatement(HNode node) {
@@ -1275,6 +1299,17 @@ public class HStage09JavaGenerator extends AbstractHStage {
     }
 
     private StringPrec onFor(HNFor node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        if (node.isExpressionMode() && node.getHook() == null && node.isIteratorType()
+                && node.getElement() != null && node.getElement().getType() != null
+                && !JTypeUtils.isVoid(node.getElement().getType())) {
+            // a value `for` nested inside a larger expression: wrap the statement expansion in an immediately invoked supplier
+            String declType = cuctx.nameWithImports(node.getElement().getType());
+            String[] expansion = forExpansion(node, declType, cuctx, path);
+            if (expansion != null) {
+                return new StringPrec("((java.util.function.Supplier<" + declType + ">)(() -> {\n"
+                        + expansion[0] + "return " + expansion[1] + ";\n})).get()");
+            }
+        }
         if (node.getHook() != null && node.getInitExprs().size() == 1
                 && node.getInitExprs().get(0) instanceof HNDeclareIdentifier) {
             HNDeclareIdentifier init = (HNDeclareIdentifier) node.getInitExprs().get(0);

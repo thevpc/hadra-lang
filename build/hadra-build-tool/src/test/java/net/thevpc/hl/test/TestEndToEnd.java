@@ -381,6 +381,45 @@ public class TestEndToEnd {
         expect("import java.util.*;\nList<Integer> xs = [1,2,3];\nList<Integer> ws = [10,20];\nvar zs = for(x : xs) -> { for(w : ws) { yield x*w; } };\nprintln(zs.size());\nprintln(zs.get(5));\nList<String> ss = for(x : xs) -> { yield \"a\" + x; yield \"b\" + x; };\nprintln(ss.get(3));", "6\n60\nb2\n");
     }
 
+    @Test
+    public void forExpressionWorksInsideLargerExpressions() {
+        expect("@dialect prelude;\nprintln(for (x : [1, 2]) -> x * 2);\n"
+                + "var Int n = List.of(for (x : [1, 2]) -> x * 2).size();\nprintln(n);",
+                "[2,4]\n1\n");
+    }
+
+    @Test
+    public void forExpressionSupportsSeveralIterableBinders() {
+        expect("@dialect prelude;\nimport java.util.*;\nvar List<Int> xs = [1, 2];\nvar List<Int> ys = [10, 20];\n"
+                + "var zs = for (x : xs, y : ys; x + y > 12) -> x * y;\nprintln(zs);",
+                "[20,40]\n");
+    }
+
+    @Test
+    public void forExpressionBlockCanEndWithItsLastExpression() {
+        expect("@dialect prelude;\nimport java.util.*;\nvar List<Int> xs = [1, 2, 3];\n"
+                + "var ys = for (x : xs) -> { x * 2 };\n"
+                + "var zs = for (x : xs) -> { var Int k = x + 1; k * 10 };\n"
+                + "println(ys);\nprintln(zs);",
+                "[2,4,6]\n[20,30,40]\n");
+    }
+
+    @Test
+    public void forExpressionSplicesYieldedCollections() {
+        expect("import java.util.*;\nList<Integer> xs = [1,2];\nList<Integer> ys = [10,20];\n"
+                + "var zs = for(x : xs) -> { yield *ys; yield x; };\nprintln(zs);\n"
+                + "int[] arr = [7,8];\nvar ws = for(x : xs) -> { yield *arr; };\nprintln(ws);\n"
+                + "var ss = for(x : xs) -> { yield *\"ab\"; };\nprintln(ss);",
+                "[10,20,1,10,20,2]\n[7,8,7,8]\n[a,b,a,b]\n");
+    }
+
+    @Test
+    public void forExpressionSpliceRequiresACollection() {
+        RunHelper.Result r = RunHelper.run("int z = 0;\nvar ys = for(x : [1,2]) -> { yield *5; };\nprintln(ys);");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("yield * requires an array or collection"), r.errors);
+    }
+
     private static final String SUM = "import java.util.function.*;\n"
             + "@quantifier fun int sum(Iterable<Integer> d, Function<Integer,Integer> f){ int s=0; for(x : d){ s=s+f.apply(x); } return s; }\n"
             + "@quantifier fun int sum(Iterable<Integer> d, Predicate<Integer> c, Function<Integer,Integer> f){ int s=0; for(x : d){ if(c.test(x)) s=s+f.apply(x); } return s; }\n";
@@ -398,6 +437,12 @@ public class TestEndToEnd {
     @Test
     public void quantifierCanBeAliasedAndReturnABoolean() {
         expect("import java.util.function.*;\n@quantifier(\"forall\") fun boolean allOf(Iterable<Integer> d, Predicate<Integer> p){ for(x : d){ if(!p.test(x)) return false; } return true; }\nprintln(forall(i : 1..5) -> i > 0);\nprintln(forall(i : 1..5) -> i > 1);", "true\nfalse\n");
+    }
+
+    @Test
+    public void multipleIterableBindersSupportAFilter() {
+        expect("@dialect prelude;\nimport java.util.*;\nvar List<Int> xs = [1, 2];\nvar List<Int> ys = [10, 20];\n"
+                + "var Int s = 0;\nfor (x : xs, y : ys; x + y > 12) { s += x * y; }\nprintln(s);", "60\n");
     }
 
     @Test
@@ -490,6 +535,19 @@ public class TestEndToEnd {
     @Test
     public void genericVarargsAndNestedClassesInTypes() {
         expect("import java.util.*;\nprintln(Arrays.asList(\"a\",\"bb\").get(1).length());\nMap<String,Integer> m = TreeMap();\nm.put(\"k\", 3);\nfor(e : m.entrySet()) { println(e.getKey() + e.getValue()); }", "2\nk3\n");
+    }
+
+    @Test
+    public void forAcceptsNoParenthesesInCStyleAndIterableHeads() {
+        expect("@dialect prelude;\nvar Int j = 0;\nfor j = 0; j < 3; j++ { println(\"j=\" + j); }\n"
+                + "var List<Int> xs = [4, 5];\nvar Int s = 0;\nfor x : xs { s += x; }\nfor x : xs println(x);\nprintln(\"s=\" + s);",
+                "j=0\nj=1\nj=2\n4\n5\ns=9\n");
+    }
+
+    @Test
+    public void forExpressionWithoutParenthesesWorks() {
+        expect("@dialect prelude;\nimport java.util.*;\nvar List<Int> xs = [1, 2, 3];\n"
+                + "var ys = for x : xs -> x * 2;\nprintln(ys);", "[2,4,6]\n");
     }
 
     @Test

@@ -152,6 +152,120 @@ public class HDefaults {
     public static IntRange rangeBy(IntRange range, int step) {
         return net.hl.lang.defaults.SteppedIntRange.by(range, step);
     }
+
+    /** `yield *collection` in a for expression: appends every element to the result list */
+    public static <T> void appendAll(java.util.List<T> target, Iterable<? extends T> source) {
+        if (source != null) {
+            for (T element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static <T> void appendAll(java.util.List<T> target, T[] source) {
+        if (source != null) {
+            for (T element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static <T> void appendAll(java.util.List<T> target, java.util.stream.Stream<? extends T> source) {
+        if (source != null) {
+            source.forEach(target::add);
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Integer> target, int[] source) {
+        if (source != null) {
+            for (int element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Long> target, long[] source) {
+        if (source != null) {
+            for (long element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Double> target, double[] source) {
+        if (source != null) {
+            for (double element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Float> target, float[] source) {
+        if (source != null) {
+            for (float element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Character> target, char[] source) {
+        if (source != null) {
+            for (char element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Boolean> target, boolean[] source) {
+        if (source != null) {
+            for (boolean element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Byte> target, byte[] source) {
+        if (source != null) {
+            for (byte element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Short> target, short[] source) {
+        if (source != null) {
+            for (short element : source) {
+                target.add(element);
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Character> target, CharSequence source) {
+        if (source != null) {
+            for (int i = 0; i < source.length(); i++) {
+                target.add(source.charAt(i));
+            }
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Integer> target, java.util.stream.IntStream source) {
+        if (source != null) {
+            source.forEach(target::add);
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Long> target, java.util.stream.LongStream source) {
+        if (source != null) {
+            source.forEach(target::add);
+        }
+    }
+
+    public static void appendAll(java.util.List<? super Double> target, java.util.stream.DoubleStream source) {
+        if (source != null) {
+            source.forEach(target::add);
+        }
+    }
+
     /** `d"2026-12-23"` */
     public static java.time.LocalDate dateLiteral(String s) {
         return java.time.LocalDate.parse(s);

@@ -707,11 +707,10 @@ public class HStage05CallResolver extends HStageType2 {
             // `for(x : xs) -> { … yield e; … }` whose value is used: the list of every yielded value
             JTypePattern common = null;
             for (HNThrow y : yields) {
-                JTypePattern yt = compilerContext.getTypePattern(showFinalErrors, y.getExceptionInstance());
-                if (yt == null || !yt.isType()) {
+                JTypePattern boxed = yieldElementType(y, compilerContext);
+                if (boxed == null) {
                     return false;
                 }
-                JTypePattern boxed = JTypePattern.of(yt.getType().boxed());
                 common = common == null ? boxed : JTypeUtils.firstCommonSuperTypePattern(common, boxed, compilerContext.types());
             }
             JType list = compilerContext.types().forName("java.util.List");
@@ -728,6 +727,24 @@ public class HStage05CallResolver extends HStageType2 {
             ((HNElementExpr) node.getElement()).setType(bodyToL);
         }
         return true;
+    }
+
+    /** the element type a `yield e` or `yield *es` contributes to a for expression */
+    private JTypePattern yieldElementType(HNThrow y, HLJCompilerContext compilerContext) {
+        JTypePattern yt = compilerContext.getTypePattern(showFinalErrors, y.getExceptionInstance());
+        if (yt == null || !yt.isType()) {
+            return null;
+        }
+        if (!y.isSplice()) {
+            return JTypePattern.of(yt.getType().boxed());
+        }
+        ElementTypeAndConstraint cc = HTypeUtils.resolveIterableComponentType(yt.getType(), compilerContext.types());
+        if (cc == null || cc.valType == null) {
+            compilerContext.getLog().jerror("S000", null, y.getStartToken(),
+                    "yield * requires an array or collection, found " + yt.getType().getName());
+            return null;
+        }
+        return JTypePattern.of(cc.valType.boxed());
     }
 
     /** the `yield`s that belong to this for: those of nested for expressions and of lambdas are theirs */

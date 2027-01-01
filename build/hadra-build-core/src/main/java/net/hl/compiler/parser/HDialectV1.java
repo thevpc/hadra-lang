@@ -643,6 +643,7 @@ public final class HDialectV1 {
         lowercasePrimitives(toks, headerEnd, text);
         cStyleArrayDeclarators(toks, headerEnd, text);
         receiverLambdas(toks, headerEnd, text, edits);
+        forExpressionLastExpression(toks, headerEnd, edits);
         for (int i = 0; i < toks.size(); i++) {
             Tok t = toks.get(i);
             Tok prev = i > 0 ? toks.get(i - 1) : null;
@@ -4014,6 +4015,71 @@ public final class HDialectV1 {
     /** the binary spellings the language knows already: `def op` on one of them is the ordinary operator method, not a new symbol */
     private static final Set<String> STANDARD_OPERATORS = new HashSet<>(java.util.Arrays.asList("&&", "||", "==", "!=", "===", "!==", "<<", ">>", ">>>", "..",
             "..<", "<..", "<..<", "??", "?.", "::", "->", "=>", "<=>", "**", "++", "--"));
+
+    /**
+     * `for (x : xs) -> { ... lastExpr }` (TODO §2): a block body whose final statement is an expression without a
+     * semicolon yields that expression, exactly as if `yield lastExpr;` had been written. Only the top-level last
+     * statement of a parenthesised `for (...) -> { ... }` is rewritten; a body that already contains `yield` is left
+     * to the parser.
+     */
+    private static void forExpressionLastExpression(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (int i = 0; i + 3 < toks.size(); i++) {
+            if (!toks.get(i).word || !toks.get(i).text.equals("for") || toks.get(i).start < headerEnd) {
+                continue;
+            }
+            if (!toks.get(i + 1).text.equals("(")) {
+                continue;
+            }
+            int close = matching(toks, i + 1);
+            if (close < 0 || close + 2 >= toks.size() || !toks.get(close + 1).text.equals("-") || !toks.get(close + 2).text.equals(">")) {
+                continue;
+            }
+            int open = close + 3;
+            if (open >= toks.size() || !toks.get(open).text.equals("{")) {
+                continue;
+            }
+            int end = matchingBrace(toks, open);
+            if (end < 0 || end <= open + 1) {
+                continue;
+            }
+            boolean hasYield = false;
+            for (int q = open + 1; q < end; q++) {
+                if (toks.get(q).word && toks.get(q).text.equals("yield")) {
+                    hasYield = true;
+                    break;
+                }
+            }
+            if (hasYield) {
+                continue;
+            }
+            int last = end - 1;
+            if (toks.get(last).text.equals(";") || toks.get(last).text.equals("}")) {
+                continue;
+            }
+            // find the start of the last top-level statement
+            int depth = 0;
+            int stmtStart = open + 1;
+            for (int q = open + 1; q <= last; q++) {
+                String x = toks.get(q).text;
+                if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                    depth++;
+                } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                    depth--;
+                } else if (depth == 0 && x.equals(";")) {
+                    stmtStart = q + 1;
+                }
+            }
+            if (stmtStart > last) {
+                continue;
+            }
+            Tok first = toks.get(stmtStart);
+            if (first.word && List.of("return", "throw", "break", "continue", "yield", "var", "fun", "type", "def", "if", "for", "while", "switch", "try", "do").contains(first.text)) {
+                continue;
+            }
+            edit(edits, first.start, first.start, "yield ");
+            edit(edits, toks.get(last).end, toks.get(last).end, ";");
+        }
+    }
 
     private static final ThreadLocal<Boolean> CURRENT_V1 = ThreadLocal.withInitial(() -> false);
 

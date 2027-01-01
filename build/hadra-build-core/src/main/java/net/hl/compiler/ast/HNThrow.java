@@ -18,6 +18,8 @@ public class HNThrow extends HNode {
     private HNode exceptionInstance;
     /** `yield e`: emits one element of the nearest enclosing for expression instead of throwing */
     private boolean yield;
+    /** `yield *e`: emits all elements of a collection instead of throwing */
+    private boolean splice;
     private HNThrow() {
         super(HNNodeId.H_THROW);
     }
@@ -38,6 +40,15 @@ public class HNThrow extends HNode {
         return this;
     }
 
+    public boolean isSplice() {
+        return splice;
+    }
+
+    public HNThrow setSplice(boolean splice) {
+        this.splice = splice;
+        return this;
+    }
+
     public HNode getExceptionInstance() {
         return exceptionInstance;
     }
@@ -49,7 +60,7 @@ public class HNThrow extends HNode {
 
     @Override
     public String toString() {
-        return (yield ? "yield " : "throw ") + getExceptionInstance();
+        return (yield ? "yield " + (splice ? "*" : "") : "throw ") + getExceptionInstance();
     }
 
     public void copyFrom(JNode node,JNodeCopyFactory copyFactory) {
@@ -58,6 +69,7 @@ public class HNThrow extends HNode {
             HNThrow o = (HNThrow) node;
             this.exceptionInstance = JNodeUtils.bindCopy(this, copyFactory, o.exceptionInstance);
             this.yield = o.yield;
+            this.splice = o.splice;
         }
     }
 

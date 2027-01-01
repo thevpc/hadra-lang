@@ -1488,13 +1488,18 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                 snapshot.rollback();
                 return null;
             }
+            boolean splice = false;
+            if (isYield && peek() != null && peek().isImage("*")) {
+                next();
+                splice = true;
+            }
             HNode e = parseExpression();
             if (e == null) {
                 snapshot.rollback();
                 return null;
             }
             requireSemiColumn(isYield ? "yield statement" : "throw statement", false);
-            return new HNThrow(e, start, e.getEndToken()).setYield(isYield);
+            return new HNThrow(e, start, e.getEndToken()).setYield(isYield).setSplice(splice);
         }
     }
 
@@ -3674,23 +3679,56 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
 //        return null;
     }
 
+    /** the `->` that starts the value body of a no-parentheses `for x : xs -> ...` (before the head ends) */
+    private long findForArrow() {
+        JTokenizerSnapshot scan = tokenizer().snapshot();
+        try {
+            int depth = 0;
+            while (true) {
+                JToken t = super.peek();
+                if (t == null || t.isEOF()) {
+                    return -1;
+                }
+                if (t.id() == HTokenId.LEFT_PARENTHESIS || t.id() == HTokenId.LEFT_SQUARE_BRACKET) {
+                    depth++;
+                } else if (t.id() == HTokenId.RIGHT_PARENTHESIS || t.id() == HTokenId.RIGHT_SQUARE_BRACKET) {
+                    depth--;
+                } else if (depth <= 0 && t.id() == HTokenId.SEQ_MINUS_GT) {
+                    return t.startCharacterNumber;
+                } else if (depth <= 0 && (t.id() == HTokenId.SEMICOLON || t.id() == HTokenId.LEFT_CURLY_BRACKET
+                        || t.id() == HTokenId.RIGHT_CURLY_BRACKET)) {
+                    return -1;
+                }
+                super.skip();
+            }
+        } finally {
+            scan.rollback();
+        }
+    }
+
     protected HNode parseFor(boolean asExpr) {
         JToken startNode = peek().copy();
         JToken endToken = startNode;
         if (startNode.id() == HTokenId.KEYWORD_FOR) {
             endToken = next();
             JToken p = next();
+            boolean noParen = false;
             if (p.id() == HTokenId.LEFT_PARENTHESIS) {
                 endToken = p;
                 //okkay
             } else {
+                // GRAMMAR §5.5/§8.1: `for i = 0; i < n; i++ { ... }` and `for x : xs { ... }` need no parentheses
                 pushBack(p);
-                log().jerror("X149", "for statement", peek(), "expected '(' after 'for'");
+                noParen = true;
             }
             HNFor hf = new HNFor(startNode);
             int state = 1;
             boolean wasSep = true;
             while (state > 0) {
+                if (noParen && (peek().image != null && (peek().image.equals("{") || peek().image.equals("->")))) {
+                    state = -1;
+                    break;
+                }
                 switch (state) {
                     case 1: {
                         switch (peek().image) {
@@ -3724,7 +3762,17 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                                 }
                                 wasSep = false;
                                 JMessageList err2 = errorList();
-                                HNode e = prepareForInitNode(err2);
+                                long arrowAt = noParen ? findForArrow() : -1;
+                                long savedLimit = tokenLimit;
+                                HNode e;
+                                if (arrowAt >= 0) {
+                                    tokenLimit = arrowAt;
+                                }
+                                try {
+                                    e = prepareForInitNode(err2);
+                                } finally {
+                                    tokenLimit = savedLimit;
+                                }
                                 log().addAll(err2);
                                 if (e == null) {
                                     wasSep = true;
@@ -3733,6 +3781,16 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                                 } else {
                                     endToken = e.getEndToken();
                                     hf.addInit(e);
+                                    if (noParen && !",".equals(peek().image) && !";".equals(peek().image)) {
+                                        JToken op = e instanceof HNDeclareIdentifier ? ((HNDeclareIdentifier) e).getAssignOperator() : null;
+                                        if (op != null && ":".equals(op.image)) {
+                                            // iterable head: the next token starts the body (`{` or `->`)
+                                            state = -1;
+                                        } else {
+                                            log().jerror("X146", "for statement", peek(), "expected ';'");
+                                            state = -1;
+                                        }
+                                    }
                                 }
                                 break;
                             }
@@ -3770,6 +3828,10 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                                 } else {
                                     endToken = e.getEndToken();
                                     hf.setFilter(e);
+                                    if (noParen && !";".equals(peek().image)) {
+                                        log().jerror("X146", "for statement", peek(), "expected ';'");
+                                        state = -1;
+                                    }
                                 }
                                 break;
                             }
@@ -3810,6 +3872,10 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
                                 } else {
                                     endToken = e.getEndToken();
                                     hf.addInc(e);
+                                    if (noParen && !",".equals(peek().image)) {
+                                        // no delimiter after the update: what follows is the body
+                                        state = -1;
+                                    }
                                 }
                                 break;
                             }
