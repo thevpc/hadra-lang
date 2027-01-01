@@ -105,8 +105,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `hl.nullsafety` module prop and file `@nullsafety off|warn|on` override — **done**;
     default is `warn` (`HL-W-NULL`), `on` errors (`HL-E-NULL`), `off` disables;
     covered by null-safety tests
-  - smart casts beyond simple `if` tests, ternary/loops, field/parameter/generic
-    flow, Java interop platform types remain
+  - ternary guards `s != null ? s.length() : 0` / `s == null ? 0 : s.length()`
+    work for simple conditions — **done**, covered by
+    `dialectV1NullSafetyGuardsTernaryBranches`; smart casts for loops,
+    field/parameter/generic flow and Java interop platform types remain
 - [ ] **Immutability** (SPEC §12.8, D7.2):
   - `@const` rejects mutable project-declared types; `@immutable` fields reject
     mutable project types across files — **done**, covered by
@@ -286,5 +288,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Index metadata batch:
   - `META-INF/hl/index.tson` now includes `imports`, `syntax`, type
     supertypes/annotations/imports, and indexed method/field declarations.
+- Null-safety batch:
+  - simple ternary conditions now guard only the non-null branch.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

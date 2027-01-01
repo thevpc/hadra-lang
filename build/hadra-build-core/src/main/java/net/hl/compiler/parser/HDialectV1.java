@@ -5007,7 +5007,120 @@ public final class HDialectV1 {
                 }
             }
         }
+        // `s != null ? s.length() : 0` and `s == null ? 0 : s.length()` guard one branch of the ternary
+        for (int q = 1; q + 2 < toks.size(); q++) {
+            if (!toks.get(q).text.equals("?") || toks.get(q - 1).text.equals("?") || toks.get(q + 1).text.equals("?")) {
+                continue;
+            }
+            int polarity = ternaryConditionPolarity(toks, name, q);
+            if (polarity == 0) {
+                continue;
+            }
+            int depth = 0;
+            int nested = 0;
+            int colon = -1;
+            for (int k = q + 1; k < toks.size(); k++) {
+                String x = toks.get(k).text;
+                if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                    depth++;
+                } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                    if (depth == 0) {
+                        break;
+                    }
+                    depth--;
+                } else if (depth == 0) {
+                    if (x.equals("?")) {
+                        nested++;
+                    } else if (x.equals(":") && !(k + 1 < toks.size() && toks.get(k + 1).text.equals(":"))
+                            && !(k > 0 && toks.get(k - 1).text.equals(":"))) {
+                        if (nested == 0) {
+                            colon = k;
+                            break;
+                        }
+                        nested--;
+                    } else if (x.equals(";") || x.equals(",") || x.equals("{")) {
+                        break;
+                    }
+                }
+            }
+            if (colon < 0) {
+                continue;
+            }
+            if (polarity > 0) {
+                ranges.add(new int[]{q + 1, colon - 1});
+            } else {
+                int end = toks.size() - 1;
+                int d = 0;
+                for (int k = colon + 1; k < toks.size(); k++) {
+                    String x = toks.get(k).text;
+                    if (x.equals("(") || x.equals("[") || x.equals("{")) {
+                        d++;
+                    } else if (x.equals(")") || x.equals("]") || x.equals("}")) {
+                        if (d == 0) {
+                            end = k - 1;
+                            break;
+                        }
+                        d--;
+                    } else if (d == 0 && (x.equals(";") || x.equals(",") || x.equals(":"))) {
+                        end = k - 1;
+                        break;
+                    }
+                }
+                ranges.add(new int[]{colon + 1, end});
+            }
+        }
         return ranges;
+    }
+
+    /** +1 for `name != null ? …`, -1 for `name == null ? …` (either order of operands), 0 otherwise */
+    private static int ternaryConditionPolarity(List<Tok> toks, String name, int question) {
+        java.util.List<String> t = new java.util.ArrayList<>();
+        for (int k = Math.max(0, question - 8); k < question; k++) {
+            t.add(toks.get(k).text);
+        }
+        String n = name;
+        java.util.List<java.util.List<String>> nonNull = java.util.Arrays.asList(
+                java.util.Arrays.asList(n, "!", "=", "null"),
+                java.util.Arrays.asList(n, "!=", "null"),
+                java.util.Arrays.asList("null", "!", "=", n),
+                java.util.Arrays.asList("null", "!=", n));
+        java.util.List<java.util.List<String>> isNull = java.util.Arrays.asList(
+                java.util.Arrays.asList(n, "=", "=", "null"),
+                java.util.Arrays.asList(n, "==", "null"),
+                java.util.Arrays.asList("null", "=", "=", n),
+                java.util.Arrays.asList("null", "==", n));
+        for (java.util.List<String> p : nonNull) {
+            if (endsWith(t, p) || endsWithParen(t, p)) {
+                return 1;
+            }
+        }
+        for (java.util.List<String> p : isNull) {
+            if (endsWith(t, p) || endsWithParen(t, p)) {
+                return -1;
+            }
+        }
+        return 0;
+    }
+
+    private static boolean endsWithParen(java.util.List<String> list, java.util.List<String> inner) {
+        java.util.List<String> full = new java.util.ArrayList<>();
+        full.add("(");
+        full.addAll(inner);
+        full.add(")");
+        return endsWith(list, full);
+    }
+
+    private static boolean endsWith(java.util.List<String> list, java.util.List<String> suffix) {
+        if (list.size() < suffix.size()) {
+            return false;
+        }
+        int off = list.size() - suffix.size();
+        for (int i = 0; i < suffix.size(); i++) {
+            if (!list.get(off + i).equals(suffix.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isOp(List<Tok> toks, int idx, String a, String b) {
