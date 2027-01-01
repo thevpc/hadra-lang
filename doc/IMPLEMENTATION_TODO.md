@@ -80,7 +80,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `do ... while` trailing condition without parentheses — **done**, covered by
     `doWhileConditionCanOmitParentheses`; overriding `do`/`while` remains
 - [ ] **Constructs and syntax forms** (SPEC §8, §9, OD-22):
-  - value constructs nested in expressions
+  - value constructs nested in expressions — **done** for value-returning
+    constructs used as expression operands, covered by
+    `userConstructWithAValueWorksInsideAnExpression`
   - clause words beyond plain tokens, user constructs from imported libraries
   - syntax-pack grammar deltas add/overload/replace/undefine and conflict diagnostics
   - exact source mapping inside expansions back to captured source
@@ -352,5 +354,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `hl check --contracts --format json` reports roles, contracts, classes and edges as JSON.
 - Quantifier options batch:
   - `sum(binder : domain; option = value) -> body` passes option values to the quantifier call.
+- Construct expression batch:
+  - value-returning constructs work nested inside larger expressions.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

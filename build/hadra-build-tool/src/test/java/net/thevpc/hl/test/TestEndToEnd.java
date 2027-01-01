@@ -367,6 +367,12 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void userConstructWithAValueWorksInsideAnExpression() {
+        expect("import java.util.function.*;\n" + FIRST_OR
+                + "int calls=0;\nprintln(firstOr 7 { calls++ } + 1);\nprintln(calls);", "8\n1\n");
+    }
+
+    @Test
     public void userConstructWithAValueCanBeAssigned() {
         expect("import java.util.function.*;\n" + FIRST_OR + "int r=0;\nr = firstOr 9 { 3 };\nprintln(r);", "3\n");
     }
