@@ -1370,6 +1370,14 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void switchSubjectParenthesesAreOptional() {
+        expect("@dialect prelude;\nvar Int x = 3;\n"
+                + "var String r = switch x { case 1 -> \"one\"; case 3 -> \"three\"; default -> \"other\"; };\n"
+                + "println(r);\nprintln(switch { if x > 2 -> \"big\"; default -> \"small\"; });",
+                "three\nbig\n");
+    }
+
+    @Test
     public void switchTypePatternBindingsMustBeConsistent() {
         expect("@dialect prelude;\nfun String f(Object o) -> switch (o) { case is Integer | String -> \"value\"; default -> \"other\"; };\n"
                 + "println(f(3) + f(\"a\") + f(1.0));", "valuevalueother\n");

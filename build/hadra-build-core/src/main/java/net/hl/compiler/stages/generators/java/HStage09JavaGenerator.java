@@ -1159,6 +1159,13 @@ public class HStage09JavaGenerator extends AbstractHStage {
     }
 
     private StringPrec onSwitch(HNSwitch node, HGenCompilationUnitContext cuctx, JNodePath path) {
+        if (node.isExpressionMode() && node.getCaseHooks() == null && node.getElement() != null
+                && node.getElement().getType() != null && !JTypeUtils.isVoid(node.getElement().getType())) {
+            String declType = cuctx.nameWithImports(node.getElement().getType());
+            String[] expansion = switchValue(node, declType, cuctx, path);
+            return new StringPrec("((java.util.function.Supplier<" + declType + ">)(() -> {\n"
+                    + expansion[0] + "return " + expansion[1] + ";\n})).get()");
+        }
         if (node.getCaseHooks() != null) {
             // a user switch: the subject is evaluated once, then `if (caseOf(s, v1) || caseOf(s, v2)) {…} else if … else {default}`
             String subject = "$s" + (++inlineCounter);

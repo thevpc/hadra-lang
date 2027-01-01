@@ -29,7 +29,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   by `tupleForTargetIteratesACollectionOfTuples`. Generic array literals of
   parameterized element types (`[p(...), ...]`) now emit a raw array plus cast
   so they compile.
-- [ ] **`for` expression completeness** (SPEC §9.7, TODO §2):
+- [x] **`for` expression completeness** (SPEC §9.7, TODO §2):
   - last-expression block body — **done** (`for (x : xs) -> { x * 2 }` and a
     multi-statement block ending in an expression; covered by
     `forExpressionBlockCanEndWithItsLastExpression`)
@@ -62,8 +62,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `quantifierLaterBindersSeeEarlierOnes`
   - empty-domain identities and `max` empty-domain error
   - expression-tree body request (SPEC TODO §3)
-- [ ] **Switch grammar** (GRAMMAR §8.2):
-  - subjectless/guard clauses and parenthesis-optional subjects (verify existing)
+- [x] **Switch grammar** (GRAMMAR §8.2):
+  - subjectless/guard clauses, parenthesis-optional subjects, and value
+    `switch` expressions nested in larger expressions — covered by
+    `switchSubjectParenthesesAreOptional` and existing guard-pattern tests
   - type patterns, range/regex/tuple patterns in statements and expressions
   - enum multi-label cases `case A, B:` — **done**, covered by
     `enumSwitchSupportsCommaSeparatedLabels`
@@ -371,7 +373,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Generic method-reference batch:
   - `Comparator.comparing(String::length)` and stream method-reference chains are covered.
 - Switch pattern batch:
-  - alternative type patterns with one inconsistent variable binding are rejected.
+  - alternative type patterns with one inconsistent variable binding are rejected;
+  - parenthesis-optional subjects and nested value switch expressions are covered explicitly.
 - Custom for-expression batch:
   - value `for` over a custom domain uses the user `forEach` hook to fill the result list.
 - Verification after this batch: compiler module test suite run before hand-off;
