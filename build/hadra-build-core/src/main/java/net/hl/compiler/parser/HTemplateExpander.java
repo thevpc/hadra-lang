@@ -30,8 +30,31 @@ import java.util.regex.Pattern;
  */
 public class HTemplateExpander {
     private static final Pattern CLASS_TEMPLATE = Pattern.compile("(?<![\\w$.])class\\s+([A-Za-z_$][\\w$]*)\\s*<");
-    private static final int MAX_ROUNDS = 16;
+    private static final int DEFAULT_MAX_DEPTH = 16;
+    private static final int DEFAULT_MAX_INSTANCES = 256;
+    private static final int DEFAULT_MAX_SIZE = 4_000_000;
     private static final Map<String, String> PRIMITIVES = new HashMap<>();
+
+    static int templateLimit(String property, int defaultValue) {
+        String v = System.getProperty(property);
+        if (v == null || v.trim().isEmpty()) {
+            return defaultValue;
+        }
+        try {
+            int n = Integer.parseInt(v.trim());
+            return n > 0 ? n : defaultValue;
+        } catch (NumberFormatException ex) {
+            return defaultValue;
+        }
+    }
+
+    static int maxTemplateSize() {
+        return templateLimit("hl.template.maxSize", DEFAULT_MAX_SIZE);
+    }
+
+    private static int limit(String property, int defaultValue) {
+        return templateLimit(property, defaultValue);
+    }
 
     static {
         PRIMITIVES.put("Long", "long");
@@ -153,14 +176,16 @@ public class HTemplateExpander {
         if (findTemplates(current).isEmpty()) {
             return renderStatic(current);
         }
-        for (int round = 0; round < MAX_ROUNDS; round++) {
+        int maxDepth = limit("hl.template.maxDepth", DEFAULT_MAX_DEPTH);
+        for (int round = 0; round < maxDepth; round++) {
             List<String> next = expandOnce(current);
             if (next == null) {
                 return renderStatic(stripTemplates(current));
             }
             current = next;
         }
-        throw new IllegalStateException("template expansion does not terminate (a template instantiates itself with ever new arguments)");
+        throw new IllegalStateException("HL-E-TPL-LIMIT: template expansion exceeded the maximum depth of " + maxDepth
+                + " (raise hl.template.maxDepth or break the recursive instantiation)");
     }
 
     /**
@@ -334,6 +359,7 @@ public class HTemplateExpander {
                         }
                     }
                     final List<String> finalArgs = args;
+                    final int maxInstances = limit("hl.template.maxInstances", DEFAULT_MAX_INSTANCES);
                     List<String> staticArgs = new ArrayList<>();
                     List<String> genericArgs = new ArrayList<>();
                     for (int k = 0; k < t.params.size(); k++) {
@@ -352,8 +378,14 @@ public class HTemplateExpander {
                     anyUsage[0] = true;
                     if (!sources.get(t.source).contains("class " + instanceName + "<") && !sources.get(t.source).contains("class " + instanceName + " ")
                             && !sources.get(t.source).contains("class " + instanceName + "{")) {
-                        instances.computeIfAbsent(t.source, k -> new LinkedHashMap<>())
-                                .computeIfAbsent(instanceName, k -> instantiate(t, instanceName, finalArgs, eval));
+                        Map<String, String> bySource = instances.computeIfAbsent(t.source, k -> new LinkedHashMap<>());
+                        if (!bySource.containsKey(instanceName)) {
+                            if (bySource.size() >= maxInstances) {
+                                throw new IllegalStateException("HL-E-TPL-LIMIT: template " + t.name
+                                        + " would generate more than " + maxInstances + " instances (raise hl.template.maxInstances)");
+                            }
+                            bySource.put(instanceName, instantiate(t, instanceName, finalArgs, eval));
+                        }
                     }
                     replacementSpans.get(si).add(new int[]{mt.start(), close + 1});
                     replacementTexts.get(si).add(instanceName + (genericArgs.isEmpty() ? "" : "<" + join(", ", genericArgs.toArray(new String[0])) + ">"));
@@ -392,6 +424,15 @@ public class HTemplateExpander {
                 }
             }
             out.add(sb.toString());
+        }
+        int totalSize = 0;
+        for (String text : out) {
+            totalSize += text == null ? 0 : text.length();
+        }
+        int maxSize = limit("hl.template.maxSize", DEFAULT_MAX_SIZE);
+        if (totalSize > maxSize) {
+            throw new IllegalStateException("HL-E-TPL-LIMIT: expanded template text is " + totalSize
+                    + " characters, above the limit of " + maxSize + " (raise hl.template.maxSize)");
         }
         return out;
     }

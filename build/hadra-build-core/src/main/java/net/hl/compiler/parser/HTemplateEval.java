@@ -813,6 +813,11 @@ final class HTemplateEval {
                         throw new Failure("\\for expects a list, got `" + seq + "`");
                     }
                     String block = text.substring(brace + 1, end);
+                    int maxIterations = HTemplateExpander.templateLimit("hl.template.maxIterations", 10000);
+                    if (((List<?>) seq).size() > maxIterations) {
+                        throw new Failure("HL-E-TPL-LIMIT: compile-time loop of " + ((List<?>) seq).size()
+                                + " items exceeds the limit of " + maxIterations + " (raise hl.template.maxIterations)");
+                    }
                     for (Object item : (List<?>) seq) {
                         Map<String, Object> inner = new HashMap<>(env);
                         inner.put(var, item);
@@ -823,6 +828,10 @@ final class HTemplateEval {
                             renderedBlock = HTemplateExpander.replaceWords(renderedBlock, word);
                         }
                         out.append(renderedBlock);
+                        if (out.length() > HTemplateExpander.maxTemplateSize()) {
+                            throw new Failure("HL-E-TPL-LIMIT: rendered template text exceeds the size limit of "
+                                    + HTemplateExpander.maxTemplateSize() + " characters (raise hl.template.maxSize)");
+                        }
                     }
                     i = end + 1;
                     continue;

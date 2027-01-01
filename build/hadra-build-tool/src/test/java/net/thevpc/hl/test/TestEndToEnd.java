@@ -1379,6 +1379,49 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TemplateExpansionHonorsResourceLimits() {
+        String many = "@dialect prelude;\n@template type Box<\\T> { fun String tag() -> \"box\"; }\n"
+                + "type A(); type B(); type C();\nvar a = Box<A>(); var b = Box<B>(); var c = Box<C>();\n"
+                + "println(a.tag() + b.tag() + c.tag());\n";
+        System.setProperty("hl.template.maxInstances", "2");
+        try {
+            RunHelper.Result r = RunHelper.run(many);
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("HL-E-TPL-LIMIT"), r.errors);
+        } finally {
+            System.clearProperty("hl.template.maxInstances");
+        }
+        String chained = "@dialect prelude;\n@template type Inner<\\T> { fun String tag() -> \"inner\"; }\n"
+                + "@template type Outer<\\T> { var Inner<\\T> inner(); }\ntype C();\nvar o = Outer<C>();\nprintln(o.inner.tag());\n";
+        System.setProperty("hl.template.maxDepth", "1");
+        try {
+            RunHelper.Result r = RunHelper.run(chained);
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("HL-E-TPL-LIMIT"), r.errors);
+        } finally {
+            System.clearProperty("hl.template.maxDepth");
+        }
+        System.setProperty("hl.template.maxSize", "40");
+        try {
+            RunHelper.Result r = RunHelper.run("@dialect prelude;\n@template type Big<\\T> { fun String longName() -> \"some long body text\"; }\ntype C();\nprintln(Big<C>().longName());\n");
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("HL-E-TPL-LIMIT"), r.errors);
+        } finally {
+            System.clearProperty("hl.template.maxSize");
+        }
+        System.setProperty("hl.template.maxIterations", "2");
+        try {
+            RunHelper.Result r = RunHelper.run("@dialect prelude;\nfun Int n() {\n  var s = 0;\n"
+                    + "  \\for (i : [1, 2, 3]) { s += i; }\n  return s;\n}\nprintln(n());\n");
+            Assertions.assertFalse(r.ok(), r.toString());
+            Assertions.assertTrue(r.errors.contains("HL-E-TPL-LIMIT"), r.errors);
+        } finally {
+            System.clearProperty("hl.template.maxIterations");
+        }
+        expect("@dialect prelude;\n@template type Box<\\T> { fun String tag() -> \"box\"; }\ntype A();\nprintln(Box<A>().tag());", "box\n");
+    }
+
+    @Test
     public void dialectV1TemplateNameFunctionsBuildIdentifiers() {
         expect("@dialect prelude;\n@template type Namer<\\T> {\n"
                 + "  fun String \\{lower(T)}() -> \"lower\";\n"

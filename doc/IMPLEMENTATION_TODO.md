@@ -273,7 +273,13 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - deterministic resolution/cache key
   - lockfile/offline mode: module lock consumption/verification is implemented;
     extension package validation remains
-  - resource/size limits for compile-time execution
+  - resource/size limits for compile-time execution — **done** for template expansion:
+    depth, per-template instance count, total expanded size and compile-time loop
+    iterations are bounded and configurable (`hl.template.maxDepth`,
+    `hl.template.maxInstances`, `hl.template.maxSize`, `hl.template.maxIterations`)
+    with `HL-E-TPL-LIMIT` diagnostics (covered by
+    `dialectV1TemplateExpansionHonorsResourceLimits`); syntax-pack/preprocessor
+    budgets remain
 
 ## 5. Performance contracts (SPEC §15)
 
@@ -444,6 +450,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - compile-time name functions and string methods generate camel/snake/case-spliced identifiers.
 - JPMS dependency export batch:
   - dependency `module-info.class` exports are read and non-exported packages are rejected on import.
+- Template limits batch:
+  - compile-time expansion enforces depth, instance, size and loop-iteration limits with `HL-E-TPL-LIMIT`.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
