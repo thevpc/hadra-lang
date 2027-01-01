@@ -359,7 +359,6 @@ public class TestCompilerSuccess {
      * try/catch
      */
     @Test
-    @org.junit.jupiter.api.Disabled("not a valid program (undefined `str`, int assigned a string, implicit loggers): a design note")
     public void testCompiler0038() {
         Assertions.assertEquals(0,
                 TestHelper.compileOnlySuccessResource("testCompilerSuccess0038_try.hl")

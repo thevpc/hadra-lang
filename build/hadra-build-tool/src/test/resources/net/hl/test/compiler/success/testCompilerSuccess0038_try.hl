@@ -1,48 +1,10 @@
-package net.thevpc.hadralang.test:test05;
-/**
- * tested :
- *   * try catch
- *   * or else
- *
- * you do not need to declare logger. If you use it, it will be instatianted.
- * It defaults to java logging framework.
- * Other frameworks may be handled as well according to framework
- * using extension methods.
- */
-fun void myMethod(){
-    //try (ExprOrDecl) Block catch (Decl) Block catch Decl Block;
-    try (1) catch(Exception){}
-    try (1) catch(Exception)1;
-    try 1 catch 1;
-    
-
-
-    String one="one";
-    FileInputStream connexion;
-
-    int x0=try int(str) catch 0;
-    int x1=try int("one");
-    int x1b=try int("one") catch 1;
-    int x2=try(c=connexion) int("one") catch 1;
-    
-    
-    int x3=try(c=connexion) int("one")
-        catch(IOException|IllegalArgumentException x) 2
-        catch(RuntimeException) 3;
-
-    int y=0;
-    try{
-        y="one";
-    }catch(Exception e){
-        y=1;
-    }finally{
-        y=1;
-    }
-    
-    /*
-    try(f=open("file")){
-        y="one";
-    }catch(Exception e){
-        y=1;
-    }*/
+@dialect prelude;
+fun Int parseOr(String s, Int fallback) {
+  return try Integer.parseInt(s) catch 0 + fallback;
 }
+fun void myMethod() {
+  var Int a = try Integer.parseInt("12") catch 0;
+  var Int b = try Integer.parseInt("zz") catch 1;
+  println(a + " " + b + " " + parseOr("5", 2));
+}
+myMethod();

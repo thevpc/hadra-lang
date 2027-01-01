@@ -106,14 +106,6 @@ public class TestGenerateJava {
                         .getErrorCount());
     }
 
-    @Test
-    @org.junit.jupiter.api.Disabled("its resource testCompilerSuccess0047_swing_Console.hl does not exist")
-    public void testCompiler0047() {
-        Assertions.assertEquals(0,
-                _compileResource("testCompilerSuccess0047_swing_Console.hl")
-                        .getErrorCount());
-    }
-
     ////////////////////////////////////////////////////////////////////////////////////////////////////////
     // HELPER METHODS
     ////////////////////////////////////////////////////////////////////////////////////////////////////////

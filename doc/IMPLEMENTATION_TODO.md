@@ -276,10 +276,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   9. standard dialect/stdlib parity matrix
   10. single-file/module/version/reproducibility
   11. fuzz/property tests (round-trip, parser termination, conflict resolution)
-- [ ] Resolve or re-document the 7 currently disabled tests:
+- [ ] Resolve or re-document the remaining disabled tests:
   - `0019`/`0020` (offline dependency fixture instead of network)
-  - `0038` (replace invalid design-note sample or mark as non-conformance)
-  - `TestGenerateJava 0047` (restore fixture or remove stale test)
+  - `0038` — resolved: replaced design-note sample with a valid try/catch compile case
+  - `TestGenerateJava 0047` — resolved: removed stale missing-resource case
 - [ ] Full suite stays green after every item: run
   `mvn -o -q -Djacoco.skip=true test` in the Hadra repository.
 
@@ -413,6 +413,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     and cross-module imports of those packages are rejected.
 - JPMS batch:
   - `hl.jpms = "true"` generates a `module-info.class` exporting non-private packages.
+- Disabled-test cleanup:
+  - enabled/rewrote `0038` and removed stale `0047`.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
