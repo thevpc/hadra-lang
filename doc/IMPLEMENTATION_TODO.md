@@ -165,7 +165,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     in `TestHLCli`; default `Automatic-Module-Name` from coordinates is also
     written; runtime inclusion / self-contained runnable jar remains; opt-in
     `module-info` and `@private def package` JPMS exports remain
-  - sources/javadoc jars for publish remain
+  - sources/javadoc jars for publish — **done** via the generated pom's
+    `maven-source-plugin`/`maven-javadoc-plugin`, covered by
+    `aNewWorkspaceRunsItsTestsAndPublishesToAFileRepository`
 - [ ] **CLI completeness**:
   - `hl publish` to a local `file://` `@publish` repository — **done**
     (integration test in `TestHLCli`); signing behaviour remains
@@ -329,5 +331,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `hl deps --format json` and `hl check-maven --format json` emit structured documents.
 - Value identity batch:
   - `System.identityHashCode` and `wait`/`notify` on `@value` types are rejected.
+- Publish packaging batch:
+  - generated poms attach source and javadoc jars on `hl publish`.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

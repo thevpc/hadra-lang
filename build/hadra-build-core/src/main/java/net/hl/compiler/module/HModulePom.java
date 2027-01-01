@@ -12,6 +12,8 @@ public final class HModulePom {
     public static final String PLUGIN_VERSION = "1.2.0.0";
     /** the Surefire version the generated poms pin; `hl check-maven` reports a pom that differs */
     public static final String SUREFIRE_VERSION = "3.2.5";
+    public static final String SOURCE_PLUGIN_VERSION = "3.2.1";
+    public static final String JAVADOC_PLUGIN_VERSION = "3.2.0";
 
     private HModulePom() {
     }
@@ -141,6 +143,16 @@ public final class HModulePom {
             // `hl test` runs the JUnit Platform through Surefire (HL-CLI §3 Tests)
             x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-surefire-plugin</artifactId>\n");
             x.append("        <version>").append(SUREFIRE_VERSION).append("</version>\n      </plugin>\n");
+            if (!extraPlugins.contains("maven-source-plugin")) {
+                x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-source-plugin</artifactId>\n");
+                x.append("        <version>").append(SOURCE_PLUGIN_VERSION).append("</version>\n");
+                x.append("        <executions>\n          <execution>\n            <id>attach-sources</id>\n            <goals><goal>jar-no-fork</goal></goals>\n          </execution>\n        </executions>\n      </plugin>\n");
+            }
+            if (!extraPlugins.contains("maven-javadoc-plugin")) {
+                x.append("      <plugin>\n        <groupId>org.apache.maven.plugins</groupId>\n        <artifactId>maven-javadoc-plugin</artifactId>\n");
+                x.append("        <version>").append(JAVADOC_PLUGIN_VERSION).append("</version>\n");
+                x.append("        <executions>\n          <execution>\n            <id>attach-javadocs</id>\n            <goals><goal>jar</goal></goals>\n          </execution>\n        </executions>\n      </plugin>\n");
+            }
         }
         if (!extraPlugins.trim().isEmpty()) {
             for (String line : extraPlugins.trim().split("\n")) {

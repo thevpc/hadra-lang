@@ -256,6 +256,10 @@ public class TestHLCli {
         Assertions.assertEquals(0, publish.code, publish.err + publish.out);
         Assertions.assertTrue(Files.isRegularFile(repo.resolve("com/example/app/1.0/app-1.0.jar")),
                 "the published jar is in the file repository");
+        Assertions.assertTrue(Files.isRegularFile(repo.resolve("com/example/app/1.0/app-1.0-sources.jar")),
+                "the published sources jar is in the file repository");
+        Assertions.assertTrue(Files.isRegularFile(repo.resolve("com/example/app/1.0/app-1.0-javadoc.jar")),
+                "the published javadoc jar is in the file repository");
     }
 
     @Test
