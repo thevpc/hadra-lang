@@ -945,6 +945,29 @@ public class HStage05CallResolver extends HStageType2 {
     }
 
     private boolean onDeclareType(HNDeclareType node, HLJCompilerContext compilerContext) {
+        if (!node.getUserObjects().containsKey("valueInheritanceChecked")) {
+            node.getUserObjects().put("valueInheritanceChecked", Boolean.TRUE);
+            boolean value = HNodeUtils.isModifierAnnotation(node.getAnnotations(), "value");
+            for (HNExtends ext : node.getExtends()) {
+                JType parent;
+                try {
+                    parent = compilerContext.lookupType(ext.getFullName());
+                } catch (RuntimeException ex) {
+                    parent = null;
+                }
+                if (parent == null) {
+                    continue;
+                }
+                boolean parentValue = parent.getAnnotations().stream().anyMatch(a -> a != null && "value".equals(a.getName()));
+                if (value && !parent.isInterface() && !parentValue) {
+                    compilerContext.getLog().jerror("HL-E-VALUE", "value", ext.getStartToken(),
+                            "@value type `" + node.getName() + "` may extend only another @value type or an interface, not `" + parent.getName() + "`");
+                } else if (!value && parentValue) {
+                    compilerContext.getLog().jerror("HL-E-VALUE", "value", ext.getStartToken(),
+                            "identity type `" + node.getName() + "` cannot extend @value type `" + parent.getName() + "`");
+                }
+            }
+        }
         return true;
     }
 

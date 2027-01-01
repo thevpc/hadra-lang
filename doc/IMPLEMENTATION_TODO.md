@@ -92,7 +92,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     checked too; covered by `overrideMustNameAnInheritedMethodAndIsCheckedInBothDialects`)
   - `@final` prevents overriding (`HL-E-FINAL-OVERRIDE`, covered by
     `finalMethodCannotBeOverridden`); modifier placement validation remains
-  - `@export`/visibility semantics per SPEC §13.6
+  - `@export`/visibility semantics per SPEC §13.6 remain
+  - `@value` inheritance rules: value types may extend only value types or
+    interfaces, and identity types cannot extend value types (`HL-E-VALUE`) —
+    **done**, covered by `valueTypesMayOnlyExtendValueTypesOrInterfaces`
   - `@locale` file directive and `hl.locale` module prop select template plural
     rules; `@plural("...")` type annotation overrides them — **done** basic
     English/French tables (`localeDirectiveSelectsTheTemplatePluralRuleTable`);
@@ -314,5 +317,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `this.field` null tests guard member accesses and assignments invalidate the guard.
 - For-expression validation batch:
   - `yield` crossing a lambda boundary is rejected (`HL-E-YIELD-LAMBDA`).
+- Value-type batch:
+  - `@value` inheritance is restricted to value types/interfaces and identity
+    types cannot extend a `@value` type (`HL-E-VALUE`).
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

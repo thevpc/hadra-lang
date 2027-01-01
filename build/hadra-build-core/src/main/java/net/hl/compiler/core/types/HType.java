@@ -27,6 +27,7 @@ public class HType extends DefaultJType {
     public static final DefaultJAnnotationInstance ANNOTATION = new DefaultJAnnotationInstance("annotation");
     public static final DefaultJAnnotationInstance EXCEPTION = new DefaultJAnnotationInstance("exception");
     public static final DefaultJAnnotationInstance CONST = new DefaultJAnnotationInstance("const");
+    public static final DefaultJAnnotationInstance VALUE = new DefaultJAnnotationInstance("value");
     public static final DefaultJAnnotationInstance SPECIAL_DEFAULT_CONSTRUCTOR = new DefaultJAnnotationInstance("default-constructor");
 
 

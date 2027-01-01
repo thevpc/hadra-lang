@@ -1023,6 +1023,18 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void valueTypesMayOnlyExtendValueTypesOrInterfaces() {
+        expect("@dialect prelude;\n@interface type Named { fun String name(); }\n"
+                + "@value type P(Int x) : Named { fun String name() -> \"P\"; }\nprintln(P(1).name());", "P\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\ntype Identity(Int x);\n@value type Bad(Int x) : Identity(x);\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-VALUE"), r.errors);
+        r = RunHelper.run("@dialect prelude;\n@value type Base(Int x);\ntype Bad(Int x) : Base(x);\nprintln(1);\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-VALUE"), r.errors);
+    }
+
+    @Test
     public void dialectV1NullSafetyGuardsThisFieldAccesses() {
         String head = "@dialect prelude;\n@nullsafety on;\n";
         expect(head + "type Box(String? value) { fun Int len() { if (this.value != null) { return this.value.length(); } return 0; } }\n"
