@@ -154,7 +154,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     — **done**; the index also lists separate `imports` and `syntax` entries,
     type supertypes/annotations/imports, and project method/field declarations
     with owner, signature and annotations (covered by
-    `moduleIndexListsImportsSyntaxAndResolutionDeclarations`)
+    `moduleIndexListsImportsSyntaxAndResolutionDeclarations`); `@auto def deps`
+    falls back to the jar index when `env.hl` is absent (covered by
+    `HLCliIndexEnvironmentTest`)
   - `target/sbom.json` CycloneDX SBOM — **done** metadata/components, scopes,
     declaring file, purl, SHA-256 hash of resolved jars, `hl:origin` and
     `hl:versionSource`; an aggregator build also writes a merged workspace SBOM
@@ -337,5 +339,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - generated poms attach source and javadoc jars on `hl publish`.
 - Reproducibility batch:
   - module jar entries are sorted and timestamps fixed for byte-reproducible builds.
+- Module environment batch:
+  - jar index `imports`/`syntax` arrays supply the default environment when no `env.hl` exists.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

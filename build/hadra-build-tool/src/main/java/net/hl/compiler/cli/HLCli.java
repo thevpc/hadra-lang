@@ -859,6 +859,13 @@ public final class HLCli {
                             }
                             return lines;
                         }
+                        java.util.jar.JarEntry index = jf.getJarEntry("META-INF/hl/index.tson");
+                        if (index != null) {
+                            List<String> lines = readIndexEnvironment(jf.getInputStream(index));
+                            if (!lines.isEmpty()) {
+                                return lines;
+                            }
+                        }
                     }
                 }
             }
@@ -866,6 +873,70 @@ public final class HLCli {
             return null;
         }
         return null;
+    }
+
+    /** the default environment from `META-INF/hl/index.tson` (`imports` and `syntax` arrays), used when a jar has no env.hl */
+    static List<String> readIndexEnvironment(java.io.InputStream in) throws IOException {
+        String json = new String(readAll(in), StandardCharsets.UTF_8);
+        List<String> out = new ArrayList<>();
+        for (String target : jsonStringArray(json, "imports")) {
+            out.add("def import " + target + ";");
+        }
+        for (String target : jsonStringArray(json, "syntax")) {
+            out.add("def syntax " + target + ";");
+        }
+        return out;
+    }
+
+    private static List<String> jsonStringArray(String json, String key) {
+        List<String> out = new ArrayList<>();
+        if (json == null) {
+            return out;
+        }
+        int at = json.indexOf("\"" + key + "\"");
+        if (at < 0) {
+            return out;
+        }
+        int open = json.indexOf('[', at + key.length() + 2);
+        if (open < 0) {
+            return out;
+        }
+        int depth = 0;
+        StringBuilder cur = new StringBuilder();
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = open + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    switch (c) {
+                        case 'n': cur.append('\n'); break;
+                        case 'r': cur.append('\r'); break;
+                        case 't': cur.append('\t'); break;
+                        default: cur.append(c); break;
+                    }
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                    out.add(cur.toString());
+                    cur.setLength(0);
+                } else {
+                    cur.append(c);
+                }
+            } else if (c == '"') {
+                inString = true;
+            } else if (c == '[') {
+                depth++;
+            } else if (c == ']') {
+                if (depth == 0) {
+                    break;
+                }
+                depth--;
+            }
+        }
+        return out;
     }
 
     private boolean isWorkspaceModule(HModuleBlock.Dep d) {
