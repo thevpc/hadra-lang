@@ -50,7 +50,7 @@ public class HStage01Parser extends AbstractHStage {
             }
             project.setRootId(options.getProjectRoot());
 
-            List<JTextSource> items = new ArrayList<>();
+                List<JTextSource> items = new ArrayList<>();
             for (JTextSourceRoot input : inputs) {
                 for (JTextSource inputItem : input.iterate(new LogJTextSourceReport(project.log()))) {
                     items.add(inputItem);

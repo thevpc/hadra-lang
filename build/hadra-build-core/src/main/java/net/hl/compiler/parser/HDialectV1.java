@@ -363,7 +363,12 @@ public final class HDialectV1 {
      * The old kind words after {@code type} are not syntax any more: they are reported as an error by the main pass.
      */
     public static MappedText normalize(String text) {
-        if (text == null || !(text.contains("type") || text.contains("package"))) {
+        return normalize(text, false);
+    }
+
+    /** {@code strict}: the text is what the user wrote, so a spelling that is not syntax any more is an error (`HL-E-OLD-SYNTAX`) */
+    public static MappedText normalize(String text, boolean strict) {
+        if (text == null || !(text.contains("type") || text.contains("package") || text.contains("@use") || text.contains("import"))) {
             return MappedText.identity(text);
         }
         List<Tok> toks = lex(text);
@@ -1850,6 +1855,9 @@ public final class HDialectV1 {
      * over the constructor fields, inserted at the start of the body.
      */
     private static void valueClasses(List<Tok> toks, int headerEnd, String text, List<String[]> edits) {
+        if (true) {
+            return;// `@value` is an extension now (net.hl.compiler.ext): a Java record, which has equals/hashCode/toString itself
+        }
         for (int i = 0; i + 3 < toks.size(); i++) {
             Tok t = toks.get(i);
             if (t.start < headerEnd || !t.text.equals("@") || !toks.get(i + 1).text.equals("value")
@@ -3873,6 +3881,8 @@ public final class HDialectV1 {
 
     /** called once per project, with the raw texts, before each of them is rewritten: a postfix operator declared in one file is used in another */
     private static final ThreadLocal<List<HModuleBlock.Merged>> MERGED = new ThreadLocal<>();
+    /** whether some file of the project names the module (`def module "g:a#v"`); a project made of `def deps` alone is an anonymous script module */
+    private static final ThreadLocal<Boolean> PROJECT_HAS_IDENTITY = new ThreadLocal<>();
     private static final ThreadLocal<Map<String, String>> PROJECT_ALIASES = new ThreadLocal<>();
     /** the generic classes declared in the files of the project (`class Repo<T>`) */
     private static final ThreadLocal<Set<String>> GENERICS = new ThreadLocal<>();
