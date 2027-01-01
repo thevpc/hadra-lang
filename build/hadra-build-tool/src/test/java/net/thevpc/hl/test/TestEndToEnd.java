@@ -467,6 +467,16 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void methodReferencesWorkInGenericChains() {
+        expect("@dialect prelude;\nimport java.util.*;\n"
+                + "var words = new ArrayList<String>(List.of(\"bbb\", \"a\", \"cc\"));\n"
+                + "words.sort(Comparator.comparing(String::length));\n"
+                + "println(words);\n"
+                + "println(words.stream().map(String::toUpperCase).toList());",
+                "[a,cc,bbb]\n[A,CC,BBB]\n");
+    }
+
+    @Test
     public void quantifierOptionsPassExtraArguments() {
         String q = "@dialect prelude;\nimport java.util.function.*;\n"
                 + "@quantifier fun Int sum(Iterable<Int> d, Function<Int,Int> f, Int scale) { Int s=0; for(x : d){ s=s+f.apply(x); } return s*scale; }\n"

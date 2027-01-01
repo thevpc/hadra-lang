@@ -151,9 +151,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - static/thread-local/runtime context precedence, providers and lifecycle
   - missing/ambiguous provider diagnostics
 - [ ] **Generic inference gaps**:
-  - `List.of(1,2,3)` / varargs primitive inference
-  - method reference without explicit target type (`Type::method` chains)
-  - common-supertype edge cases and raw type diagnostics
+  - `List.of(1,2,3)` / varargs primitive inference — covered by existing tests
+  - method reference without explicit target type (`Type::method` chains) —
+    covered by `methodReferencesWorkInGenericChains`
+  - common-supertype edge cases and raw type diagnostics remain
 - [ ] **Reified type parameters** (TODO §7, PROPOSED): do not start until the
   open points in TODO §7.8 are confirmed; track design/tests separately.
 
@@ -367,6 +368,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Modifier placement batch:
   - invalid modifiers on locals/fields are reported with `HL-E-MODIFIER`;
   - conflicting visibility/abstract/final/static combinations are rejected.
+- Generic method-reference batch:
+  - `Comparator.comparing(String::length)` and stream method-reference chains are covered.
 - Switch pattern batch:
   - alternative type patterns with one inconsistent variable binding are rejected.
 - Custom for-expression batch:
