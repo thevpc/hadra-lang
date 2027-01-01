@@ -287,11 +287,33 @@ public class HStage10JavaCompiler extends AbstractHStage {
                         if (hash != null) {
                             l.append(", \"sha256\": \"").append(hash).append("\"");
                         }
+                        l.append(", \"file\": \"").append(json(resolvedJar)).append("\"");
                     }
                     if (m.file != null) {
                         l.append(", \"declaredIn\": \"").append(json(m.file)).append("\"");
                     }
                     l.append("}");
+                }
+                l.append("],\n  \"jars\": [");
+                boolean firstJar = true;
+                if (options.getClassPath() != null) {
+                    java.util.Set<String> seenJars = new java.util.HashSet<>();
+                    for (Object rawItem : options.getClassPath()) {
+                        String item = rawItem == null ? null : rawItem.toString();
+                        if (item == null || !item.endsWith(".jar") || !seenJars.add(item) || !Files.isRegularFile(java.nio.file.Paths.get(item))) {
+                            continue;
+                        }
+                        if (!firstJar) {
+                            l.append(", ");
+                        }
+                        firstJar = false;
+                        String hash = sha256(item);
+                        l.append("{\"path\": \"").append(json(item)).append("\"");
+                        if (hash != null) {
+                            l.append(", \"sha256\": \"").append(hash).append("\"");
+                        }
+                        l.append("}");
+                    }
                 }
                 l.append("]\n}\n");
                 Files.write(lock, l.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));

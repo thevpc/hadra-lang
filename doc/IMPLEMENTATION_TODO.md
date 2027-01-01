@@ -197,8 +197,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     byte-identical archives across rebuilds — **done**, covered by
     `repeatedBuildsProduceTheSameJarBytes`; deterministic
     `target/hl/lock.tson` metadata with module id, dependency coordinates,
-    scopes, hashes and declaring files is written (covered in `TestHLCli`);
-    offline cache consumption remains
+    scopes, hashes, jar paths and declaring files is written (covered in
+    `TestHLCli`); `hl --offline` consumes the locked jar files after verifying
+    their SHA-256 hashes (covered by `offlineBuildConsumesLockedDependencyJars`)
 - [ ] **Jar packaging**:
   - `Main-Class` manifest entry for a single `main(String[])` — **done** and covered
     in `TestHLCli`; default `Automatic-Module-Name` from coordinates is also
@@ -233,7 +234,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `@publish` repositories mapped to `<distributionManagement>` (release and
     snapshot targets) — **done**; parser fixed for non-string annotation values
     (`@releases(true)`, `@snapshots(false)`) and covered in `TestModuleBlock`
-  - dependency resolution without network when repository cache is present
+  - dependency resolution without network when repository cache is present;
+    lockfile-backed offline consumption is covered by
+    `offlineBuildConsumesLockedDependencyJars`
 - [ ] **Third-party dependency tests**: remove `@Disabled` from 0019/0020
   once an offline local-repository fixture is provided (no network).
 
@@ -256,7 +259,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - LSP parity for provenance/cost queries
 - [ ] **Compile-time safety/reproducibility** (SPEC §21):
   - deterministic resolution/cache key
-  - lockfile/offline mode and extension package validation
+  - lockfile/offline mode: module lock consumption/verification is implemented;
+    extension package validation remains
   - resource/size limits for compile-time execution
 
 ## 5. Performance contracts (SPEC §15)
@@ -420,6 +424,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `java.release` / `maven.compiler.release` configures javac `--release`.
 - Disabled-test cleanup:
   - enabled/rewrote `0038`, removed stale `0047`, and rewrote `0019`/`0020` to offline syntax.
+- Offline lock batch:
+  - lock metadata records resolved jar paths and `hl --offline` reuses/verifies locked jars.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

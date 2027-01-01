@@ -335,6 +335,43 @@ public class TestHLCli {
     }
 
     @Test
+    public void offlineBuildConsumesLockedDependencyJars() throws Exception {
+        Path dir = Files.createTempDirectory("hl-lock");
+        Path depSrc = dir.resolve("depsrc/dep");
+        Files.createDirectories(depSrc);
+        Files.writeString(depSrc.resolve("Helper.java"),
+                "package dep;\npublic class Helper { public static int value() { return 7; } }\n");
+        Path depClasses = Files.createDirectories(dir.resolve("depclasses"));
+        Process javac = new ProcessBuilder(System.getProperty("java.home") + "/bin/javac", "-d", depClasses.toString(),
+                depSrc.resolve("Helper.java").toString()).redirectErrorStream(true).start();
+        String javacOut = new String(javac.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        Assertions.assertEquals(0, javac.waitFor(), javacOut);
+        Path jar = dir.resolve("fake-9.9.jar");
+        Process jarTool = new ProcessBuilder(System.getProperty("java.home") + "/bin/jar", "cf", jar.toString(),
+                "-C", depClasses.toString(), ".").redirectErrorStream(true).start();
+        String jarOut = new String(jarTool.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        Assertions.assertEquals(0, jarTool.waitFor(), jarOut);
+        String sha = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar)));
+        Files.writeString(dir.resolve("module.hl"),
+                "def module \"com.example:locked#1.0\" {\n  deps { \"org.example:fake#9.9\" }\n}\n");
+        Path src = dir.resolve("src/main/hl/app/Main.hl");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "@dialect prelude;\ndef package app;\nimport dep.Helper;\n"
+                + "fun void main(String[] args) { println(Helper.value()); }\n");
+        Path lock = dir.resolve("target/hl/lock.tson");
+        Files.createDirectories(lock.getParent());
+        String escaped = jar.toString().replace("\\", "\\\\").replace("\"", "\\\"");
+        Files.writeString(lock, "{\n  \"version\": 1,\n  \"module\": \"com.example:locked#1.0\",\n"
+                + "  \"dependencies\": [{\"coordinate\": \"org.example:fake#9.9\", \"file\": \"" + escaped
+                + "\", \"sha256\": \"" + sha + "\"}],\n  \"jars\": [{\"path\": \"" + escaped
+                + "\", \"sha256\": \"" + sha + "\"}]\n}\n");
+        Out run = hl(dir, "run", "--offline");
+        Assertions.assertEquals(0, run.code, run.err + run.out);
+        Assertions.assertTrue(run.out.contains("7"), run.out);
+    }
+
+    @Test
     public void privatePackagesAreNotImportableByOtherModules() throws Exception {
         Path dir = Files.createTempDirectory("hl-privpkg");
         Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" }\n}\n");

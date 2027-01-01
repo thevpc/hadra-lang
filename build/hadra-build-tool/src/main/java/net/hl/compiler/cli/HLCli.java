@@ -780,6 +780,12 @@ public final class HLCli {
         if (external.isEmpty()) {
             return new ArrayList<>();
         }
+        if (offline) {
+            List<Path> locked = lockedDependencies(external, workDir);
+            if (locked != null) {
+                return locked;
+            }
+        }
         try {
             Path tmp = Files.createTempDirectory("hl-deps");
             StringBuilder pom = new StringBuilder("<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><modelVersion>4.0.0</modelVersion>"
@@ -834,6 +840,98 @@ public final class HLCli {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return null;
+        }
+    }
+
+    /**
+     * Offline cache consumption: a module's `target/hl/lock.tson` names the exact resolved jars and hashes of its dependencies.
+     * When every requested external coordinate is locked and every file still exists with its recorded SHA-256, reuse those jars
+     * without invoking Maven. A missing/invalid/stale entry returns null so resolution can fall back to Maven's local repository.
+     */
+    private List<Path> lockedDependencies(List<HModuleBlock.Dep> external, Path workDir) {
+        Path lock = workDir.resolve("target/hl/lock.tson");
+        if (!Files.isRegularFile(lock)) {
+            return null;
+        }
+        String json;
+        try {
+            json = new String(Files.readAllBytes(lock), StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            return null;
+        }
+        java.util.regex.Pattern obj = java.util.regex.Pattern.compile("\\{[^{}]*\\}");
+        java.util.Map<String, String> files = new java.util.LinkedHashMap<>();
+        String depsPart = json;
+        int jarsAt = json.indexOf("\"jars\"");
+        if (jarsAt >= 0) {
+            depsPart = json.substring(0, jarsAt);
+        }
+        java.util.regex.Matcher dm = obj.matcher(depsPart);
+        while (dm.find()) {
+            String item = dm.group();
+            String coord = lockField(item, "coordinate");
+            String file = lockField(item, "file");
+            String hash = lockField(item, "sha256");
+            if (coord != null && file != null && hashMatches(Path.of(file), hash)) {
+                files.put(coord, file);
+            }
+        }
+        for (HModuleBlock.Dep d : external) {
+            String coord = d.coordinate.group + ":" + d.coordinate.artifact
+                    + (d.coordinate.version == null ? "" : "#" + d.coordinate.version);
+            if (!files.containsKey(coord)) {
+                return null;
+            }
+        }
+        List<Path> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        if (jarsAt >= 0) {
+            java.util.regex.Matcher jm = obj.matcher(json.substring(jarsAt));
+            while (jm.find()) {
+                String item = jm.group();
+                String path = lockField(item, "path");
+                String hash = lockField(item, "sha256");
+                if (path != null && hashMatches(Path.of(path), hash) && seen.add(path)) {
+                    out.add(Path.of(path));
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            out.addAll(new java.util.LinkedHashSet<>(files.values()).stream().map(Path::of).collect(java.util.stream.Collectors.toList()));
+        }
+        for (Path jar : out) {
+            if (!Files.isRegularFile(jar)) {
+                return null;
+            }
+        }
+        return out.isEmpty() ? null : out;
+    }
+
+    private static String lockField(String object, String key) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"" + java.util.regex.Pattern.quote(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(object);
+        if (!m.find()) {
+            return null;
+        }
+        return m.group(1).replace("\\\"", "\"").replace("\\\\", "\\");
+    }
+
+    private static boolean hashMatches(Path file, String expected) {
+        if (!Files.isRegularFile(file)) {
+            return false;
+        }
+        if (expected == null || expected.isEmpty()) {
+            return true;
+        }
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(Files.readAllBytes(file));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b & 0xff));
+            }
+            return expected.equalsIgnoreCase(hex.toString());
+        } catch (Exception ex) {
+            return false;
         }
     }
 
