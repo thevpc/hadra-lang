@@ -689,6 +689,14 @@ public class HStage10JavaCompiler extends AbstractHStage {
             joptions.add("--add-reads");
             joptions.add(jpmsModuleName + "=ALL-UNNAMED");
         }
+        String javaRelease = moduleProp(project, "java.release");
+        if (javaRelease == null) {
+            javaRelease = moduleProp(project, "maven.compiler.release");
+        }
+        if (javaRelease != null && javaRelease.matches("[0-9]+(\\.[0-9]+)?")) {
+            joptions.add("--release");
+            joptions.add(javaRelease);
+        }
 
         JModuleId m = JModuleId.valueOf(project.getIndexedProject().getModuleId());
         String jarName = (NBlankable.isBlank(m.getGroupId()) ? "" : (m.getGroupId() + "-"))
@@ -797,6 +805,21 @@ public class HStage10JavaCompiler extends AbstractHStage {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String moduleProp(HProject project, String prop) {
+        Object rawBlocks = project.getUserProperties().get("hl.module.blocks");
+        if (!(rawBlocks instanceof List)) {
+            return null;
+        }
+        String found = null;
+        for (net.hl.compiler.module.HModuleBlock b : (List<net.hl.compiler.module.HModuleBlock>) rawBlocks) {
+            if (b != null && b.props.containsKey(prop)) {
+                found = b.props.get(prop);
+            }
+        }
+        return found;
     }
 
     @SuppressWarnings("unchecked")

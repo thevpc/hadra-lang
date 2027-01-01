@@ -157,6 +157,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - deep checks through user type fields/generic arguments, aliases and inferred
     locals — **done** for type aliases (`Alias -> Mutable`) and `@const var x = Mutable(…)`;
     Java records/extension `@value` and deeper recursive field graphs remain
+- [x] **Configurable Java target release** (SPEC §16.2): module props
+  `java.release` / `maven.compiler.release` pass `--release` to javac
+  (covered by `moduleCanTargetAConfiguredJavaRelease`).
 - [ ] **Conversion and openness model** (SPEC §13):
   - resolution phases, specificity, ambiguity diagnostics, no chains
   - `@implicit` factories/constructors and explicit cast precedence
@@ -413,6 +416,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     and cross-module imports of those packages are rejected.
 - JPMS batch:
   - `hl.jpms = "true"` generates a `module-info.class` exporting non-private packages.
+- Java target batch:
+  - `java.release` / `maven.compiler.release` configures javac `--release`.
 - Disabled-test cleanup:
   - enabled/rewrote `0038`, removed stale `0047`, and rewrote `0019`/`0020` to offline syntax.
 - Quantifier empty-domain batch:

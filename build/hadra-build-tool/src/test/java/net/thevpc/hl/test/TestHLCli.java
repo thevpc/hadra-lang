@@ -165,6 +165,28 @@ public class TestHLCli {
     }
 
     @Test
+    public void moduleCanTargetAConfiguredJavaRelease() throws Exception {
+        Path dir = Files.createTempDirectory("hl-release");
+        Files.writeString(dir.resolve("module.hl"), "def module \"com.example:rel#1.0\" {\n"
+                + "  props { java.release = \"17\" }\n}\n");
+        Path src = dir.resolve("src/main/hl/app/Main.hl");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "@dialect prelude;\ndef package app;\n"
+                + "fun void main(String[] args) { println(1); }\n");
+        Out build = hl(dir, "build");
+        Assertions.assertEquals(0, build.code, build.err + build.out);
+        Path mainClass;
+        try (java.util.stream.Stream<Path> found = Files.walk(dir.resolve("target"))) {
+            mainClass = found.filter(p -> p.toString().endsWith(".class")
+                    && !p.getFileName().toString().equals("module-info.class")).findFirst().orElse(null);
+        }
+        Assertions.assertNotNull(mainClass, "compiled class file");
+        byte[] bytes = Files.readAllBytes(mainClass);
+        int major = ((bytes[6] & 0xff) << 8) | (bytes[7] & 0xff);
+        Assertions.assertEquals(61, major, "Java 17 class file major version");
+    }
+
+    @Test
     public void jpmsModuleInfoIsGeneratedWhenEnabled() throws Exception {
         Path dir = Files.createTempDirectory("hl-jpms");
         Files.writeString(dir.resolve("module.hl"), "def module \"com.example:jpms#1.0\" {\n"
