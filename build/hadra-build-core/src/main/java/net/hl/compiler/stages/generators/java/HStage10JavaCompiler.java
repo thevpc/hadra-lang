@@ -368,6 +368,34 @@ public class HStage10JavaCompiler extends AbstractHStage {
                 }
             }
         }
+        java.util.List<String> imports = new ArrayList<>();
+        java.util.List<String> syntax = new ArrayList<>();
+        for (String line : env) {
+            String body = line.replaceAll(";\\s*$", "").trim();
+            if (body.startsWith("def import ")) {
+                String target = body.substring("def import ".length()).trim();
+                if (!imports.contains(target)) {
+                    imports.add(target);
+                }
+            } else if (body.startsWith("def syntax ")) {
+                String target = body.substring("def syntax ".length()).trim().replace("\"", "");
+                if (!syntax.contains(target)) {
+                    syntax.add(target);
+                }
+            }
+        }
+        java.util.List<net.hl.compiler.index.HIndexedMethod> methods = new ArrayList<>();
+        java.util.List<net.hl.compiler.index.HIndexedField> fields = new ArrayList<>();
+        try {
+            for (net.hl.compiler.index.HIndexedClass c : types) {
+                methods.addAll(project.indexer().searchMethods(c.getFullName(), null, false));
+                fields.addAll(project.indexer().searchFields(c.getFullName(), null, false));
+            }
+            methods.sort(java.util.Comparator.comparing(net.hl.compiler.index.HIndexedMethod::getId));
+            fields.sort(java.util.Comparator.comparing(net.hl.compiler.index.HIndexedField::getId));
+        } catch (RuntimeException ex) {
+            // best-effort index metadata
+        }
         StringBuilder j = new StringBuilder();
         j.append("{\n  \"packages\": [");
         boolean firstPkg = true;
@@ -400,6 +428,48 @@ public class HStage10JavaCompiler extends AbstractHStage {
             if (c.getSource() != null) {
                 j.append(", \"source\": \"").append(json(c.getSource())).append("\"");
             }
+            appendStringArray(j, "superTypes", c.getSuperTypes());
+            appendStringArray(j, "annotations", annotationNames(c.getAnnotations()).toArray(new String[0]));
+            appendStringArray(j, "imports", c.getImports());
+            j.append("}");
+        }
+        j.append("],\n  \"imports\": [");
+        for (int i = 0; i < imports.size(); i++) {
+            if (i > 0) {
+                j.append(", ");
+            }
+            j.append("\"").append(json(imports.get(i))).append("\"");
+        }
+        j.append("],\n  \"syntax\": [");
+        for (int i = 0; i < syntax.size(); i++) {
+            if (i > 0) {
+                j.append(", ");
+            }
+            j.append("\"").append(json(syntax.get(i))).append("\"");
+        }
+        j.append("],\n  \"declarations\": [");
+        boolean firstDecl = true;
+        for (net.hl.compiler.index.HIndexedMethod m : methods) {
+            if (!firstDecl) {
+                j.append(", ");
+            }
+            firstDecl = false;
+            j.append("{\"kind\": \"method\", \"owner\": \"").append(json(m.getDeclaringType()))
+                    .append("\", \"name\": \"").append(json(m.getName()))
+                    .append("\", \"signature\": \"").append(json(m.getSignature() == null ? m.getName() : m.getSignature().toString()))
+                    .append("\", \"returnType\": \"").append(json(m.getReturnType())).append("\"");
+            appendStringArray(j, "annotations", annotationNames(m.getAnnotations()).toArray(new String[0]));
+            j.append("}");
+        }
+        for (net.hl.compiler.index.HIndexedField f : fields) {
+            if (!firstDecl) {
+                j.append(", ");
+            }
+            firstDecl = false;
+            j.append("{\"kind\": \"field\", \"owner\": \"").append(json(f.getDeclaringType()))
+                    .append("\", \"name\": \"").append(json(f.getName()))
+                    .append("\", \"type\": \"").append(json(f.getType())).append("\"");
+            appendStringArray(j, "annotations", annotationNames(f.getAnnotations()).toArray(new String[0]));
             j.append("}");
         }
         j.append("],\n  \"environment\": [");
@@ -417,6 +487,31 @@ public class HStage10JavaCompiler extends AbstractHStage {
         } catch (IOException ex) {
             project.log().jwarn("X000", null, null, "cannot write META-INF/hl/index.tson: " + ex);
         }
+    }
+
+    private static java.util.List<String> annotationNames(net.hl.compiler.index.AnnInfo[] annotations) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (annotations != null) {
+            for (net.hl.compiler.index.AnnInfo a : annotations) {
+                if (a != null && a.getName() != null && !out.contains(a.getName())) {
+                    out.add(a.getName());
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void appendStringArray(StringBuilder j, String key, String[] values) {
+        j.append(", \"").append(key).append("\": [");
+        if (values != null) {
+            for (int i = 0; i < values.length; i++) {
+                if (i > 0) {
+                    j.append(", ");
+                }
+                j.append("\"").append(json(values[i] == null ? "" : values[i])).append("\"");
+            }
+        }
+        j.append("]");
     }
 
     private static String typeKind(net.hl.compiler.index.HIndexedClass c) {

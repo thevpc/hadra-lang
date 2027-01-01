@@ -136,8 +136,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `META-INF/hl/module.tson` metadata in the jar — **done** for merged identity,
     props, versions and dependencies (tested in `TestHLCli`)
   - `META-INF/hl/index.tson` packages/types + environment (`def import`/`def syntax`)
-    — **done** basic metadata; imports/syntax classes and resolution-changing
-    declarations from the jar index remain
+    — **done**; the index also lists separate `imports` and `syntax` entries,
+    type supertypes/annotations/imports, and project method/field declarations
+    with owner, signature and annotations (covered by
+    `moduleIndexListsImportsSyntaxAndResolutionDeclarations`)
   - `target/sbom.json` CycloneDX SBOM — **done** metadata/components, scopes,
     declaring file, purl, SHA-256 hash of resolved jars, `hl:origin` and
     `hl:versionSource`; an aggregator build also writes a merged workspace SBOM
@@ -281,5 +283,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `@final` inherited methods reject overriding (`HL-E-FINAL-OVERRIDE`);
   - switch expressions require a default arm (`HL-E-NO-DEFAULT`) unless an enum
     switch covers every constant; enum switch comma labels are covered by tests.
+- Index metadata batch:
+  - `META-INF/hl/index.tson` now includes `imports`, `syntax`, type
+    supertypes/annotations/imports, and indexed method/field declarations.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

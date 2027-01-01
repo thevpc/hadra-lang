@@ -262,6 +262,39 @@ public class TestHLCli {
     }
 
     @Test
+    public void moduleIndexListsImportsSyntaxAndResolutionDeclarations() throws Exception {
+        Path dir = Files.createTempDirectory("hl-index");
+        Files.writeString(dir.resolve("module.hl"), "def module \"com.example:idx#1.0\" {\n}\n"
+                + "def import java.util.*;\ndef syntax query;\n");
+        Path src = dir.resolve("src/main/hl/idx/Main.hl");
+        Files.createDirectories(src.getParent());
+        Files.writeString(src, "@dialect prelude;\ndef package idx;\n"
+                + "@immutable type Money(Int cents) {\n"
+                + "  fun Money plus(Money o) -> Money(cents + o.cents);\n"
+                + "  @static fun Money zero() -> Money(0);\n"
+                + "}\nfun void main(String[] args) { println(Money(1).plus(Money(2)).cents); }\n");
+        Out build = hl(dir, "build");
+        Assertions.assertEquals(0, build.code, build.err + build.out);
+        Path jar;
+        try (java.util.stream.Stream<Path> found = Files.walk(dir.resolve("target"))) {
+            jar = found.filter(p -> p.toString().endsWith(".jar")).findFirst().orElse(null);
+        }
+        Assertions.assertNotNull(jar, "the module jar");
+        String indexJson;
+        try (java.util.jar.JarFile jf = new java.util.jar.JarFile(jar.toFile())) {
+            java.util.jar.JarEntry index = jf.getJarEntry("META-INF/hl/index.tson");
+            Assertions.assertNotNull(index, "META-INF/hl/index.tson is in the jar");
+            indexJson = new String(jf.getInputStream(index).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        Assertions.assertTrue(indexJson.contains("\"imports\": [\"java.util.*\"]"), indexJson);
+        Assertions.assertTrue(indexJson.contains("\"syntax\": [\"query\"]"), indexJson);
+        Assertions.assertTrue(indexJson.contains("\"superTypes\": ["), indexJson);
+        Assertions.assertTrue(indexJson.contains("\"kind\": \"method\", \"owner\": \"idx.Money\", \"name\": \"plus\""), indexJson);
+        Assertions.assertTrue(indexJson.contains("\"name\": \"zero\"") && indexJson.contains("\"static\""), indexJson);
+        Assertions.assertTrue(indexJson.contains("\"kind\": \"field\", \"owner\": \"idx.Money\", \"name\": \"cents\""), indexJson);
+    }
+
+    @Test
     public void anAutoDependencyWithoutAnEnvironmentIsAnError() throws Exception {
         Path dir = Files.createTempDirectory("hl-auto2");
         Files.writeString(dir.resolve("module.hl"), "def module \"g:ws#1\" {\n  modules { \"core\" \"app\" }\n}\n");
