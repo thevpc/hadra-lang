@@ -42,7 +42,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - no-parentheses `for x : xs -> ...` value form — **done**, covered by
     `forExpressionWithoutParenthesesWorks`
   - custom `for` emitter hook for value-producing `for`
-  - `yield *` collection/array/string/range/stream (already present, keep covered)
+  - `yield *` collection/array/string/range/stream (already present, keep covered);
+    `yield` crossing a lambda boundary is rejected with `HL-E-YIELD-LAMBDA`
+    (covered by `yieldCannotCrossALambdaBoundary`)
 - [ ] **Quantifiers** (SPEC §9.7, TODO §3):
   - glyph aliases `∑ ∏ ∫ ∀ ∃` — **done** (`quantifierGlyphsUseTheirAsciiAliases`; front end maps
     them to `sum/prod/integral/forall/exists`; ASCII aliases already worked)
@@ -310,5 +312,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `hl completion bash|zsh|fish` prints completion scripts for commands and options.
 - Null-safety field batch:
   - `this.field` null tests guard member accesses and assignments invalidate the guard.
+- For-expression validation batch:
+  - `yield` crossing a lambda boundary is rejected (`HL-E-YIELD-LAMBDA`).
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

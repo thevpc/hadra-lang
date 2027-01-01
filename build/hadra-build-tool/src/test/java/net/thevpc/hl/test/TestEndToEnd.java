@@ -414,6 +414,16 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void yieldCannotCrossALambdaBoundary() {
+        expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\n"
+                + "Supplier<List<Int>> f = () -> { var ys = for (x : [1, 2]) -> { yield x * 2; }; return ys; };\nprintln(f.get());",
+                "[2,4]\n");
+        RunHelper.Result r = RunHelper.run("@dialect prelude;\nvar ys = for (x : [1, 2]) -> { var f = () -> { yield x; }; f(); };\nprintln(ys);");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-YIELD-LAMBDA"), r.errors);
+    }
+
+    @Test
     public void forExpressionSpliceRequiresACollection() {
         RunHelper.Result r = RunHelper.run("int z = 0;\nvar ys = for(x : [1,2]) -> { yield *5; };\nprintln(ys);");
         Assertions.assertFalse(r.ok(), r.toString());

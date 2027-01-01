@@ -3025,7 +3025,33 @@ public class HStage05CallResolver extends HStageType2 {
         HNElementLambda element = (HNElementLambda) node.getElement();
         // `a -> b -> a + b`: a body that is itself a lambda has no type of its own, the target's result type gives it one (see inferType)
         element.setArgTypes(argTypes.toArray(new JType[0]), t == null || t.isLambda() ? null : t.getType());
+        if (!node.getUserObjects().containsKey("lambdaYieldChecked")) {
+            node.getUserObjects().put("lambdaYieldChecked", Boolean.TRUE);
+            HNode body = node.getBody();
+            if (body != null && !(body instanceof HNLambdaExpression)) {
+                checkYieldsCrossLambda(body, compilerContext);
+            }
+        }
         return ok;
+    }
+
+    /** `yield` targets the nearest value `for`/switch, never through a lambda boundary */
+    private static void checkYieldsCrossLambda(JNode n, HLJCompilerContext compilerContext) {
+        if (n instanceof HNThrow && ((HNThrow) n).isYield()) {
+            compilerContext.getLog().jerror("HL-E-YIELD-LAMBDA", "yield", ((HNThrow) n).getStartToken(),
+                    "yield cannot cross a lambda boundary");
+            return;
+        }
+        if (n instanceof HNLambdaExpression
+                || (n instanceof HNFor && ((HNFor) n).isExpressionMode())
+                || (n instanceof HNSwitch && ((HNSwitch) n).isExpressionMode())) {
+            return;
+        }
+        for (JNode child : n.getChildrenNodes()) {
+            if (child != null) {
+                checkYieldsCrossLambda(child, compilerContext);
+            }
+        }
     }
 
     protected boolean onIdentifier(HNIdentifier node, HLJCompilerContext compilerContext) {
