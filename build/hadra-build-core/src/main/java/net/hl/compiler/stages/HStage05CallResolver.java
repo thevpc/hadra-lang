@@ -2444,6 +2444,32 @@ public class HStage05CallResolver extends HStageType2 {
                         // (see propagateExpectedTypes); at the end the variable's bound is used
                         continue;
                     }
+                    Object declaredBinderType = hnode.getUserObjects().get("quantifierBinderDeclaredType");
+                    if (declaredBinderType instanceof HNTypeToken && !hnode.getUserObjects().containsKey("quantifierBinderTypeChecked")
+                            && !(paramType instanceof net.thevpc.jeep.JTypeVariable)) {
+                        hnode.getUserObjects().put("quantifierBinderTypeChecked", Boolean.TRUE);
+                        HNTypeToken dt = (HNTypeToken) declaredBinderType;
+                        JType declaredType = null;
+                        try {
+                            declaredType = dt.getTypeVal() != null ? dt.getTypeVal() : compilerContext.lookupType(dt.getTypename());
+                        } catch (RuntimeException ignored) {
+                        }
+                        if (declaredType != null) {
+                            boolean compatible;
+                            try {
+                                compatible = JTypeUtils.getAssignationCost(declaredType.boxed(), JTypePattern.of(paramType.boxed())) >= 0;
+                            } catch (RuntimeException ex) {
+                                compatible = declaredType.boxed().isAssignableFrom(paramType.boxed())
+                                        || paramType.boxed().isAssignableFrom(declaredType.boxed());
+                            }
+                            if (!compatible) {
+                                compilerContext.getLog().jerror("HL-E-QUANTIFIER-BINDER-TYPE",
+                                        "quantifier", hnode.getStartToken(),
+                                        "quantifier binder `" + arguments.get(i).getIdentifierName() + "` is declared as " + declaredType
+                                                + " but its domain yields " + paramType);
+                            }
+                        }
+                    }
                     applyDeclareTokenType(arguments.get(i), JTypePattern.of(paramType), compilerContext);
                 }
             }

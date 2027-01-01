@@ -643,6 +643,7 @@ public final class HDialectV1 {
         lowercasePrimitives(toks, headerEnd, text);
         cStyleArrayDeclarators(toks, headerEnd, text);
         receiverLambdas(toks, headerEnd, text, edits);
+        quantifierGlyphs(toks, headerEnd, edits);
         forExpressionLastExpression(toks, headerEnd, edits);
         for (int i = 0; i < toks.size(); i++) {
             Tok t = toks.get(i);
@@ -4078,6 +4079,22 @@ public final class HDialectV1 {
             }
             edit(edits, first.start, first.start, "yield ");
             edit(edits, toks.get(last).end, toks.get(last).end, ";");
+        }
+    }
+
+    /** TODO §3 glyph spellings of the library-defined quantifiers: `∑ ∏ ∫ ∀ ∃` are ASCII aliases at the front end */
+    private static final Map<String, String> QUANTIFIER_GLYPHS = Map.of(
+            "∑", "sum", "∏", "prod", "∫", "integral", "∀", "forall", "∃", "exists"
+    );
+
+    private static void quantifierGlyphs(List<Tok> toks, int headerEnd, List<String[]> edits) {
+        for (Tok t : toks) {
+            if (t.start >= headerEnd && !t.word) {
+                String ascii = QUANTIFIER_GLYPHS.get(t.text);
+                if (ascii != null) {
+                    edit(edits, t.start, t.end, ascii);
+                }
+            }
         }
     }
 

@@ -440,6 +440,34 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void quantifierTypedBindersUseTheDomainElementType() {
+        expect("@dialect prelude;\nimport java.util.function.*;\n"
+                + "@quantifier fun Int sum(Iterable<Integer> d, Function<Integer,Integer> f){ Int s=0; for(x : d){ s=s+f.apply(x); } return s; }\n"
+                + "println(sum(Int i : 1..4) -> i);",
+                "10\n");
+    }
+
+    @Test
+    public void quantifierDeclaredBinderTypeMustAcceptTheDomainElement() {
+        String q = "@dialect prelude;\nimport java.util.function.*;\n"
+                + "@quantifier fun Int sum(Iterable<Integer> d, Function<Integer,Integer> f){ Int s=0; for(x : d){ s=s+f.apply(x); } return s; }\n";
+        expect(q + "println(sum(Int i : 1..4) -> i);\nprintln(sum(Long i : 1..4) -> i.intValue());", "10\n10\n");
+        RunHelper.Result r = RunHelper.run(q + "println(sum(String i : 1..4) -> i.length());");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-QUANTIFIER-BINDER-TYPE"), r.errors);
+    }
+
+    @Test
+    public void quantifierGlyphsUseTheirAsciiAliases() {
+        expect("@dialect prelude;\nimport java.util.function.*;\n"
+                + "@quantifier fun Int sum(Iterable<Integer> d, Function<Integer,Integer> f){ Int s=0; for(x : d){ s=s+f.apply(x); } return s; }\n"
+                + "@quantifier(\"prod\") fun Int product(Iterable<Integer> d, Function<Integer,Integer> f){ Int s=1; for(x : d){ s=s*f.apply(x); } return s; }\n"
+                + "@quantifier(\"forall\") fun Bool allOf(Iterable<Integer> d, Predicate<Integer> p){ for(x : d){ if(!p.test(x)) return false; } return true; }\n"
+                + "println(∑(i : 1..4) -> i * i);\nprintln(∏(i : 1..4) -> i);\nprintln(∀(i : 1..4) -> i > 0);",
+                "30\n24\ntrue\n");
+    }
+
+    @Test
     public void multipleIterableBindersSupportAFilter() {
         expect("@dialect prelude;\nimport java.util.*;\nvar List<Int> xs = [1, 2];\nvar List<Int> ys = [10, 20];\n"
                 + "var Int s = 0;\nfor (x : xs, y : ys; x + y > 12) { s += x * y; }\nprintln(s);", "60\n");

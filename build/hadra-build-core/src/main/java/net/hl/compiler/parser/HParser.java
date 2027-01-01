@@ -1359,6 +1359,20 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
     }
 
     /**
+     * A typed binder (`Int i : 1..4`) keeps its declared type for validation, while the synthetic lambda only carries
+     * the binder name: its parameter type is supplied by the quantifier's functional parameter (and generic boxing),
+     * just as for an untyped binder. Keeping a primitive declared type on the lambda made Jeep's type-variable
+     * matching NPE instead of inferring the boxed argument.
+     */
+    private static HNDeclareIdentifier lambdaBinder(HNDeclareIdentifier b) {
+        if (b.getIdentifierTypeNode() == null) {
+            return b;
+        }
+        HNDeclareToken id = b.getIdentifierToken();
+        return new HNDeclareIdentifier(id, null, null, HTokenUtils.createToken("="), b.getStartToken(), b.getEndToken());
+    }
+
+    /**
      * A quantifier (TODO.md §3): {@code sum(i : 1..n if i % 2 == 0, j : i..n) -> body}, read as
      * {@code sum(1..n, i -> cond, i -> sum(i..n, j -> body))} of the {@code @quantifier} function: the domain, the optional
      * condition as a predicate, the body as a function of the binder; further binders nest left to right.
@@ -1434,13 +1448,17 @@ public class HParser extends DefaultJParser<HNode, HExpressionOptions> {
             HNode inner = body;
             for (int i = binders.size() - 1; i >= 0; i--) {
                 HNLambdaExpression fun = new HNLambdaExpression(arrow, open, body.getEndToken());
-                fun.addArgument(binders.get(i));
+                HNTypeToken declaredBinderType = binders.get(i).getIdentifierTypeNode();
+                fun.addArgument(lambdaBinder(binders.get(i)));
+                if (declaredBinderType != null) {
+                    fun.getUserObjects().put("quantifierBinderDeclaredType", declaredBinderType);
+                }
                 fun.setBody(inner).setImmediateBody(true);
                 List<HNode> args = new ArrayList<>();
                 args.add(domains.get(i));
                 if (conds.get(i) != null) {
                     HNLambdaExpression filter = new HNLambdaExpression(arrow, open, body.getEndToken());
-                    filter.addArgument((HNDeclareIdentifier) binders.get(i).copy());
+                    filter.addArgument(lambdaBinder((HNDeclareIdentifier) binders.get(i).copy()));
                     filter.setBody(conds.get(i)).setImmediateBody(true);
                     args.add(filter);
                 }
