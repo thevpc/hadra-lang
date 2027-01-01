@@ -4912,9 +4912,10 @@ public final class HDialectV1 {
     private static List<int[]> nullableGuardRanges(List<Tok> toks, String name) {
         List<int[]> ranges = new ArrayList<>();
         for (int i = 0; i + 3 < toks.size(); i++) {
-            if (!toks.get(i).word || !toks.get(i).text.equals("if") || !toks.get(i + 1).text.equals("(")) {
+            if (!toks.get(i).word || !(toks.get(i).text.equals("if") || toks.get(i).text.equals("while")) || !toks.get(i + 1).text.equals("(")) {
                 continue;
             }
+            boolean isWhile = toks.get(i).text.equals("while");
             int open = i + 1;
             int close = matching(toks, open);
             if (close < 0) {
@@ -4985,6 +4986,9 @@ public final class HDialectV1 {
                 if (testEnd + 1 < close && !hasLogicalOr(toks, testEnd + 1, close)) {
                     ranges.add(new int[]{testEnd + 1, close});// `x != null && x.length() > 0`
                 }
+            }
+            if (isWhile) {
+                continue;// only the non-null condition guards the loop body
             }
             int afterThen = thenEnd + 1;
             int elseStart = -1;

@@ -106,8 +106,10 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     default is `warn` (`HL-W-NULL`), `on` errors (`HL-E-NULL`), `off` disables;
     covered by null-safety tests
   - ternary guards `s != null ? s.length() : 0` / `s == null ? 0 : s.length()`
-    work for simple conditions — **done**, covered by
-    `dialectV1NullSafetyGuardsTernaryBranches`; smart casts for loops,
+    and `while (s != null) { … }` body guards work without leaking past the
+    branch/loop or across assignments — **done**, covered by
+    `dialectV1NullSafetyGuardsTernaryBranches` and
+    `dialectV1NullSafetyGuardsWhileLoopBodies`; smart casts for
     field/parameter/generic flow and Java interop platform types remain
 - [ ] **Immutability** (SPEC §12.8, D7.2):
   - `@const` rejects mutable project-declared types; `@immutable` fields reject
@@ -289,6 +291,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - `META-INF/hl/index.tson` now includes `imports`, `syntax`, type
     supertypes/annotations/imports, and indexed method/field declarations.
 - Null-safety batch:
-  - simple ternary conditions now guard only the non-null branch.
+  - simple ternary conditions now guard only the non-null branch;
+  - `while (s != null)` guards the loop body and assignments invalidate the guard.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

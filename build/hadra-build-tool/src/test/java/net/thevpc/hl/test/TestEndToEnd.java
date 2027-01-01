@@ -1000,6 +1000,21 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1NullSafetyGuardsWhileLoopBodies() {
+        String head = "@dialect prelude;\n@nullsafety on;\n";
+        expect(head + "fun Int f(String? s) { var Int n = 0; while (s != null) { n += s.length(); s = null; } return n; }\nprintln(f(\"abc\"));",
+                "3\n");
+        expect(head + "fun Int f(String? s) { var Int n = 0; while (null != s) { n += s.length(); s = null; } return n; }\nprintln(f(\"ab\"));",
+                "2\n");
+        RunHelper.Result r = RunHelper.run(head + "fun Int f(String? s) { var Int n = 0; while (s != null) { s = null; n += s.length(); } return n; }\n");
+        Assertions.assertFalse(r.ok(), "an assignment invalidates the loop guard: " + r);
+        Assertions.assertTrue(r.errors.contains("HL-E-NULL"), r.errors);
+        r = RunHelper.run(head + "fun Int f(String? s) { var Int n = 0; while (s != null) { n += s.length(); break; } return s.length(); }\n");
+        Assertions.assertFalse(r.ok(), "the loop guard does not leak after the loop: " + r);
+        Assertions.assertTrue(r.errors.contains("HL-E-NULL"), r.errors);
+    }
+
+    @Test
     public void dialectV1SeventhProjectEnumsIterablesMatricesExceptionsAndPatterns() {
         expect("@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\n\n@enum type Op(String sym) {\n    ADD(\"+\"), SUB(\"-\"), MUL(\"*\");\n    fun Int apply(Int a, Int b) {\n        return switch (this) { case ADD -> a + b; case SUB -> a - b; case MUL -> a * b; };\n    }\n}\n\ntype Countdown(Int from) : Iterable<Integer> {\n    fun Iterator<Integer> iterator() -> IntStreamHelper.down(from).iterator();\n}\ntype IntStreamHelper() {\n    static fun List<Integer> down(Int n) {\n        var l = ArrayList<Integer>();\n        for (Int i = n; i > 0; i--) { l.add(i); }\n        return l;\n    }\n}\n\ntype Matrix(Int n) {\n    var Int[n][n] data;\n    fun Matrix times(Matrix o) {\n        var r = Matrix(n);\n        for (i : 0..<n) { for (j : 0..<n) { var Int s = 0; for (k : 0..<n) { s += data[i][k] * o.data[k][j]; } r.data[i][j] = s; } }\n        return r;\n    }\n    fun String toString() {\n        var sb = StringBuilder();\n        for (Int[] row : data) { sb.append(Arrays.toString(row)).append(\";\"); }\n        return sb.toString();\n    }\n}\n\ntype InsufficientFunds(Int missing) : Exception(\"short by \" + missing);\n\nfun void pay(Int have, Int cost) throws InsufficientFunds {\n    if (have < cost) throw InsufficientFunds(cost - have);\n}\n\nfun <T extends Comparable<T>> T maxOf(List<T> xs) {\n    var best = xs.get(0);\n    for (T x : xs) { if (x.compareTo(best) > 0) best = x; }\n    return best;\n}\n\nfun String describe(Object o) -> switch (o) {\n    case is Integer i if i > 10 -> \"big \" + i;\n    case is Integer i -> \"int \" + i;\n    case is String s -> \"str \" + s.length();\n    default -> \"other\";\n};\n\nfor (op : Op.values()) { println(op + op.sym + op.apply(6, 3)); }\nvar total = 0;\nfor (Int x : Countdown(4)) { total += x; }\nprintln(total);\nvar m = Matrix(2);\nm.data[0][0] = 1; m.data[0][1] = 2; m.data[1][0] = 3; m.data[1][1] = 4;\nprintln(m.times(m));\ntry { pay(5, 8); } catch (InsufficientFunds e) { println(e.getMessage() + \" \" + e.missing); }\nprintln(maxOf(List.of(3, 9, 4)) + \" \" + maxOf(List.of(\"pear\", \"apple\")));\nprintln(describe(42) + \",\" + describe(7) + \",\" + describe(\"hey\") + \",\" + describe(2.5));\nvar counts = TreeMap<Character, Int>();\nfor (Char ch : \"hello world\".toCharArray()) { if (ch != ' ') counts.merge(ch, 1, (a, b) -> a + b); }\nprintln(counts);\nSupplier<List<String>> mk = () -> new ArrayList<String>();\nvar l2 = mk.get(); l2.add(\"z\"); l2.add(\"a\"); Collections.sort(l2);\nprintln(l2 + \" \" + String.join(\"/\", l2));\nLong big = 1L; for (i : 1..20) { big *= i; }\nprintln(big + \" \" + Long.MAX_VALUE / big);\nprintln(String.format(\"%5.1f|%-4d|%s\", 3.14159, 42, true));\nprintln(Math.floorMod(-7, 3) + \" \" + (-7 % 3) + \" \" + Math.sqrt(144.0) + \" \" + (7 / 2) + \" \" + (7 / 2.0));\n", "ADD+9\nSUB-3\nMUL*18\n10\n[7, 10];[15, 22];\nshort by 3 3\n9 pear\nbig 42,int 7,str 3,other\n{d:1,e:1,h:1,l:3,o:2,r:1,w:1}\n[a, z] a/z\n2432902008176640000 3\n  3.1|42  |true\n2 -1 12.0 3 3.5\n");
     }
