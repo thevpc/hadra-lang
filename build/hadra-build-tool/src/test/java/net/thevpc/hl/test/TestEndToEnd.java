@@ -435,6 +435,12 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void quantifierLaterBindersSeeEarlierOnes() {
+        expect(SUM + "println(sum(i : 1..3, j : 1..i) -> i * j);\n"
+                + "println(sum(i : 1..4, j : 1..4 if j <= i) -> i * j);", "25\n65\n");
+    }
+
+    @Test
     public void quantifierCanBeAliasedAndReturnABoolean() {
         expect("import java.util.function.*;\n@quantifier(\"forall\") fun boolean allOf(Iterable<Integer> d, Predicate<Integer> p){ for(x : d){ if(!p.test(x)) return false; } return true; }\nprintln(forall(i : 1..5) -> i > 0);\nprintln(forall(i : 1..5) -> i > 1);", "true\nfalse\n");
     }

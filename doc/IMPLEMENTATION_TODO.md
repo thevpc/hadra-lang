@@ -52,7 +52,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     incompatible with the domain element type is rejected with
     `HL-E-QUANTIFIER-BINDER-TYPE` (`quantifierDeclaredBinderTypeMustAcceptTheDomainElement`)
   - options after `;`
-  - earlier binder visible in later domain/condition
+  - earlier binder visible in later domain/condition — **done**, covered by
+    `quantifierLaterBindersSeeEarlierOnes`
   - empty-domain identities and `max` empty-domain error
   - expression-tree body request (SPEC TODO §3)
 - [ ] **Switch grammar** (GRAMMAR §8.2):
@@ -293,5 +294,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
 - Null-safety batch:
   - simple ternary conditions now guard only the non-null branch;
   - `while (s != null)` guards the loop body and assignments invalidate the guard.
+- Quantifier batch:
+  - regression coverage confirms later binders/conditions see earlier binders.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.
