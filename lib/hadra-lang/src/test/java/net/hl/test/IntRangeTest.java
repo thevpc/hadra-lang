@@ -72,14 +72,17 @@ public class IntRangeTest {
 
     @Test
     public void testStream(){
+        // the default step is +1: a reversed bound pair iterates nothing; descending needs `by -1`
         int[] ints = RangeExtensions.newRangeEE(10, 6).stream().toArray();
-        Assertions.assertArrayEquals(new int[]{9,8,7},ints);
+        Assertions.assertArrayEquals(new int[0],ints);
         ints = RangeExtensions.newRangeEI(6,10).stream().toArray();
         Assertions.assertArrayEquals(new int[]{7,8,9,10},ints);
 
         ints = RangeExtensions.newRangeEE(10, 6).toIntArray();
-        Assertions.assertArrayEquals(new int[]{9,8,7},ints);
+        Assertions.assertArrayEquals(new int[0],ints);
         ints = RangeExtensions.newRangeEI(6,10).toIntArray();
         Assertions.assertArrayEquals(new int[]{7,8,9,10},ints);
+        ints = net.hl.lang.defaults.SteppedIntRange.by(RangeExtensions.newRangeEE(10, 6), -1).toIntArray();
+        Assertions.assertArrayEquals(new int[]{9,8,7},ints);
     }
 }

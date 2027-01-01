@@ -62,7 +62,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     quantifier arguments (covered by `quantifierOptionsPassExtraArguments`)
   - earlier binder visible in later domain/condition — **done**, covered by
     `quantifierLaterBindersSeeEarlierOnes`
-  - empty-domain identities and `max` empty-domain error
+  - empty-domain identities — **done** (`sum` 0, `prod` 1, `forall` true,
+    `exists` false; covered by `quantifierEmptyDomainsUseTheirIdentities`);
+    `max` empty-domain error is library-defined
   - expression-tree body request (SPEC TODO §3)
 - [x] **Switch grammar** (GRAMMAR §8.2):
   - subjectless/guard clauses, parenthesis-optional subjects, and value
@@ -396,6 +398,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - module builds write deterministic `target/hl/lock.tson` metadata.
 - For-yield batch:
   - a block cannot mix `yield` statements with a trailing expression.
+- Quantifier empty-domain batch:
+  - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
+    descends; sum/prod/forall/exists identities on empty domains are covered.
 - Standalone jar batch:
   - `hl.selfContained = "true"` bundles the runtime classes for runnable `java -jar` output.
 - Verification after this batch: compiler module test suite run before hand-off;

@@ -3,7 +3,6 @@ package net.hl.lang.defaults;
 import net.hl.lang.ComparableRange;
 import net.hl.lang.IntRange;
 
-import java.util.function.IntSupplier;
 import java.util.stream.IntStream;
 
 public class DefaultIntRange extends AbstractComparableRange<Integer> implements IntRange {
@@ -69,38 +68,29 @@ public class DefaultIntRange extends AbstractComparableRange<Integer> implements
     @Override
     public IntStream stream() {
         if (reversedOrder()) {
-            return IntStream.generate(new IntSupplier() {
-                int i = 0;
-
-                @Override
-                public int getAsInt() {
-                    i++;
-                    return upperValueExclusive() - i;
-                }
-            }).limit(size());
-        } else {
-            return IntStream.range(lowerValueInclusive(), upperValueExclusive());
+            // the default step is +1: `n..1` is empty; descending needs `by -1`
+            return IntStream.empty();
         }
+        return IntStream.range(lowerValueInclusive(), upperValueExclusive());
     }
 
     @Override
     public int size() {
+        if (reversedOrder()) {
+            return 0;
+        }
         return upperValueExclusive() - lowerValueInclusive();
     }
 
     @Override
     public int[] toIntArray() {
-        int[] a = new int[size()];
         if (reversedOrder()) {
-            int i0 = upperValueInclusive();
-            for (int i = 0; i < a.length; i++) {
-                a[i] = i0 - i;
-            }
-        } else {
-            int i0 = lowerValueInclusive();
-            for (int i = 0; i < a.length; i++) {
-                a[i] = i0 + i;
-            }
+            return new int[0];
+        }
+        int[] a = new int[size()];
+        int i0 = lowerValueInclusive();
+        for (int i = 0; i < a.length; i++) {
+            a[i] = i0 + i;
         }
         return a;
     }

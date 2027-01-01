@@ -486,6 +486,25 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void quantifierEmptyDomainsUseTheirIdentities() {
+        String q = "@dialect prelude;\nimport java.util.function.*;\n"
+                + "@quantifier fun Int sum(Iterable<Int> d, Function<Int,Int> f) { Int s=0; for (x : d) { s += f.apply(x); } return s; }\n"
+                + "@quantifier fun Int prod(Iterable<Int> d, Function<Int,Int> f) { Int s=1; for (x : d) { s *= f.apply(x); } return s; }\n"
+                + "@quantifier fun Bool forall(Iterable<Int> d, Predicate<Int> p) { for (x : d) { if (!p.test(x)) return false; } return true; }\n"
+                + "@quantifier fun Bool exists(Iterable<Int> d, Predicate<Int> p) { for (x : d) { if (p.test(x)) return true; } return false; }\n";
+        expect(q + "println(sum(i : 3..1) -> i);\nprintln(prod(i : 3..1) -> i);\n"
+                + "println(forall(i : 3..1) -> i > 0);\nprintln(exists(i : 3..1) -> i > 0);",
+                "0\n1\ntrue\nfalse\n");
+    }
+
+    @Test
+    public void descendingRangesNeedNegativeByStep() {
+        expect("@dialect prelude;\nvar Int c = 0;\nfor (i : 3..1) { c++; }\n"
+                + "println(c);\nfor (i : 3..1 by -1) { print(i); }\nprintln();",
+                "0\n321\n");
+    }
+
+    @Test
     public void quantifierOptionsPassExtraArguments() {
         String q = "@dialect prelude;\nimport java.util.function.*;\n"
                 + "@quantifier fun Int sum(Iterable<Int> d, Function<Int,Int> f, Int scale) { Int s=0; for(x : d){ s=s+f.apply(x); } return s*scale; }\n"
