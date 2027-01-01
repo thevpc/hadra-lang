@@ -1426,6 +1426,31 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1ConversionSpecificityAmbiguityAndNoChains() {
+        String apple = "type Apple(Int n) { fun String toString() -> \"Apple(\" + n + \")\"; }\n";
+        expect("@dialect prelude;\n" + apple
+                + "@implicit fun Apple of(Int n) -> Apple(n + 1);\n"
+                + "@implicit fun Apple of(Long n) -> Apple((Int) n + 2);\n"
+                + "Apple a = 5;\nApple b = 5L;\nprintln(a + \" \" + b);\n", "Apple(6) Apple(7)\n");
+        expect("@dialect prelude;\n" + apple
+                + "@implicit fun Apple of(Long n) -> Apple((Int) n + 2);\n"
+                + "Apple a = 5;\nprintln(a);\n", "Apple(7)\n");
+        RunHelper.Result ambiguous = RunHelper.run("@dialect prelude;\n"
+                + "@interface type A { }\n@interface type B { }\ntype AB() : A, B;\n" + apple
+                + "@implicit fun Apple of(A a) -> Apple(1);\n@implicit fun Apple of(B b) -> Apple(2);\n"
+                + "Apple a = AB();\nprintln(a);\n");
+        Assertions.assertFalse(ambiguous.ok(), ambiguous.toString());
+        Assertions.assertTrue(ambiguous.errors.contains("HL-E-CONVERSION-AMBIGUOUS"), ambiguous.errors);
+        RunHelper.Result chain = RunHelper.run("@dialect prelude;\ndefine package x;\n"
+                .replace("define package x;\n", "")
+                + "type Braid(Int n);\ntype Cart();\n"
+                + "@implicit fun Braid of(Int n) -> Braid(n);\n@implicit fun Cart of(Braid b) -> Cart();\n"
+                + "Cart c = 5;\nprintln(c);\n");
+        Assertions.assertFalse(chain.ok(), chain.toString());
+        Assertions.assertTrue(chain.errors.contains("HL-E-CONVERSION"), chain.errors);
+    }
+
+    @Test
     public void dialectV1FactoryAndImplicitDeclarationsWork() {
         String head = "@dialect prelude;\ntype Apple(Int size) { fun String toString() -> \"Apple(\" + size + \")\"; }\n";
         expect(head + "@factory fun Apple of(Int size) -> Apple(size * 2);\nvar a = Apple(3);\nprintln(a);\n", "Apple(6)\n");

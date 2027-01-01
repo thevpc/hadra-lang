@@ -186,8 +186,11 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     conversion constructors work — **done** basic behavior, covered by
     `dialectV1FactoryAndImplicitDeclarationsWork`, with explicit `Type.of(...)`
     factory calls; factories and implicit conversions activate only in their own
-    file/package or when their package is imported; specificity/ambiguity
-    diagnostics and no-chain enforcement remain
+    file/package or when their package is imported; conversion candidate
+    specificity, `HL-E-CONVERSION-AMBIGUOUS` ties and no-chain rejection with
+    `HL-E-CONVERSION` are covered by
+    `dialectV1ConversionSpecificityAmbiguityAndNoChains`; explicit cast precedence
+    and openness/cost reports remain
   - resolution phases, specificity, ambiguity diagnostics, no chains
   - openness declarations, adaptation cost classes and compiler report
   - import activation (`def import`, `def syntax`, package/module environments)
@@ -503,6 +506,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - factories/implicit conversions honor file/package/import scope.
 - Lossless CST batch:
   - added lossless token/trivia document with byte-exact round-trip and incremental edits.
+- Conversion resolution batch:
+  - direct candidate specificity, ambiguity diagnostics and no-chain checks for implicit conversions.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

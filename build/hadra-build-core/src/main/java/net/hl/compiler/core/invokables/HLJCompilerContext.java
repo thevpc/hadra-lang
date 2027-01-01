@@ -3150,6 +3150,89 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         return null;
     }
 
+    /**
+     * A declared conversion must match the source directly (exact, subtype/boxing or numeric widening): a conversion hoisted through
+     * another implicit factory would be a chain and is refused. Ties are reported as `HL-E-CONVERSION-AMBIGUOUS`.
+     */
+    private JInvokable findImplicitConversionFactory(String name, JType from, JNode location) {
+        if (project.getMetaPackageType() == null) {
+            return null;
+        }
+        JType metaClass = getContext().types().forNameOrNull(project.getMetaPackageType().getFullName());
+        if (metaClass == null) {
+            return null;
+        }
+        List<JMethod> best = new ArrayList<>();
+        int bestCost = Integer.MAX_VALUE;
+        for (JMethod jm : metaClass.getDeclaredMethods(new String[]{name}, 1, true)) {
+            if (!isVisible(jm) || !factoryVisible(jm) || jm.getSignature().isVarArgs()) {
+                continue;
+            }
+            JType param = jm.getSignature().argType(0);
+            int cost = net.thevpc.jeep.util.JTypeUtils.getAssignationCost(param, JTypePattern.of(from));
+            if (cost < 0) {
+                continue;
+            }
+            if (cost < bestCost) {
+                bestCost = cost;
+                best.clear();
+                best.add(jm);
+            } else if (cost == bestCost) {
+                best.add(jm);
+            }
+        }
+        if (best.isEmpty()) {
+            return null;
+        }
+        if (best.size() > 1) {
+            StringBuilder types = new StringBuilder();
+            for (JMethod m : best) {
+                if (types.length() > 0) {
+                    types.append(", ");
+                }
+                types.append(m.getSignature().argType(0).getName());
+            }
+            getLog().jerror("HL-E-CONVERSION-AMBIGUOUS", "conversion", location == null ? null : location.getStartToken(),
+                    "several implicit conversions from " + from.getName() + " to " + name + " accept it: " + types);
+            return null;
+        }
+        return best.get(0);
+    }
+
+    /** reports a two-step declared conversion (refused: at most one declared conversion per value) */
+    private String implicitConversionChain(JType from, JType to) {
+        if (project.getMetaPackageType() == null) {
+            return null;
+        }
+        JType metaClass = getContext().types().forNameOrNull(project.getMetaPackageType().getFullName());
+        if (metaClass == null) {
+            return null;
+        }
+        String targetName = implicitFactoryName(HSharedUtils.getStaticConstructorName(to));
+        for (JMethod first : metaClass.getDeclaredMethods(true)) {
+            if (!isVisible(first) || !factoryVisible(first) || !first.getName().startsWith("implicitNew")
+                    || first.getSignature().argsCount() != 1 || first.getSignature().isVarArgs()) {
+                continue;
+            }
+            if (net.thevpc.jeep.util.JTypeUtils.getAssignationCost(first.getSignature().argType(0), JTypePattern.of(from)) < 0) {
+                continue;
+            }
+            JType middle = first.getReturnType();
+            if (middle == null) {
+                continue;
+            }
+            for (JMethod second : metaClass.getDeclaredMethods(new String[]{targetName}, 1, true)) {
+                if (!isVisible(second) || !factoryVisible(second) || second.getSignature().isVarArgs()) {
+                    continue;
+                }
+                if (net.thevpc.jeep.util.JTypeUtils.getAssignationCost(second.getSignature().argType(0), JTypePattern.of(middle)) >= 0) {
+                    return from.getName() + " -> " + middle.getName() + " -> " + to.getName();
+                }
+            }
+        }
+        return null;
+    }
+
     private static String implicitFactoryName(String staticConstructorName) {
         return staticConstructorName.startsWith("new")
                 ? "implicitNew" + staticConstructorName.substring(3)
@@ -3178,13 +3261,24 @@ public class HLJCompilerContext extends JCompilerContextImpl {
         }
 
         String implicitName = implicitFactoryName(HSharedUtils.getStaticConstructorName(to));
-        JInvokable implicitFactory = findFactoryFunction(implicitName,
-                new JTypePattern[]{JTypePattern.of(from)}, location.getStartToken());
+        JInvokable implicitFactory = findImplicitConversionFactory(implicitName, from, location);
         if (implicitFactory != null) {
             return implicitFactory;
         }
         // a one-argument constructor acts as the historical fallback conversion (declared @implicit is checked above)
-        return this.findConstructorMatch(jOnError, to, new JTypePattern[]{JTypePattern.of(from)}, location.getStartToken(), failInfo);
+        JInvokable ctor = this.findConstructorMatch(jOnError, to, new JTypePattern[]{JTypePattern.of(from)}, location.getStartToken(), failInfo);
+        if (ctor != null && ctor.getSignature() != null && ctor.getSignature().argsCount() == 1) {
+            JType param = ctor.getSignature().argType(0);
+            if (net.thevpc.jeep.util.JTypeUtils.getAssignationCost(param, JTypePattern.of(from)) >= 0) {
+                return ctor;
+            }
+        }
+        String chain = implicitConversionChain(from, to);
+        if (chain != null) {
+            getLog().jerror("HL-E-CONVERSION", "conversion", location == null ? null : location.getStartToken(),
+                    "implicit conversion chain not allowed: " + chain);
+        }
+        return null;
     }
 
     public JInvokable findConstructorMatch(JOnError jOnError, JType baseType, JTypePattern[] args, JToken location, FindMatchFailInfo failInfo) {
