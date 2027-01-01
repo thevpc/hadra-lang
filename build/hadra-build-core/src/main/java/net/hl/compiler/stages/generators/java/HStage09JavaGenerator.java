@@ -859,6 +859,9 @@ public class HStage09JavaGenerator extends AbstractHStage {
         if (f.getInitExprs().isEmpty()) {
             return null;
         }
+        if (f.getHook() != null) {
+            return forHookExpansion(f, targetJavaType, cuctx, path);
+        }
         for (HNode initExpr : f.getInitExprs()) {
             if (!(initExpr instanceof HNDeclareIdentifier)
                     || !(((HNDeclareIdentifier) initExpr).getIdentifierToken() instanceof HNDeclareTokenIdentifier)
@@ -884,6 +887,41 @@ public class HStage09JavaGenerator extends AbstractHStage {
         String filter = f.getFilter() == null ? null : nodeToString(f.getFilter(), cuctx, path).toString();
         appendForValueLoops(sb, f.getInitExprs(), 0, add, filter, cuctx, path);
         return new String[]{sb.toString(), resultVar};
+    }
+
+    /** a value `for` over a user domain: the user's `forEach(domain, Consumer<E>)` fills the result list */
+    private String[] forHookExpansion(HNFor f, String targetJavaType, HGenCompilationUnitContext cuctx, JNodePath path) {
+        if (f.getInitExprs().size() != 1 || !(f.getInitExprs().get(0) instanceof HNDeclareIdentifier)) {
+            return null;
+        }
+        HNDeclareIdentifier init = (HNDeclareIdentifier) f.getInitExprs().get(0);
+        if (!(init.getIdentifierToken() instanceof HNDeclareTokenIdentifier) || !(init.getInitValue() instanceof HNode)) {
+            return null;
+        }
+        String resultVar = "$r" + (++inlineCounter);
+        String elementType = cuctx.nameWithImports(f.getElement().getType().getActualTypeArguments()[0]);
+        String declType = targetJavaType == null ? "java.util.List<" + elementType + ">" : targetJavaType;
+        String domain = nodeToString((HNode) init.getInitValue(), cuctx, path).toString();
+        String body;
+        if (f.getBody() instanceof HNBlock) {
+            yieldTargets.push(resultVar);
+            try {
+                body = nodeToString(f.getBody(), cuctx, path).toString();
+            } finally {
+                yieldTargets.pop();
+            }
+        } else {
+            body = resultVar + ".add(" + nodeToString(f.getBody(), cuctx, path) + ");";
+        }
+        if (f.getFilter() != null) {
+            body = "if(" + nodeToString(f.getFilter(), cuctx, path) + "){ " + body + " }";
+        }
+        net.thevpc.jeep.JMethod hook = f.getHook();
+        String var = inlName(((HNDeclareTokenIdentifier) init.getIdentifierToken()).getName());
+        String call = cuctx.nameWithImports(hook.getDeclaringType()) + "." + hook.getName()
+                + "(" + domain + ", (" + var + ") -> { " + body + " });";
+        String pre = declType + " " + resultVar + " = new java.util.ArrayList<>();\n" + call + "\n";
+        return new String[]{pre, resultVar};
     }
 
     private void appendForValueLoops(StringBuilder sb, List<HNode> inits, int index, String add, String filter,

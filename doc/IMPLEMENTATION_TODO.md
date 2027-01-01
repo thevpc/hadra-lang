@@ -42,7 +42,9 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     covered by `forExpressionWorksInsideLargerExpressions`
   - no-parentheses `for x : xs -> ...` value form — **done**, covered by
     `forExpressionWithoutParenthesesWorks`
-  - custom `for` emitter hook for value-producing `for`
+  - custom `for` emitter hook for value-producing `for` — **done** through the
+    existing `forEach(domain, Consumer<E>)` hook filling the result list
+    (covered by `forExpressionUsesCustomForEachHook`)
   - `yield *` collection/array/string/range/stream (already present, keep covered);
     `yield` crossing a lambda boundary is rejected with `HL-E-YIELD-LAMBDA`
     (covered by `yieldCannotCrossALambdaBoundary`)
@@ -364,5 +366,7 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - invalid modifiers on locals/fields are reported with `HL-E-MODIFIER`.
 - Switch pattern batch:
   - alternative type patterns with one inconsistent variable binding are rejected.
+- Custom for-expression batch:
+  - value `for` over a custom domain uses the user `forEach` hook to fill the result list.
 - Verification after this batch: compiler module test suite run before hand-off;
   full reactor re-run pending if concurrent IDE-module refactors are still in flight.

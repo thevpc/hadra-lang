@@ -438,6 +438,14 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void forExpressionUsesCustomForEachHook() {
+        String head = "@dialect prelude;\nimport java.util.*;\nimport java.util.function.*;\n"
+                + "type Countdown(Int from) { }\n"
+                + "fun void forEach(Countdown c, Consumer<Integer> body) { for (Int i = c.from; i > 0; i--) { body.accept(i); } }\n";
+        expect(head + "var ys = for (x : Countdown(3)) -> x * 2;\nprintln(ys);", "[6,4,2]\n");
+    }
+
+    @Test
     public void forExpressionSpliceRequiresACollection() {
         RunHelper.Result r = RunHelper.run("int z = 0;\nvar ys = for(x : [1,2]) -> { yield *5; };\nprintln(ys);");
         Assertions.assertFalse(r.ok(), r.toString());
