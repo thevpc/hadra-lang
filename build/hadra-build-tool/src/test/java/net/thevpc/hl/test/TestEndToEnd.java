@@ -1379,6 +1379,25 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation() {
+        String head = "@dialect prelude;\n@concept Addable<T> { fun T +(T) }\n"
+                + "type Money(Int c) { def op Money (this + Money o) -> Money(c + o.c); }\n"
+                + "type Plain(Int c);\n"
+                + "@template type Sum<\\T : Addable> { fun String tag() -> \"addable\"; }\n";
+        expect(head + "println(Sum<Money>().tag());\n", "addable\n");
+        RunHelper.Result r = RunHelper.run(head + "println(Sum<Plain>().tag());\n");
+        Assertions.assertFalse(r.ok(), r.toString());
+        Assertions.assertTrue(r.errors.contains("HL-E-TPL-CONCEPT"), r.errors);
+        String methodHead = "@dialect prelude;\n@concept Named<T> { fun String label() }\n"
+                + "type User(String n) { fun String label() -> n; }\n"
+                + "type Plain();\n@template type Show<\\T : Named> { fun String show(T t) -> t.label(); }\n";
+        expect(methodHead + "println(Show<User>().show(User(\"ann\")));\n", "ann\n");
+        RunHelper.Result m = RunHelper.run(methodHead + "println(Show<Plain>().show(Plain()));\n");
+        Assertions.assertFalse(m.ok(), m.toString());
+        Assertions.assertTrue(m.errors.contains("HL-E-TPL-CONCEPT"), m.errors);
+    }
+
+    @Test
     public void dialectV1TemplateExpansionHonorsResourceLimits() {
         String many = "@dialect prelude;\n@template type Box<\\T> { fun String tag() -> \"box\"; }\n"
                 + "type A(); type B(); type C();\nvar a = Box<A>(); var b = Box<B>(); var c = Box<C>();\n"

@@ -89,6 +89,55 @@ public class HTemplateExpander {
     }
 
     /**
+     * `@concept Name<T> { fun T +(T) ... }`: structural requirements are not runtime code. The declaration is replaced by a comment marker
+     * carrying its encoded body, so the parser ignores it and {@link HTemplateEval} can check template bounds at an instantiation site.
+     */
+    private static List<String> extractConcepts(List<String> sources) {
+        List<String> out = new ArrayList<>(sources);
+        for (int si = 0; si < out.size(); si++) {
+            String text = out.get(si);
+            if (text == null || !text.contains("@concept")) {
+                continue;
+            }
+            StringBuilder sb = new StringBuilder(text);
+            String m = mask(text);
+            Matcher mt = Pattern.compile("@concept\\s+([A-Za-z_$][\\w$]*)(?:\\s*<[^>]*>)?").matcher(m);
+            int from = 0;
+            while (mt.find(from)) {
+                int brace = m.indexOf('{', mt.end());
+                if (brace < 0) {
+                    break;
+                }
+                int end = matching(m, brace, '{', '}');
+                if (end < 0) {
+                    break;
+                }
+                String name = mt.group(1);
+                String body = text.substring(brace + 1, end).replace("*/", "* /");
+                String encoded = java.util.Base64.getEncoder().encodeToString(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                String marker = "/*@concept " + name + "|" + encoded + "*/";
+                int newlines = 0;
+                for (int k = mt.start(); k <= end; k++) {
+                    if (text.charAt(k) == '\n') {
+                        newlines++;
+                    }
+                }
+                StringBuilder replacement = new StringBuilder(marker);
+                for (int k = 0; k < newlines; k++) {
+                    replacement.append('\n');
+                }
+                sb.replace(mt.start(), end + 1, replacement.toString());
+                int delta = replacement.length() - (end + 1 - mt.start());
+                text = sb.toString();
+                m = mask(text);
+                from = end + 1 + delta;
+            }
+            out.set(si, sb.toString());
+        }
+        return out;
+    }
+
+    /**
      * `type enum X += { C("c") }` (kept by the dialect front end as `/*@enumext X|C("c")*\/ `) adds constants to an `@open` enum declared in the
      * project: they are appended to the constant list of that declaration, in the order the extensions appear. A target that is not there, or is
      * not `@open`, is an error (an enum nobody opened cannot grow).
@@ -171,7 +220,7 @@ public class HTemplateExpander {
 
     /** @return the sources with templates expanded (the same list when there is no template) */
     public static List<String> expand(List<String> sources) {
-        List<String> current = mergeEnumExtensions(new ArrayList<>(sources));
+        List<String> current = extractConcepts(mergeEnumExtensions(new ArrayList<>(sources)));
         HContractChecker.check(current);
         if (findTemplates(current).isEmpty()) {
             return renderStatic(current);
@@ -464,9 +513,17 @@ public class HTemplateExpander {
                 if (p.isStatic) {
                     for (String arg : packArgs) {
                         if (p.bound != null && !p.isValue) {
-                            Boolean ok = eval.isSubtype(arg, p.bound.replaceAll("<.*", "").trim());
-                            if (Boolean.FALSE.equals(ok)) {
-                                throw new IllegalStateException("HL-E-TEMPLATE-BOUND: " + t.name + "<" + arg + ">: " + arg + " is not a " + p.bound.trim());
+                            String bound = p.bound.replaceAll("<.*", "").trim();
+                            String conceptFailure = eval.conceptViolation(arg, bound);
+                            if (conceptFailure != null) {
+                                throw new IllegalStateException("HL-E-TPL-CONCEPT: " + t.name + "<" + arg + ">: " + arg
+                                        + " does not satisfy @concept " + bound + ": missing " + conceptFailure);
+                            }
+                            if (!eval.concepts.containsKey(bound)) {
+                                Boolean ok = eval.isSubtype(arg, bound);
+                                if (Boolean.FALSE.equals(ok)) {
+                                    throw new IllegalStateException("HL-E-TEMPLATE-BOUND: " + t.name + "<" + arg + ">: " + arg + " is not a " + p.bound.trim());
+                                }
                             }
                         }
                     }
@@ -478,10 +535,18 @@ public class HTemplateExpander {
             if (p.isStatic) {
                 String arg = args.get(k).trim();
                 if (p.bound != null && !p.isValue) {
-                    // `\E : Entity`: the argument must be an Entity (checked when the argument is a class of the project)
-                    Boolean ok = eval.isSubtype(arg, p.bound.replaceAll("<.*", "").trim());
-                    if (Boolean.FALSE.equals(ok)) {
-                        throw new IllegalStateException("HL-E-TEMPLATE-BOUND: " + t.name + "<" + arg + ">: " + arg + " is not a " + p.bound.trim());
+                    String bound = p.bound.replaceAll("<.*", "").trim();
+                    String conceptFailure = eval.conceptViolation(arg, bound);
+                    if (conceptFailure != null) {
+                        throw new IllegalStateException("HL-E-TPL-CONCEPT: " + t.name + "<" + arg + ">: " + arg
+                                + " does not satisfy @concept " + bound + ": missing " + conceptFailure);
+                    }
+                    if (!eval.concepts.containsKey(bound)) {
+                        // `\E : Entity`: the argument must be an Entity (checked when the argument is a class of the project)
+                        Boolean ok = eval.isSubtype(arg, bound);
+                        if (Boolean.FALSE.equals(ok)) {
+                            throw new IllegalStateException("HL-E-TEMPLATE-BOUND: " + t.name + "<" + arg + ">: " + arg + " is not a " + p.bound.trim());
+                        }
                     }
                 }
                 env.put(p.name, arg.startsWith("\"") && arg.endsWith("\"") && arg.length() >= 2 ? arg.substring(1, arg.length() - 1) : arg);

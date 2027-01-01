@@ -67,6 +67,7 @@ final class HTemplateEval {
 
     final Map<String, String> plural = new HashMap<>();
     final Map<String, String> pluralByType = new HashMap<>();
+    final Map<String, String> concepts = new HashMap<>();
     final Map<String, Map<String, String>> lexicons = new HashMap<>();
     String locale = "en";
     private final List<String> sources;
@@ -97,6 +98,11 @@ final class HTemplateEval {
             Matcher pa = Pattern.compile("@plural\\s*\\(\\s*\"([^\"]+)\"\\s*\\)\\s*(?:@[A-Za-z_$][\\w$]*(?:\\s*\\([^)]*\\))?\\s*)*(?:type\\s+)?(?:class\\s+|enum\\s+|interface\\s+)?([A-Za-z_$][\\w$]*)").matcher(s);
             while (pa.find()) {
                 pluralByType.put(pa.group(2), pa.group(1));
+            }
+            Matcher cm = Pattern.compile("/\\*@concept ([A-Za-z_$][\\w$]*)\\|([A-Za-z0-9+/=]*)\\*/").matcher(s);
+            while (cm.find()) {
+                byte[] raw = java.util.Base64.getDecoder().decode(cm.group(2));
+                concepts.put(cm.group(1), new String(raw, java.nio.charset.StandardCharsets.UTF_8));
             }
         }
         plural.putAll(lexicons.getOrDefault("plural", Collections.<String, String>emptyMap()));
@@ -336,6 +342,97 @@ final class HTemplateEval {
     }
 
     /** whether class {@code type} is {@code bound} or inherits from it; null when {@code type} is not declared in the sources (a library class: unknown) */
+    /** @return the first requirement of the concept the type does not satisfy, or null when it satisfies all */
+    String conceptViolation(String typeArg, String conceptName) {
+        String requirements = concepts.get(conceptName);
+        if (requirements == null) {
+            return null;
+        }
+        String type = new TypeRef(typeArg).base();
+        String body = classBody(type);
+        Matcher req = Pattern.compile("fun\\s+([A-Za-z_$][\\w$<>?\\[\\].]*)\\s+([A-Za-z_$+\\-*/%<>=!&|^~]+)\\s*\\(([^)]*)\\)").matcher(requirements);
+        while (req.find()) {
+            String member = req.group(2);
+            String display = "fun " + req.group(1) + " " + member + "(" + req.group(3).trim() + ")";
+            if (body == null) {
+                return display + " (type " + type + " is not declared in the project)";
+            }
+            String method = member.matches("[A-Za-z_$].*") ? member : operatorMethodName(member);
+            if (method == null) {
+                return display + " (unsupported operator " + member + ")";
+            }
+            Matcher m = Pattern.compile("(?m)(?:^|[;{}])\\s*(?:@[A-Za-z_$][\\w$]*(?:\\([^)]*\\))?\\s*)*(?:static\\s+)?fun\\s+[^;{}()]*\\b"
+                    + Pattern.quote(method) + "\\s*\\(").matcher(body);
+            if (!m.find()) {
+                if (member.matches("[A-Za-z_$].*")) {
+                    return display + " (no method " + member + " on " + type + ")";
+                }
+                return display + " (no operator " + member + " on " + type + ")";
+            }
+        }
+        return null;
+    }
+
+    private static String operatorMethodName(String op) {
+        switch (op) {
+            case "+": return "plus";
+            case "-": return "minus";
+            case "*": return "mul";
+            case "/": return "div";
+            case "%": return "rem";
+            case "<": return "lt";
+            case ">": return "gt";
+            case "<=": return "le";
+            case ">=": return "ge";
+            case "^": return "xor";
+            case "^^": return "pow";
+            case "&": return "amp";
+            case "|": return "pipe";
+            default:
+                StringBuilder sb = new StringBuilder();
+                for (char c : op.toCharArray()) {
+                    switch (c) {
+                        case '&': sb.append("amp"); break;
+                        case '|': sb.append("pipe"); break;
+                        case '+': sb.append("plus"); break;
+                        case '-': sb.append("minus"); break;
+                        case '*': sb.append("mul"); break;
+                        case '/': sb.append("div"); break;
+                        case '^': sb.append("xor"); break;
+                        case '~': sb.append("tilde"); break;
+                        case '!': sb.append("not"); break;
+                        case '<': sb.append("lt"); break;
+                        case '=': sb.append("eq"); break;
+                        case '>': sb.append("gt"); break;
+                        case '$': sb.append('$'); break;
+                        case '#': sb.append("sharp"); break;
+                        case ':': sb.append("column"); break;
+                        case '?': sb.append("excl"); break;
+                        default: return null;
+                    }
+                }
+                return sb.toString();
+        }
+    }
+
+    private String classBody(String name) {
+        Pattern decl = Pattern.compile("(?<![\\w$.])class\\s+" + Pattern.quote(name) + "(?![\\w$])");
+        for (int si = 0; si < sources.size(); si++) {
+            String m = masked.get(si);
+            Matcher mt = decl.matcher(m);
+            if (mt.find()) {
+                int brace = m.indexOf('{', mt.end());
+                if (brace >= 0) {
+                    int end = matching(m, brace, '{', '}');
+                    if (end > brace) {
+                        return sources.get(si).substring(brace + 1, end);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     Boolean isSubtype(String type, String bound) {
         return isSubtype(type, bound, 0);
     }

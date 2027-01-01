@@ -109,8 +109,11 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
     `snake`, plural/singular) and string methods — **done**, covered by
     `dialectV1TemplateNameFunctionsBuildIdentifiers`; `T.mangled`/`T.fullName`
     and `HL-E-TPL-BAD-NAME` validation remain
-  - template functions, `@concept` structural constraints, specialisation and
-    distribution metadata remain
+  - `@concept` structural constraints — **done** for method/operator member
+    requirements checked at template instantiation with `HL-E-TPL-CONCEPT`
+    (covered by `dialectV1TemplateConceptConstraintsAreCheckedAtInstantiation`);
+    inherited structural members and richer constraint algebra remain
+  - template functions, specialisation and distribution metadata remain
   - expression uses and mixed erased/static parameter rules remain
 - [ ] **Annotations and declarations**:
   - `@override`/`@Override` semantic validation — **done** (`HL-E-NOT-OVERRIDE` for
@@ -452,6 +455,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - dependency `module-info.class` exports are read and non-exported packages are rejected on import.
 - Template limits batch:
   - compile-time expansion enforces depth, instance, size and loop-iteration limits with `HL-E-TPL-LIMIT`.
+- Template concept batch:
+  - `@concept` declarations constrain template instantiations structurally with `HL-E-TPL-CONCEPT`.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.
