@@ -753,7 +753,13 @@ final class HTemplateEval {
                     for (Object item : (List<?>) seq) {
                         Map<String, Object> inner = new HashMap<>(env);
                         inner.put(var, item);
-                        out.append(render(block, inner));
+                        String renderedBlock = render(block, inner);
+                        if (item instanceof String || item instanceof TypeRef) {
+                            Map<String, String> word = new HashMap<>();
+                            word.put(var, String.valueOf(item));
+                            renderedBlock = HTemplateExpander.replaceWords(renderedBlock, word);
+                        }
+                        out.append(renderedBlock);
                     }
                     i = end + 1;
                     continue;

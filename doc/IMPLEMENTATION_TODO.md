@@ -100,9 +100,14 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - syntax-pack grammar deltas add/overload/replace/undefine and conflict diagnostics
   - exact source mapping inside expansions back to captured source
 - [ ] **Templates** (SPEC §8, DECISIONS §8):
-  - template functions and members, `@concept`, parameter packs
-  - static bounds and defaults actually checked/computed
-  - expression uses and mixed erased/static parameter rules
+  - static template classes, name splicing, bounds, defaults, compile-time `\if`/`\for`,
+    plural/locale rules and lexicons are working (covered by existing template tests)
+  - final static parameter packs `T...` with `\for` expansion — **done**, covered by
+    `dialectV1TemplateParameterPacksExpandGeneratedMembers`; packs that are not
+    final, pack overload/deduction, and member-filtering reflection remain
+  - template functions, `@concept` structural constraints, specialisation and
+    distribution metadata remain
+  - expression uses and mixed erased/static parameter rules remain
 - [ ] **Annotations and declarations**:
   - `@override`/`@Override` semantic validation — **done** (`HL-E-NOT-OVERRIDE` for
     missing/wrong signature and constructors, both legacy and v1; Java `@Override`
@@ -426,6 +431,8 @@ Baseline: `mvn -o -q -Djacoco.skip=true test` → 548 tests, 0 failures, 0 error
   - enabled/rewrote `0038`, removed stale `0047`, and rewrote `0019`/`0020` to offline syntax.
 - Offline lock batch:
   - lock metadata records resolved jar paths and `hl --offline` reuses/verifies locked jars.
+- Template pack batch:
+  - final static template parameter packs (`T...`) expand through `\for` into generated members.
 - Quantifier empty-domain batch:
   - `DefaultIntRange` follows default step +1: `3..1` is empty while `3..1 by -1`
     descends; sum/prod/forall/exists identities on empty domains are covered.

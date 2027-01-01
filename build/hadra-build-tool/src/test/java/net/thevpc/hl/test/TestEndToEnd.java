@@ -1379,6 +1379,19 @@ public class TestEndToEnd {
     }
 
     @Test
+    public void dialectV1TemplateParameterPacksExpandGeneratedMembers() {
+        expect("@dialect prelude;\n@template type Service<T...> {\n"
+                + "  \\for (U : T) { fun U create\\{U}(U u) -> u; }\n"
+                + "}\n"
+                + "type User(String name);\n"
+                + "type Order(String id);\n"
+                + "var s = Service<User, Order>();\n"
+                + "println(s.createUser(User(\"ann\")).name);\n"
+                + "println(s.createOrder(Order(\"o1\")).id);\n",
+                "ann\no1\n");
+    }
+
+    @Test
     public void dialectV1TemplateBoundIsChecked() {
         String head = "@dialect prelude;\n@abstract type Entity(@final String id);\ntype Cust(String id) : Entity(id);\ntype Plain(String id);\n"
                 + "@template type Repo<\\E : Entity> { fun String kind() -> \"repo of \\{E}\"; }\n";

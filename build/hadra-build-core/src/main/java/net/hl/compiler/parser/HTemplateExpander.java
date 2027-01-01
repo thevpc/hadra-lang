@@ -52,6 +52,7 @@ public class HTemplateExpander {
         String bound;
         String defaultExpr;
         String valueType;
+        boolean isPack;
     }
 
     private static class Template {
@@ -292,13 +293,24 @@ public class HTemplateExpander {
                         continue;
                     }
                     List<String> args = splitTop(sources.get(si).substring(open + 1, close));
-                    if (args.size() > t.params.size()) {
+                    int packIndex = -1;
+                    for (int k = 0; k < t.params.size(); k++) {
+                        if (t.params.get(k).isPack) {
+                            packIndex = k;
+                            break;
+                        }
+                    }
+                    if (packIndex >= 0 && packIndex != t.params.size() - 1) {
+                        continue;// packs are supported as the final parameter for now
+                    }
+                    int fixed = packIndex < 0 ? t.params.size() : packIndex;
+                    if (packIndex < 0 && args.size() > t.params.size()) {
                         continue;
                     }
-                    if (args.size() < t.params.size()) {
-                        // trailing parameters with a default take it
+                    if (args.size() < fixed) {
+                        // trailing parameters with a default take it (or an empty final pack when everything before it is supplied)
                         boolean covered = true;
-                        for (int k = args.size(); k < t.params.size(); k++) {
+                        for (int k = args.size(); k < fixed; k++) {
                             covered &= t.params.get(k).defaultExpr != null;
                         }
                         if (!covered) {
@@ -309,7 +321,7 @@ public class HTemplateExpander {
                         for (int k = 0; k < args.size(); k++) {
                             env.put(t.params.get(k).name, args.get(k).trim());
                         }
-                        for (int k = args.size(); k < t.params.size(); k++) {
+                        for (int k = args.size(); k < fixed; k++) {
                             Param dp = t.params.get(k);
                             String v;
                             try {
@@ -324,8 +336,17 @@ public class HTemplateExpander {
                     final List<String> finalArgs = args;
                     List<String> staticArgs = new ArrayList<>();
                     List<String> genericArgs = new ArrayList<>();
-                    for (int k = 0; k < args.size(); k++) {
-                        (t.params.get(k).isStatic ? staticArgs : genericArgs).add(args.get(k).trim());
+                    for (int k = 0; k < t.params.size(); k++) {
+                        Param p = t.params.get(k);
+                        if (p.isPack) {
+                            for (int j = k; j < args.size(); j++) {
+                                (p.isStatic ? staticArgs : genericArgs).add(args.get(j).trim());
+                            }
+                            break;
+                        }
+                        if (k < args.size()) {
+                            (p.isStatic ? staticArgs : genericArgs).add(args.get(k).trim());
+                        }
                     }
                     String instanceName = t.name + "__" + join("__", staticArgs.stream().map(HTemplateExpander::identifierSafe).toArray(String[]::new));
                     anyUsage[0] = true;
@@ -390,6 +411,29 @@ public class HTemplateExpander {
         List<String> keptParams = new ArrayList<>();
         for (int k = 0; k < t.params.size(); k++) {
             Param p = t.params.get(k);
+            if (p.isPack) {
+                List<Object> packValues = new ArrayList<>();
+                List<String> packArgs = new ArrayList<>();
+                for (int j = k; j < args.size(); j++) {
+                    String arg = args.get(j).trim();
+                    packArgs.add(arg);
+                    packValues.add(arg.startsWith("\"") && arg.endsWith("\"") && arg.length() >= 2 ? arg.substring(1, arg.length() - 1) : arg);
+                }
+                env.put(p.name, packValues);
+                if (p.isStatic) {
+                    for (String arg : packArgs) {
+                        if (p.bound != null && !p.isValue) {
+                            Boolean ok = eval.isSubtype(arg, p.bound.replaceAll("<.*", "").trim());
+                            if (Boolean.FALSE.equals(ok)) {
+                                throw new IllegalStateException("HL-E-TEMPLATE-BOUND: " + t.name + "<" + arg + ">: " + arg + " is not a " + p.bound.trim());
+                            }
+                        }
+                    }
+                } else {
+                    keptParams.addAll(packArgs);
+                }
+                break;
+            }
             if (p.isStatic) {
                 String arg = args.get(k).trim();
                 if (p.bound != null && !p.isValue) {
@@ -448,7 +492,7 @@ public class HTemplateExpander {
     }
 
     /** whole-word replacement outside strings and comments */
-    private static String replaceWords(String text, Map<String, String> subst) {
+    static String replaceWords(String text, Map<String, String> subst) {
         if (subst.isEmpty()) {
             return text;
         }
@@ -485,7 +529,7 @@ public class HTemplateExpander {
                     params.add(parseParam(raw.trim()));
                 }
                 // `@template` in front of the class makes every parameter static (no erased generics left)
-                Matcher marker = Pattern.compile("@template\\s*$").matcher(m.substring(0, mt.start()));
+                Matcher marker = Pattern.compile("@template\\s+(?:type\\s+)?$").matcher(m.substring(0, mt.start()));
                 if (marker.find()) {
                     for (Param p : params) {
                         p.isStatic = true;
@@ -511,7 +555,7 @@ public class HTemplateExpander {
                 t.start = mt.start();
                 t.end = end + 1;
                 // a `@template` marker directly in front belongs to the extent
-                Matcher ann = Pattern.compile("@template\\s*$").matcher(m.substring(0, t.start));
+                Matcher ann = Pattern.compile("@template\\s+(?:type\\s+)?$").matcher(m.substring(0, t.start));
                 if (ann.find()) {
                     t.start = ann.start();
                 }
@@ -526,6 +570,10 @@ public class HTemplateExpander {
         Param p = new Param();
         p.text = raw;
         String s = raw;
+        if (s.endsWith("...")) {
+            p.isPack = true;
+            s = s.substring(0, s.length() - 3).trim();
+        }
         int eqAt = topLevelEquals(s);
         if (eqAt >= 0) {
             p.defaultExpr = s.substring(eqAt + 1).trim();
